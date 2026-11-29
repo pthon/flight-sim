@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import * as THREE from "three";
+import { CrashDetector, type CollisionWorld } from "../src/crash";
+import { Explosion } from "../src/explosion";
+import { FlightSim } from "../src/sim";
+
+function snapshot(x: number, y: number, z = 0): Float64Array {
+  const result = new Float64Array(18);
+  result[0] = x;
+  result[1] = y;
+  result[2] = z;
+  result[6] = 1;
+  return result;
+}
+
+test("ground start and gentle landing are safe; hard touchdowns crash", () => {
+  const world: CollisionWorld = {
+    groundHeight: () => 0,
+    hitsBuilding: () => false,
+    isWater: () => false,
+  };
+  const detector = new CrashDetector();
+  const ground = snapshot(0, 2);
+  detector.reset(ground);
+  expect(detector.check(ground, snapshot(10, 2), world, 5, 0)).toBe("none");
+  expect(detector.check(ground, snapshot(10, 5), world, 5, 1)).toBe("none");
+  expect(detector.check(snapshot(10, 5), ground, world, 5, -5)).toBe("landed");
+  expect(detector.check(ground, ground, world, 5, 0)).toBe("none");
+  detector.reset(snapshot(0, 100));
+  expect(detector.check(snapshot(0, 100), ground, world, 5, -5.01)).toBe("crash");
+  detector.reset(ground);
+  expect(detector.check(ground, ground, world, 5, 0)).toBe("none");
+  detector.reset(snapshot(0, 100));
+  expect(detector.check(snapshot(0, 100), ground, world, 5, -3)).toBe("landed");
+});
+
+test("water and excessive pitch or bank cause crashes; rising terrain can be landed on", () => {
+  const detector = new CrashDetector();
+  const world: CollisionWorld = {
+    groundHeight: (x) => x >= 50 ? 50 : 0,
+    hitsBuilding: () => false,
+    isWater: (x) => x >= 30 && x < 50,
+  };
+  detector.reset(snapshot(0, 2));
+  expect(detector.check(snapshot(0, 2), snapshot(40, 2), world, 5, 0)).toBe("crash");
+  detector.reset(snapshot(0, 40));
+  expect(detector.check(snapshot(50, 80), snapshot(100, 40), world, 5, -2)).toBe("landed");
+  for (const [axis, degrees] of [["x", 21], ["z", 16]] as const) {
+    const touchdown = snapshot(0, 2);
+    const q = new THREE.Quaternion().setFromAxisAngle(
+      axis === "x" ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1),
+      THREE.MathUtils.degToRad(degrees)
+    );
+    touchdown.set([q.w, q.x, q.y, q.z], 6);
+    detector.reset(snapshot(0, 5));
+    expect(detector.check(snapshot(0, 5), touchdown, world, 5, -2)).toBe("crash");
+  }
+});
+
+test("negative terrain does not get clamped to sea level", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "ground");
+  sim["s0"][1] = -9;
+  sim["s0"][4] = -30;
+  sim.step(1 / 120, 0, 0, 0, 0, -10);
+  expect(sim.snapshot[1]).toBe(-8);
+});
+
+test("touchdown uses velocity before the simulator clamps ground contact", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "ground");
+  const world: CollisionWorld = {
+    groundHeight: () => 0,
+    hitsBuilding: () => false,
+    isWater: () => false,
+  };
+  sim["s0"][1] = 2.1;
+  sim["s0"][4] = -10;
+  sim["writeSnapshot"]();
+  const previous = sim.snapshot.slice();
+  const detector = new CrashDetector();
+  detector.reset(previous);
+  sim.step(0.05, 0, 0, 0, 0);
+  expect(sim.snapshot[4]).toBe(0);
+  expect(detector.check(previous, sim.snapshot, world, 5, sim.verticalSpeedBeforeContact)).toBe("crash");
+});
+
+test("explosion expands, fades, and resets for subsequent crashes", () => {
+  const explosion = new Explosion();
+  explosion.start(10, 20, 30, 20);
+  expect(explosion.group.visible).toBe(true);
+  expect(explosion.group.position.toArray()).toEqual([10, 20, 30]);
+  const flame = explosion.group.children[0] as THREE.Mesh;
+  const initialSize = flame.scale.x;
+  explosion.update(0.5);
+  expect(flame.scale.x).toBeGreaterThan(initialSize);
+  explosion.update(5);
+  expect(explosion.group.visible).toBe(false);
+  explosion.start(0, 0, 0, 40);
+  expect(explosion.group.visible).toBe(true);
+  explosion.reset();
+  expect(explosion.group.visible).toBe(false);
+});

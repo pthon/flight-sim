@@ -108,6 +108,7 @@ export class FlightSim {
   private mach = 0.7;
   private gLoad = 1;
   public stalled = false;
+  public verticalSpeedBeforeContact = 0;
 
   public readonly snapshot = new Float64Array(SNAPSHOT_LEN);
 
@@ -143,6 +144,7 @@ export class FlightSim {
     this.mach = speed / this.atmosphere[1];
     this.gLoad = 1;
     this.stalled = false;
+    this.verticalSpeedBeforeContact = 0;
     this.writeSnapshot();
   }
 
@@ -151,7 +153,8 @@ export class FlightSim {
     buttons: number,
     stickPitch: number,
     stickRoll: number,
-    stickYaw: number
+    stickYaw: number,
+    groundHeight = 0
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
@@ -212,8 +215,9 @@ export class FlightSim {
     }
     quatNormalize(this.s0, 6);
 
-    if (this.s0[1] < 2) {
-      this.s0[1] = 2;
+    this.verticalSpeedBeforeContact = this.s0[4];
+    if (this.s0[1] < groundHeight + 2) {
+      this.s0[1] = groundHeight + 2;
       if (this.s0[4] < 0) this.s0[4] = 0;
     }
 
@@ -237,12 +241,18 @@ export class FlightSim {
     const qArea = 0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2;
     const bodyUpForce = qArea * (cl * Math.cos(alpha) - cd * this.vBody[1] / Math.max(speed, 1));
     this.gLoad = bodyUpForce / (this.spec.massKg * GRAVITY);
-    if (this.s0[1] <= 2 && this.s0[4] <= 0) {
+    if (this.s0[1] <= groundHeight + 2 && this.s0[4] <= 0) {
       this.evalDeriv(this.s0, pitchCtrl, rollCtrl, yawCtrl, this.k1);
       const bodyUpWorldY = 1 - 2 * (this.s0[7] ** 2 + this.s0[9] ** 2);
       this.gLoad += Math.max(0, -this.k1[4]) * bodyUpWorldY / GRAVITY;
     }
 
+    this.writeSnapshot();
+  }
+
+  public settleOnGround(groundHeight: number): void {
+    this.s0[1] = groundHeight + 2;
+    this.s0[4] = 0;
     this.writeSnapshot();
   }
 

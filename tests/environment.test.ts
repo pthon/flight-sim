@@ -68,7 +68,10 @@ test("city keeps the runway approach clear and toggles and disposes night window
     expect(Math.abs(position.x) >= 350 || Math.abs(position.z) >= 2300).toBe(true);
   }
   maps.onSceneChange("noon");
-  expect(material.emissiveIntensity).toBe(0);
+  expect(material.emissiveIntensity).toBeLessThan(1.4);
+  expect(material.emissiveMap).toBe(material.map);
+  maps.onSceneChange("night");
+  expect(material.emissiveMap).not.toBe(material.map);
   let textureDisposed = false;
   material.emissiveMap?.addEventListener("dispose", () => { textureDisposed = true; });
   maps.setMap("ocean", "night");
@@ -99,4 +102,48 @@ test("scene lighting remains independent of the moon map and restores Earth atmo
   lighting.applyScene("morning", false);
   expect(sky.visible).toBe(true);
   expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x9cb8ce);
+});
+
+test("terrain collision height matches rendered triangles and map switches clear collision geometry", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  for (const preset of ["island", "moon"] as const) {
+    maps.setMap(preset, "noon");
+    const terrain = (maps.group.children[2] as THREE.Group).children[0] as THREE.Mesh;
+    const raycaster = new THREE.Raycaster();
+    for (const [x, z] of [[3510, 4150], [-1234, -3123], [100, 100]]) {
+      raycaster.set(new THREE.Vector3(x, 10000, z), new THREE.Vector3(0, -1, 0));
+      const intersection = raycaster.intersectObject(terrain)[0];
+      expect(intersection).toBeDefined();
+      const expected = preset === "island" ? Math.max(0, intersection.point.y) : intersection.point.y;
+      expect(maps.groundHeight(x, z)).toBeCloseTo(expected, 3);
+    }
+  }
+  maps.setMap("ocean", "noon");
+  expect(maps.groundHeight(3500, 4100)).toBe(0);
+  expect(maps.isWater(0, 0)).toBe(false);
+  expect(maps.isWater(31, 0)).toBe(true);
+});
+
+test("building collision checks swept paths and clears when leaving the city", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps.setMap("manhattan", "noon");
+  const towers = (maps.group.children[2] as THREE.Group).children[1] as THREE.InstancedMesh;
+  const matrix = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  const rotation = new THREE.Quaternion();
+  towers.getMatrixAt(0, matrix);
+  matrix.decompose(pos, rotation, size);
+  const from = pos.clone().add(new THREE.Vector3(-size.x, 0, 0));
+  const to = pos.clone().add(new THREE.Vector3(size.x, 0, 0));
+  expect(maps.hitsBuilding(from, to, 3)).toBe(true);
+  expect(maps.hitsBuilding(pos, pos, 3)).toBe(true);
+  expect(maps.hitsBuilding(new THREE.Vector3(0, 100, 0), new THREE.Vector3(0, 100, -500), 3)).toBe(false);
+  const material = towers.material as THREE.MeshStandardMaterial;
+  expect(material.map).not.toBeNull();
+  let disposed = false;
+  material.map?.addEventListener("dispose", () => { disposed = true; });
+  maps.setMap("ocean", "noon");
+  expect(disposed).toBe(true);
+  expect(maps.hitsBuilding(from, to, 3)).toBe(false);
 });

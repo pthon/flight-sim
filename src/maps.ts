@@ -21,18 +21,19 @@ function islandHeight(x: number, z: number): number {
   return THREE.MathUtils.lerp(0.1, height, outsideRunway);
 }
 
-function windowTexture(): THREE.DataTexture {
-  const width = 32;
-  const height = 64;
+function facadeTexture(emissive: boolean): THREE.DataTexture {
+  const width = 64;
+  const height = 128;
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const lit = x % 8 >= 2 && x % 8 <= 5 && y % 8 >= 2 && y % 8 <= 5 &&
-        ((Math.floor(x / 8) * 7 + Math.floor(y / 8) * 11) % 5 !== 0);
+      const window = x % 8 >= 2 && x % 8 <= 5 && y % 8 >= 2 && y % 8 <= 5;
+      const lit = window && ((Math.floor(x / 8) * 7 + Math.floor(y / 8) * 11) % 5 !== 0);
       const i = (y * width + x) * 4;
-      data[i] = lit ? 255 : 0;
-      data[i + 1] = lit ? 210 : 0;
-      data[i + 2] = lit ? 145 : 0;
+      const structure = y % 8 === 0 ? 190 : 155;
+      data[i] = emissive ? (lit ? 255 : 0) : (window ? 65 : structure);
+      data[i + 1] = emissive ? (lit ? 210 : 0) : (window ? 92 : structure);
+      data[i + 2] = emissive ? (lit ? 145 : 0) : (window ? 115 : structure + 5);
       data[i + 3] = 255;
     }
   }
@@ -47,6 +48,14 @@ export class MapEnvironmentController {
   private readonly content = new THREE.Group();
   private activeMap: MapPresetId = "ocean";
   private windows?: THREE.MeshStandardMaterial;
+  private windowLights?: THREE.DataTexture;
+  private terrain?: THREE.BufferGeometry;
+  private terrainSize = 0;
+  private terrainSegments = 0;
+  private readonly buildings: THREE.Box3[] = [];
+  private readonly collisionBox = new THREE.Box3();
+  private readonly collisionRay = new THREE.Ray();
+  private readonly collisionPoint = new THREE.Vector3();
   private readonly runwayMarkings = new THREE.MeshStandardMaterial({
     color: 0xd9d9c8, roughness: 0.9, emissive: 0xcee2ff, emissiveIntensity: 0,
   });
@@ -85,7 +94,11 @@ export class MapEnvironmentController {
 
   public onSceneChange(preset: ScenePresetId): void {
     this.runwayMarkings.emissiveIntensity = preset === "night" ? 0.6 : 0;
-    if (this.windows) this.windows.emissiveIntensity = preset === "night" ? 1.4 : 0;
+    if (this.windows && this.windowLights) {
+      this.windows.emissiveMap = preset === "night" ? this.windowLights : this.windows.map;
+      this.windows.emissive.setHex(preset === "night" ? 0xffc777 : 0x8290a3);
+      this.windows.emissiveIntensity = preset === "night" ? 1.4 : 0.45;
+    }
   }
 
   public update(x: number, z: number, deltaSeconds: number): void {
@@ -95,6 +108,55 @@ export class MapEnvironmentController {
     }
   }
 
+  private terrainHeight(x: number, z: number): number | undefined {
+    if (this.terrain && Math.abs(x) <= this.terrainSize / 2 && Math.abs(z) <= this.terrainSize / 2) {
+      const step = this.terrainSize / this.terrainSegments;
+      const gx = (x + this.terrainSize / 2) / step;
+      const gz = (z + this.terrainSize / 2) / step;
+      const col = Math.min(Math.floor(gx), this.terrainSegments - 1);
+      const row = Math.min(Math.floor(gz), this.terrainSegments - 1);
+      const fx = gx - col;
+      const fz = gz - row;
+      const pos = this.terrain.getAttribute("position");
+      const stride = this.terrainSegments + 1;
+      const a = pos.getY(row * stride + col);
+      const b = pos.getY((row + 1) * stride + col);
+      const d = pos.getY(row * stride + col + 1);
+      const c = pos.getY((row + 1) * stride + col + 1);
+      return fx + fz <= 1
+        ? a + (d - a) * fx + (b - a) * fz
+        : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+    }
+    return undefined;
+  }
+
+  public groundHeight(x: number, z: number): number {
+    const height = this.terrainHeight(x, z) ?? 0;
+    return this.activeMap === "island" ? Math.max(0, height) : height;
+  }
+
+  public isWater(x: number, z: number): boolean {
+    if (Math.abs(x) <= 30 && Math.abs(z) <= 1250) return false;
+    if (this.activeMap === "ocean") return true;
+    if (this.activeMap === "moon") return false;
+    if (this.activeMap === "manhattan") return Math.abs(x) > 3800 || Math.abs(z) > 4700;
+    return (this.terrainHeight(x, z) ?? -1) <= 0;
+  }
+
+  public hitsBuilding(start: THREE.Vector3, end: THREE.Vector3, radius: number): boolean {
+    this.collisionRay.origin.copy(start);
+    this.collisionRay.direction.subVectors(end, start);
+    const distance = this.collisionRay.direction.length();
+    if (distance > 0) this.collisionRay.direction.multiplyScalar(1 / distance);
+    for (const building of this.buildings) {
+      this.collisionBox.copy(building).expandByScalar(radius);
+      if (this.collisionBox.containsPoint(start)) return true;
+      if (distance > 0 && this.collisionRay.intersectBox(this.collisionBox, this.collisionPoint) &&
+          this.collisionPoint.distanceToSquared(start) <= distance * distance) return true;
+    }
+    return false;
+  }
+
   private clearMap(): void {
     this.content.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -102,12 +164,16 @@ export class MapEnvironmentController {
       object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of materials) {
-        if (material instanceof THREE.MeshStandardMaterial) material.emissiveMap?.dispose();
+        if (material instanceof THREE.MeshStandardMaterial) material.map?.dispose();
         material.dispose();
       }
     });
     this.content.clear();
+    this.windowLights?.dispose();
     this.windows = undefined;
+    this.windowLights = undefined;
+    this.terrain = undefined;
+    this.buildings.length = 0;
   }
 
   private buildIsland(): void {
@@ -128,6 +194,9 @@ export class MapEnvironmentController {
     }
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
+    this.terrain = geometry;
+    this.terrainSize = 48_000;
+    this.terrainSegments = 240;
     this.content.add(new THREE.Mesh(
       geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
     ));
@@ -182,9 +251,11 @@ export class MapEnvironmentController {
     ground.position.y = 0.1;
     this.content.add(ground);
 
+    this.windowLights = facadeTexture(true);
     this.windows = new THREE.MeshStandardMaterial({
       color: 0x64748b, roughness: 0.55, metalness: 0.25,
-      emissive: 0xffc777, emissiveMap: windowTexture(), emissiveIntensity: 0,
+      map: facadeTexture(false),
+      emissive: 0xffc777, emissiveMap: this.windowLights, emissiveIntensity: 0,
     });
     const towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.windows, 32 * 40);
     const object = new THREE.Object3D();
@@ -200,6 +271,9 @@ export class MapEnvironmentController {
         const height = 45 + variation * 260 + Math.max(0, 1 - Math.hypot(x, z) / 3500) * 240;
         object.position.set(x, height / 2 + 0.1, z);
         object.scale.set(55 + widthVariation * 65, height, 55 + variation * 65);
+        this.buildings.push(new THREE.Box3().setFromCenterAndSize(
+          object.position, new THREE.Vector3(object.scale.x, height, object.scale.z)
+        ));
         object.updateMatrix();
         towers.setMatrixAt(count, object.matrix);
         color.setHSL(0.58, 0.14, 0.5 + widthVariation * 0.3);
@@ -236,6 +310,9 @@ export class MapEnvironmentController {
       positions.setY(i, THREE.MathUtils.lerp(0.1, height, outsideRunway));
     }
     geometry.computeVertexNormals();
+    this.terrain = geometry;
+    this.terrainSize = 100_000;
+    this.terrainSegments = 250;
     this.content.add(new THREE.Mesh(
       geometry, new THREE.MeshStandardMaterial({ color: 0x7c8087, roughness: 0.96 })
     ));

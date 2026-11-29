@@ -2,7 +2,7 @@
 
 A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
 
-Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, or moon map. The environments are procedural and can be switched independently while flying. A 2,500 m runway remains at the origin on every map. Terrain and buildings are visual only: the flight model still uses a flat ground plane, including on the moon, which does not change gravity or atmosphere.
+Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, or moon map. The environments are procedural and can be switched independently while flying. A 2,500 m runway remains at the origin on every map. Terrain and buildings can be struck; lunar gravity and atmosphere still use the Earth flight model.
 
 Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
 
@@ -37,6 +37,8 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 Use **View: Rear / Front** to switch the chase camera side. **Sound: On / Off** enables or disables the F-22 engine audio, stall alarm, and soundtrack together. Audio is enabled by default and starts on the first user interaction when required by browser autoplay policies. The **Mix** slider sets the balance from sound-only at 0, evenly split at 5, to music-only at 10; it defaults to 8. The tracks in `public/soundtracks/` play sequentially in an endless loop.
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.
+
+Runway and terrain landings are safe with descent speed at or below 5 m/s, pitch within 20°, and bank within 15°. Harder or more tilted touchdowns, water impacts, and building strikes cause a crash and explosion. The aircraft stops after a crash; press **R** or **Reset** to fly again. Collision detection approximates the aircraft with a ground clearance and a building collision radius.
 
 The HUD flashes a red **STALL** warning and the alarm sounds continuously when the aircraft exceeds its critical angle of attack. Aircraft physics configurations may optionally specify `stallAoADeg`, `clMax`, and `aspectRatio`; otherwise approximate defaults are used.
 

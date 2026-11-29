@@ -3,6 +3,8 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import type { CollisionWorld } from "./crash";
+import { Explosion } from "./explosion";
 import { MapEnvironmentController, type MapPresetId } from "./maps";
 import { SceneLightingController, type ScenePresetId } from "./scenes";
 
@@ -77,6 +79,8 @@ export class FlightRenderer {
   private sunDirection = new THREE.Vector3();
   private sceneCtrl: SceneLightingController;
   private mapCtrl: MapEnvironmentController;
+  private readonly explosion = new Explosion();
+  private crashed = false;
   private scenePreset: ScenePresetId = "noon";
   private mapPreset: MapPresetId = "ocean";
   private tmpQuat = new THREE.Quaternion();
@@ -150,7 +154,7 @@ export class FlightRenderer {
     this.sceneCtrl.applyScene(this.scenePreset, false);
 
     this.rig = new AircraftRig();
-    this.scene.add(this.rig.root);
+    this.scene.add(this.rig.root, this.explosion.group);
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -161,6 +165,28 @@ export class FlightRenderer {
 
   public async setAircraftPreset(preset: AircraftPresetId): Promise<void> {
     await this.rig.setPreset(this.configs[preset]);
+  }
+
+  public get collisionWorld(): CollisionWorld {
+    return this.mapCtrl;
+  }
+
+  public startCrash(snap: Float64Array, aircraftSize: number): void {
+    this.crashed = true;
+    this.rig.root.visible = false;
+    this.explosion.start(snap[0], snap[1], snap[2], aircraftSize);
+    this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
+    const cameraSide = this.view === "rear" ? 1 : -1;
+    this.tmpOffset.set(0, this.rig.cameraHeight * 1.8, this.rig.cameraDistance * 3 * cameraSide)
+      .applyQuaternion(this.tmpQuat);
+    this.camera.position.set(snap[0], snap[1], snap[2]).add(this.tmpOffset);
+    this.camera.position.y = Math.max(this.camera.position.y, 1.5);
+  }
+
+  public resetCrash(): void {
+    this.crashed = false;
+    this.rig.root.visible = true;
+    this.explosion.reset();
   }
 
   public setScenePreset(preset: ScenePresetId): void {
@@ -199,19 +225,24 @@ export class FlightRenderer {
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner);
 
     const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
+    this.explosion.update(frameDelta);
     this.mapCtrl.update(x, z, frameDelta);
     if (this.sky.visible) this.sky.material.uniforms["time"].value += frameDelta;
 
     const cameraSide = this.view === "rear" ? 1 : -1;
     this.tmpOffset
-      .set(0, this.rig.cameraHeight, this.rig.cameraDistance * cameraSide)
+      .set(
+        0,
+        this.rig.cameraHeight * (this.crashed ? 1.8 : 1),
+        this.rig.cameraDistance * (this.crashed ? 3 : 1) * cameraSide
+      )
       .applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
     this.camera.position.lerp(this.tmpDesiredPos, 0.22);
     this.tmpLookTarget
-      .set(0, 1, -25 * cameraSide)
+      .set(0, 1, this.crashed ? 0 : -25 * cameraSide)
       .applyQuaternion(this.tmpQuat)
       .add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
