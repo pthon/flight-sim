@@ -9,11 +9,17 @@ export interface ControlFrame {
 
 export function getPitchInput(keys: ReadonlySet<string>): number {
   const pitchUp =
-    keys.has("KeyW") || keys.has("ArrowUp") || keys.has("PageUp");
+    keys.has("KeyW") || keys.has("ArrowUp");
   const pitchDn =
-    keys.has("KeyS") || keys.has("ArrowDown") || keys.has("PageDown");
+    keys.has("KeyS") || keys.has("ArrowDown");
   const pitch = (pitchUp ? 1 : 0) - (pitchDn ? 1 : 0);
   return pitch === 0 ? 0 : -pitch;
+}
+
+export function getYawInput(keys: ReadonlySet<string>): number {
+  const yawL = keys.has("KeyQ") || keys.has("PageUp");
+  const yawR = keys.has("KeyE") || keys.has("PageDown");
+  return (yawL ? 1 : 0) - (yawR ? 1 : 0);
 }
 
 export class KeyboardStick {
@@ -52,14 +58,12 @@ export class KeyboardStick {
   public sample(dt: number): ControlFrame {
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const rollR = this.keys.has("KeyD") || this.keys.has("ArrowRight");
-    const yawL = this.keys.has("KeyQ");
-    const yawR = this.keys.has("KeyE");
     const thrUp = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
     const thrDn = this.keys.has("ControlLeft") || this.keys.has("ControlRight");
 
     const targetPitch = getPitchInput(this.keys);
     const targetRoll = (rollR ? 1 : 0) - (rollL ? 1 : 0);
-    const targetYaw = (yawL ? 1 : 0) - (yawR ? 1 : 0);
+    const targetYaw = getYawInput(this.keys);
     const alpha = 1 - Math.exp(-6.5 * dt);
     this.pitch += (targetPitch - this.pitch) * alpha;
     this.roll += (targetRoll - this.roll) * alpha;
