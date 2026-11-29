@@ -20,6 +20,7 @@ bun install
 bun run dev
 bun run build
 bun run preview
+bun test
 ```
 
 For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` for development, `bunx vite build` to build, or `bunx vite preview --host 127.0.0.1` to serve the production output in `dist/`. Open the local URL printed by Vite.

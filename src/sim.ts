@@ -164,7 +164,8 @@ export class FlightSim {
 
     if (this.spec.hasFbw) {
       const aoaGuard = this.aoaDeg > this.spec.maxAoADeg && pIn > 0 ? 0.15 : 1;
-      const targetQ = pIn * 1.4 * aoaGuard;
+      const pitchRate = this.afterburner && this.throttleEff > 0.85 ? 0.55 : 0.35;
+      const targetQ = pIn * pitchRate * aoaGuard;
       const targetP = rIn * ((this.spec.rollRateDps * Math.PI) / 180);
       pitchCtrl = Math.min(Math.max((targetQ - this.s0[10]) * 0.9, -1), 1);
       rollCtrl = Math.min(Math.max((targetP - this.s0[12]) * 0.75, -1), 1);
@@ -264,7 +265,8 @@ export class FlightSim {
     }
 
     const cd0 = this.spec.hasFbw ? 0.022 : 0.028;
-    const cd = cd0 + 0.08 * cl * cl + waveDrag;
+    const inducedDragFactor = this.spec.hasFbw ? 0.045 : 0.08;
+    const cd = cd0 + inducedDragFactor * cl * cl + waveDrag;
     const liftMag = qDyn * this.spec.wingAreaM2 * cl;
     const dragMag = qDyn * this.spec.wingAreaM2 * cd;
 
