@@ -1,6 +1,8 @@
 # Browser Flight Simulator
 
-A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes an F-22-style fly-by-wire preset and a heavier B-52-style preset.
+A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
+
+Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
 
 ## Requirements
 

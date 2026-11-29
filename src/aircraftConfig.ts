@@ -1,0 +1,111 @@
+export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2"] as const;
+
+export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
+
+export interface AircraftPhysics {
+  massKg: number;
+  ixx: number;
+  iyy: number;
+  izz: number;
+  wingAreaM2: number;
+  dryThrustN: number;
+  abThrustN: number;
+  maxMach: number;
+  maxAoADeg: number;
+  rollRateDps: number;
+  hasFbw: boolean;
+}
+
+export interface AircraftConfig {
+  id: AircraftPresetId;
+  displayName: string;
+  modelFile: string;
+  targetMaxDimensionMeters: number;
+  yawOffsetRad: number;
+  exhaust: {
+    z: number;
+    spacingX: number;
+    count: number;
+  };
+  physics: AircraftPhysics;
+  modelUrl: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<AircraftConfig, "modelUrl"> {
+  if (!isRecord(value) || !isRecord(value.exhaust) || !isRecord(value.physics)) {
+    return false;
+  }
+
+  const physics = value.physics;
+  return (
+    value.id === id &&
+    typeof value.displayName === "string" &&
+    typeof value.modelFile === "string" &&
+    /^[\w.-]+\.glb$/i.test(value.modelFile) &&
+    isFiniteNumber(value.targetMaxDimensionMeters) &&
+    value.targetMaxDimensionMeters > 0 &&
+    isFiniteNumber(value.yawOffsetRad) &&
+    isFiniteNumber(value.exhaust.z) &&
+    isFiniteNumber(value.exhaust.spacingX) &&
+    isFiniteNumber(value.exhaust.count) &&
+    Number.isInteger(value.exhaust.count) &&
+    value.exhaust.count >= 0 &&
+    isFiniteNumber(physics.massKg) &&
+    physics.massKg > 0 &&
+    isFiniteNumber(physics.ixx) &&
+    physics.ixx > 0 &&
+    isFiniteNumber(physics.iyy) &&
+    physics.iyy > 0 &&
+    isFiniteNumber(physics.izz) &&
+    physics.izz > 0 &&
+    isFiniteNumber(physics.wingAreaM2) &&
+    physics.wingAreaM2 > 0 &&
+    isFiniteNumber(physics.dryThrustN) &&
+    physics.dryThrustN >= 0 &&
+    isFiniteNumber(physics.abThrustN) &&
+    physics.abThrustN >= 0 &&
+    isFiniteNumber(physics.maxMach) &&
+    physics.maxMach > 0 &&
+    isFiniteNumber(physics.maxAoADeg) &&
+    physics.maxAoADeg > 0 &&
+    isFiniteNumber(physics.rollRateDps) &&
+    physics.rollRateDps > 0 &&
+    typeof physics.hasFbw === "boolean"
+  );
+}
+
+async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig> {
+  const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
+  const configUrl = new URL(`models/${id}.json`, baseUrl);
+  const response = await fetch(configUrl);
+  if (!response.ok) {
+    throw new Error(`Could not load aircraft configuration ${configUrl.pathname}: ${response.status}`);
+  }
+
+  const value: unknown = await response.json();
+  if (!isAircraftConfig(value, id)) {
+    throw new Error(`Aircraft configuration ${configUrl.pathname} is invalid`);
+  }
+
+  return {
+    ...value,
+    modelUrl: new URL(value.modelFile, configUrl).href,
+  };
+}
+
+export async function loadAircraftConfigs(): Promise<Record<AircraftPresetId, AircraftConfig>> {
+  const [f22, b52, b2] = await Promise.all([
+    loadAircraftConfig("f22"),
+    loadAircraftConfig("b52"),
+    loadAircraftConfig("b2"),
+  ]);
+  return { f22, b52, b2 };
+}

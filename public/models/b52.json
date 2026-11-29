@@ -1,0 +1,25 @@
+{
+  "id": "b52",
+  "displayName": "B-52 Stratofortress",
+  "modelFile": "b52-stratofortress.glb",
+  "targetMaxDimensionMeters": 56.4,
+  "yawOffsetRad": 0,
+  "exhaust": {
+    "z": 24,
+    "spacingX": 3.2,
+    "count": 4
+  },
+  "physics": {
+    "massKg": 185000,
+    "ixx": 4800000,
+    "iyy": 12000000,
+    "izz": 16000000,
+    "wingAreaM2": 371,
+    "dryThrustN": 608000,
+    "abThrustN": 0,
+    "maxMach": 0.86,
+    "maxAoADeg": 15,
+    "rollRateDps": 42,
+    "hasFbw": false
+  }
+}

@@ -1,56 +1,10 @@
+import type { AircraftPhysics } from "./aircraftConfig";
+
 export const SNAPSHOT_LEN = 18;
 
 export const BTN_THROTTLE_UP = 1 << 6;
 export const BTN_THROTTLE_DN = 1 << 7;
 export const BTN_AB_TOGGLE = 1 << 8;
-
-export type AircraftPresetId = "f22" | "b52";
-
-export interface AircraftSpec {
-  id: AircraftPresetId;
-  massKg: number;
-  ixx: number;
-  iyy: number;
-  izz: number;
-  wingAreaM2: number;
-  dryThrustN: number;
-  abThrustN: number;
-  maxMach: number;
-  maxAoADeg: number;
-  rollRateDps: number;
-  hasFbw: boolean;
-}
-
-const AIRCRAFT_SPECS: Record<AircraftPresetId, AircraftSpec> = {
-  f22: {
-    id: "f22",
-    massKg: 29_000,
-    ixx: 68_000,
-    iyy: 260_000,
-    izz: 300_000,
-    wingAreaM2: 78,
-    dryThrustN: 116_000 * 2,
-    abThrustN: 156_000 * 2,
-    maxMach: 2.25,
-    maxAoADeg: 35,
-    rollRateDps: 220,
-    hasFbw: true,
-  },
-  b52: {
-    id: "b52",
-    massKg: 185_000,
-    ixx: 4_800_000,
-    iyy: 12_000_000,
-    izz: 16_000_000,
-    wingAreaM2: 371,
-    dryThrustN: 76_000 * 8,
-    abThrustN: 0,
-    maxMach: 0.86,
-    maxAoADeg: 15,
-    rollRateDps: 42,
-    hasFbw: false,
-  },
-};
 
 function quatNormalize(q: Float64Array, offset: number): void {
   const len = Math.hypot(q[offset], q[offset + 1], q[offset + 2], q[offset + 3]);
@@ -126,7 +80,7 @@ function rotateToBody(
 }
 
 export class FlightSim {
-  private spec: AircraftSpec = AIRCRAFT_SPECS.f22;
+  private spec: AircraftPhysics;
 
   private s0 = new Float64Array(13);
   private sTmp = new Float64Array(13);
@@ -151,12 +105,13 @@ export class FlightSim {
 
   public readonly snapshot = new Float64Array(SNAPSHOT_LEN);
 
-  constructor(preset: AircraftPresetId = "f22") {
-    this.setAircraft(preset);
+  constructor(spec: AircraftPhysics) {
+    this.spec = spec;
+    this.setAircraft(spec);
   }
 
-  public setAircraft(preset: AircraftPresetId): void {
-    this.spec = AIRCRAFT_SPECS[preset] ?? AIRCRAFT_SPECS.f22;
+  public setAircraft(spec: AircraftPhysics): void {
+    this.spec = spec;
     this.s0.fill(0);
     this.s0[1] = 2_500;
     this.s0[5] = this.spec.hasFbw ? -240 : -190;

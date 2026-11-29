@@ -1,19 +1,21 @@
 import * as THREE from "three";
-import type { AircraftPresetId } from "./sim";
+import { AircraftRig } from "./aircraftRig";
+import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 
 export class FlightRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private jetGroup: THREE.Group;
-  private plumeMesh: THREE.Mesh;
+  private rig: AircraftRig;
   private gridHelper: THREE.GridHelper;
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();
   private tmpLookTarget = new THREE.Vector3();
+  private configs: Record<AircraftPresetId, AircraftConfig>;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, configs: Record<AircraftPresetId, AircraftConfig>) {
+    this.configs = configs;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -45,35 +47,8 @@ export class FlightRenderer {
     runway.position.set(0, 0.25, 0);
     this.scene.add(runway);
 
-    this.jetGroup = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      metalness: 0.5,
-      roughness: 0.35,
-    });
-
-    const fuse = new THREE.Mesh(new THREE.ConeGeometry(1.1, 14, 6), hullMat);
-    fuse.rotation.x = -Math.PI / 2;
-    this.jetGroup.add(fuse);
-
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 4.2), hullMat);
-    wing.position.set(0, -0.1, 1.5);
-    this.jetGroup.add(wing);
-
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.8, 2.2), hullMat);
-    tail.position.set(0, 1.2, 4.5);
-    this.jetGroup.add(tail);
-
-    const plumeGeo = new THREE.ConeGeometry(0.75, 5.5, 12);
-    plumeGeo.rotateX(Math.PI / 2);
-    this.plumeMesh = new THREE.Mesh(
-      plumeGeo,
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
-    );
-    this.plumeMesh.position.set(0, 0, 9.5);
-    this.plumeMesh.visible = false;
-    this.jetGroup.add(this.plumeMesh);
-    this.scene.add(this.jetGroup);
+    this.rig = new AircraftRig();
+    this.scene.add(this.rig.root);
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -82,12 +57,11 @@ export class FlightRenderer {
     });
   }
 
-  public setAircraftStyle(preset: AircraftPresetId): void {
-    const scale = preset === "b52" ? 2.4 : 1;
-    this.jetGroup.scale.set(scale, scale, scale);
+  public async setAircraftPreset(preset: AircraftPresetId): Promise<void> {
+    await this.rig.setPreset(this.configs[preset]);
   }
 
-  public render(snap: Float64Array): void {
+  public render(snap: Float64Array, pitch = 0, roll = 0, yaw = 0): void {
     const x = snap[0];
     const y = snap[1];
     const z = snap[2];
@@ -95,24 +69,21 @@ export class FlightRenderer {
     const afterburner = snap[16] > 0.5;
 
     this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
-    this.jetGroup.position.set(x, y, z);
-    this.jetGroup.quaternion.copy(this.tmpQuat);
+    this.rig.root.position.set(x, y, z);
+    this.rig.root.quaternion.copy(this.tmpQuat);
+    this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner);
 
-    this.plumeMesh.visible = afterburner && throttleEff > 0.85;
-    if (this.plumeMesh.visible) {
-      this.plumeMesh.scale.set(1, 1, 0.7 + throttleEff * 0.9);
-    }
+    this.gridHelper.position.x = Math.round(x / 200) * 200;
+    this.gridHelper.position.z = Math.round(z / 200) * 200;
 
-    const gridSnap = 200;
-    this.gridHelper.position.x = Math.round(x / gridSnap) * gridSnap;
-    this.gridHelper.position.z = Math.round(z / gridSnap) * gridSnap;
-
-    this.tmpOffset.set(0, 5.5, 18).applyQuaternion(this.tmpQuat);
+    this.tmpOffset
+      .set(0, this.rig.cameraHeight, this.rig.cameraDistance)
+      .applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
     this.camera.position.lerp(this.tmpDesiredPos, 0.22);
-    this.tmpLookTarget.set(0, 1, -25).applyQuaternion(this.tmpQuat).add(this.jetGroup.position);
+    this.tmpLookTarget.set(0, 1, -25).applyQuaternion(this.tmpQuat).add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
 
     this.renderer.render(this.scene, this.camera);

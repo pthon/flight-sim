@@ -1,0 +1,25 @@
+{
+  "id": "f22",
+  "displayName": "F-22 Raptor",
+  "modelFile": "f22-raptor.glb",
+  "targetMaxDimensionMeters": 18.9,
+  "yawOffsetRad": 1.5707963267948966,
+  "exhaust": {
+    "z": 9.2,
+    "spacingX": 1.1,
+    "count": 2
+  },
+  "physics": {
+    "massKg": 29000,
+    "ixx": 68000,
+    "iyy": 260000,
+    "izz": 300000,
+    "wingAreaM2": 78,
+    "dryThrustN": 232000,
+    "abThrustN": 312000,
+    "maxMach": 2.25,
+    "maxAoADeg": 35,
+    "rollRateDps": 220,
+    "hasFbw": true
+  }
+}

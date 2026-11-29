@@ -1,0 +1,25 @@
+{
+  "id": "b2",
+  "displayName": "B-2 Spirit",
+  "modelFile": "b2-spirit.glb",
+  "targetMaxDimensionMeters": 52.4,
+  "yawOffsetRad": 0,
+  "exhaust": {
+    "z": 12,
+    "spacingX": 0,
+    "count": 0
+  },
+  "physics": {
+    "massKg": 170600,
+    "ixx": 40000000,
+    "iyy": 12500000,
+    "izz": 42000000,
+    "wingAreaM2": 478,
+    "dryThrustN": 308000,
+    "abThrustN": 0,
+    "maxMach": 0.95,
+    "maxAoADeg": 25,
+    "rollRateDps": 30,
+    "hasFbw": true
+  }
+}
