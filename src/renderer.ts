@@ -4,6 +4,8 @@ import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 
+const AIRCRAFT_REFLECTION_MAX_ALTITUDE_M = 500;
+
 function createWaterNormals(): THREE.DataTexture {
   const size = 128;
   const data = new Uint8Array(size * size * 4);
@@ -126,7 +128,6 @@ export class FlightRenderer {
 
     const waterNormals = createWaterNormals();
     const oceanGeometry = new THREE.PlaneGeometry(400_000, 400_000);
-    oceanGeometry.rotateX(-Math.PI / 2);
     this.ocean = new Water(oceanGeometry, {
       textureWidth: 512,
       textureHeight: 512,
@@ -134,9 +135,10 @@ export class FlightRenderer {
       sunDirection: this.sunDirection.clone().normalize(),
       sunColor: 0xffffff,
       waterColor: 0x062b3e,
-      distortionScale: 0.2,
+      distortionScale: 3.7,
       fog: true,
     });
+    this.ocean.rotation.x = -Math.PI / 2;
     this.ocean.material.uniforms["size"].value = 1;
     this.scene.add(this.ocean);
 
@@ -149,6 +151,18 @@ export class FlightRenderer {
 
     this.rig = new AircraftRig();
     this.scene.add(this.rig.root);
+
+    const renderWaterReflection = this.ocean.onBeforeRender.bind(this.ocean);
+    this.ocean.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+      const aircraftVisible = this.rig.root.visible;
+      this.rig.root.visible =
+        aircraftVisible && this.rig.root.position.y <= AIRCRAFT_REFLECTION_MAX_ALTITUDE_M;
+      try {
+        renderWaterReflection(renderer, scene, camera, geometry, material, group);
+      } finally {
+        this.rig.root.visible = aircraftVisible;
+      }
+    };
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
