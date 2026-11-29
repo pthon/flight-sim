@@ -1,0 +1,243 @@
+import * as THREE from "three";
+import type { Water } from "three/addons/objects/Water.js";
+import type { ScenePresetId } from "./scenes";
+
+export type MapPresetId = "ocean" | "island" | "manhattan" | "moon";
+
+function noise(x: number, z: number): number {
+  return (Math.sin(x * 0.0017 + z * 0.0011) +
+    Math.cos(x * 0.0043 - z * 0.0037) + Math.sin((x + z) * 0.00065)) / 3;
+}
+
+function runwayDistance(x: number, z: number): number {
+  return Math.max(Math.abs(x) - 500, Math.abs(z) - 1800);
+}
+
+function islandHeight(x: number, z: number): number {
+  const land = 1 - THREE.MathUtils.smoothstep(Math.hypot(x, z), 12_000, 19_000);
+  const hills = Math.pow((noise(x, z) + 1) / 2, 2) * 1200;
+  const height = land * (40 + hills) - 20;
+  const outsideRunway = THREE.MathUtils.smoothstep(runwayDistance(x, z), 0, 1200);
+  return THREE.MathUtils.lerp(0.1, height, outsideRunway);
+}
+
+function windowTexture(): THREE.DataTexture {
+  const width = 32;
+  const height = 64;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const lit = x % 8 >= 2 && x % 8 <= 5 && y % 8 >= 2 && y % 8 <= 5 &&
+        ((Math.floor(x / 8) * 7 + Math.floor(y / 8) * 11) % 5 !== 0);
+      const i = (y * width + x) * 4;
+      data[i] = lit ? 255 : 0;
+      data[i + 1] = lit ? 210 : 0;
+      data[i + 2] = lit ? 145 : 0;
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export class MapEnvironmentController {
+  public readonly group = new THREE.Group();
+  private readonly content = new THREE.Group();
+  private activeMap: MapPresetId = "ocean";
+  private windows?: THREE.MeshStandardMaterial;
+  private readonly runwayMarkings = new THREE.MeshStandardMaterial({
+    color: 0xd9d9c8, roughness: 0.9, emissive: 0xcee2ff, emissiveIntensity: 0,
+  });
+
+  constructor(private readonly ocean: Water) {
+    const runway = new THREE.Mesh(
+      new THREE.BoxGeometry(60, 0.5, 2500),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+    );
+    runway.position.y = 0.25;
+    const markings = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(3, 35),
+      this.runwayMarkings,
+      40
+    );
+    const marker = new THREE.Object3D();
+    marker.rotation.x = -Math.PI / 2;
+    for (let i = 0; i < markings.count; i++) {
+      marker.position.set(0, 0.51, -1170 + i * 60);
+      marker.updateMatrix();
+      markings.setMatrixAt(i, marker.matrix);
+    }
+    markings.instanceMatrix.needsUpdate = true;
+    this.group.add(runway, markings, this.content);
+  }
+
+  public setMap(preset: MapPresetId, scenePreset: ScenePresetId): void {
+    this.clearMap();
+    this.activeMap = preset;
+    this.ocean.visible = preset !== "moon";
+    if (preset === "island") this.buildIsland();
+    if (preset === "manhattan") this.buildManhattan();
+    if (preset === "moon") this.buildMoon();
+    this.onSceneChange(scenePreset);
+  }
+
+  public onSceneChange(preset: ScenePresetId): void {
+    this.runwayMarkings.emissiveIntensity = preset === "night" ? 0.6 : 0;
+    if (this.windows) this.windows.emissiveIntensity = preset === "night" ? 1.4 : 0;
+  }
+
+  public update(x: number, z: number, deltaSeconds: number): void {
+    if (this.activeMap !== "moon") {
+      this.ocean.position.set(x, 0, z);
+      this.ocean.material.uniforms["time"].value += deltaSeconds;
+    }
+  }
+
+  private clearMap(): void {
+    this.content.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material instanceof THREE.MeshStandardMaterial) material.emissiveMap?.dispose();
+        material.dispose();
+      }
+    });
+    this.content.clear();
+    this.windows = undefined;
+  }
+
+  private buildIsland(): void {
+    const geometry = new THREE.PlaneGeometry(48_000, 48_000, 240, 240);
+    geometry.rotateX(-Math.PI / 2);
+    const positions = geometry.attributes.position;
+    const colors = new Float32Array(positions.count * 3);
+    const sand = new THREE.Color(0xd6c292);
+    const grass = new THREE.Color(0x3b6e3c);
+    const rock = new THREE.Color(0x6e7278);
+    const color = new THREE.Color();
+    for (let i = 0; i < positions.count; i++) {
+      const height = islandHeight(positions.getX(i), positions.getZ(i));
+      positions.setY(i, height);
+      if (height < 35) color.copy(sand);
+      else color.lerpColors(grass, rock, THREE.MathUtils.smoothstep(height, 350, 800));
+      colors.set([color.r, color.g, color.b], i * 3);
+    }
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+    this.content.add(new THREE.Mesh(
+      geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
+    ));
+
+    const trees = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1, 1, 6),
+      new THREE.MeshStandardMaterial({ color: 0x295a32, roughness: 1 }),
+      450
+    );
+    const rocks = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1, 0),
+      new THREE.MeshStandardMaterial({ color: 0x777974, roughness: 1 }),
+      180
+    );
+    const object = new THREE.Object3D();
+    let treeCount = 0;
+    let rockCount = 0;
+    for (let i = 0; i < 3000 && (treeCount < trees.count || rockCount < rocks.count); i++) {
+      const angle = i * 2.399963;
+      const radius = 1500 + (i * 7919 % 13_500);
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const height = islandHeight(x, z);
+      if (runwayDistance(x, z) < 800 || height < 45 || height > 650) continue;
+      if (i % 3 === 0 && rockCount < rocks.count) {
+        const size = 10 + i % 17;
+        object.position.set(x, height + size * 0.4, z);
+        object.scale.set(size, size * 0.7, size);
+        object.updateMatrix();
+        rocks.setMatrixAt(rockCount++, object.matrix);
+      } else if (treeCount < trees.count) {
+        const treeHeight = 30 + i % 30;
+        object.position.set(x, height + treeHeight / 2, z);
+        object.scale.set(treeHeight * 0.35, treeHeight, treeHeight * 0.35);
+        object.updateMatrix();
+        trees.setMatrixAt(treeCount++, object.matrix);
+      }
+    }
+    trees.count = treeCount;
+    rocks.count = rockCount;
+    trees.instanceMatrix.needsUpdate = true;
+    rocks.instanceMatrix.needsUpdate = true;
+    this.content.add(trees, rocks);
+  }
+
+  private buildManhattan(): void {
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(7600, 9400),
+      new THREE.MeshStandardMaterial({ color: 0x46505a, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0.1;
+    this.content.add(ground);
+
+    this.windows = new THREE.MeshStandardMaterial({
+      color: 0x64748b, roughness: 0.55, metalness: 0.25,
+      emissive: 0xffc777, emissiveMap: windowTexture(), emissiveIntensity: 0,
+    });
+    const towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.windows, 32 * 40);
+    const object = new THREE.Object3D();
+    const color = new THREE.Color();
+    let count = 0;
+    for (let gx = 0; gx < 32; gx++) {
+      for (let gz = 0; gz < 40; gz++) {
+        const x = (gx - 15.5) * 220;
+        const z = (gz - 19.5) * 220;
+        if (Math.abs(x) < 350 && Math.abs(z) < 2300) continue;
+        const variation = Math.abs(Math.sin(gx * 12.9898 + gz * 78.233) * 43758.5453) % 1;
+        const widthVariation = Math.abs(Math.cos(gx * 39.3467 + gz * 11.135) * 24634.6345) % 1;
+        const height = 45 + variation * 260 + Math.max(0, 1 - Math.hypot(x, z) / 3500) * 240;
+        object.position.set(x, height / 2 + 0.1, z);
+        object.scale.set(55 + widthVariation * 65, height, 55 + variation * 65);
+        object.updateMatrix();
+        towers.setMatrixAt(count, object.matrix);
+        color.setHSL(0.58, 0.14, 0.5 + widthVariation * 0.3);
+        towers.setColorAt(count++, color);
+      }
+    }
+    towers.count = count;
+    towers.instanceMatrix.needsUpdate = true;
+    if (towers.instanceColor) towers.instanceColor.needsUpdate = true;
+    this.content.add(towers);
+  }
+
+  private buildMoon(): void {
+    const geometry = new THREE.PlaneGeometry(100_000, 100_000, 250, 250);
+    geometry.rotateX(-Math.PI / 2);
+    const craters = [
+      { x: -1800, z: -2200, r: 1400, depth: 220 },
+      { x: 2400, z: -1100, r: 950, depth: 160 },
+      { x: -900, z: 2500, r: 1800, depth: 260 },
+      { x: 3200, z: 2900, r: 2200, depth: 300 },
+      { x: -4500, z: 400, r: 2600, depth: 340 },
+    ];
+    const positions = geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const z = positions.getZ(i);
+      let height = noise(x * 1.4, z * 1.4) * 55;
+      for (const crater of craters) {
+        const distance = Math.hypot(x - crater.x, z - crater.z) / crater.r;
+        if (distance < 1) height -= crater.depth * (1 - distance * distance);
+        else if (distance < 1.3) height += crater.depth * 0.28 * Math.sin((distance - 1) * Math.PI / 0.3);
+      }
+      const outsideRunway = THREE.MathUtils.smoothstep(runwayDistance(x, z), 0, 1200);
+      positions.setY(i, THREE.MathUtils.lerp(0.1, height, outsideRunway));
+    }
+    geometry.computeVertexNormals();
+    this.content.add(new THREE.Mesh(
+      geometry, new THREE.MeshStandardMaterial({ color: 0x7c8087, roughness: 0.96 })
+    ));
+  }
+}

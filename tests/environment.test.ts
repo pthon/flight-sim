@@ -1,0 +1,102 @@
+import { expect, test } from "bun:test";
+import * as THREE from "three";
+import { Sky } from "three/addons/objects/Sky.js";
+import type { Water } from "three/addons/objects/Water.js";
+import { MapEnvironmentController } from "../src/maps";
+import { SceneLightingController } from "../src/scenes";
+
+function fakeOcean(): Water {
+  const ocean = new THREE.Object3D();
+  return Object.assign(ocean, {
+    material: {
+      uniforms: {
+        time: { value: 0 },
+        sunDirection: { value: new THREE.Vector3() },
+        sunColor: { value: new THREE.Color() },
+      },
+    },
+  }) as unknown as Water;
+}
+
+test("map switching preserves the runway, cleans up geometry, and restores water", () => {
+  const ocean = fakeOcean();
+  const maps = new MapEnvironmentController(ocean);
+  const runway = maps.group.children[0] as THREE.Mesh;
+  const content = maps.group.children[2] as THREE.Group;
+  maps.setMap("island", "noon");
+  expect(maps.group.children[0]).toBe(runway);
+  expect(runway.position.toArray()).toEqual([0, 0.25, 0]);
+  expect((runway.geometry as THREE.BoxGeometry).parameters.depth).toBe(2500);
+  expect(content.children).toHaveLength(3);
+  expect((content.children[1] as THREE.InstancedMesh).count).toBeGreaterThan(0);
+  expect((content.children[2] as THREE.InstancedMesh).count).toBeGreaterThan(0);
+  const terrain = content.children[0] as THREE.Mesh;
+  let disposed = false;
+  terrain.geometry.addEventListener("dispose", () => { disposed = true; });
+  const positions = terrain.geometry.getAttribute("position");
+  for (let i = 0; i < positions.count; i++) {
+    if (Math.abs(positions.getX(i)) <= 400 && Math.abs(positions.getZ(i)) <= 1600) {
+      expect(positions.getY(i)).toBeCloseTo(0.1);
+    }
+  }
+  maps.setMap("moon", "noon");
+  expect(disposed).toBe(true);
+  expect(ocean.visible).toBe(false);
+  expect(maps.group.children[0]).toBe(runway);
+  expect(content.children).toHaveLength(1);
+  maps.update(123, 456, 0.5);
+  expect(ocean.material.uniforms["time"].value).toBe(0);
+  maps.setMap("ocean", "noon");
+  maps.update(123, 456, 0.5);
+  expect(ocean.visible).toBe(true);
+  expect(ocean.position.toArray()).toEqual([123, 0, 456]);
+  expect(ocean.material.uniforms["time"].value).toBe(0.5);
+});
+
+test("city keeps the runway approach clear and toggles and disposes night windows", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  const content = maps.group.children[2] as THREE.Group;
+  maps.setMap("manhattan", "night");
+  const towers = content.children[1] as THREE.InstancedMesh;
+  const material = towers.material as THREE.MeshStandardMaterial;
+  expect(material.emissiveIntensity).toBeGreaterThan(0);
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  for (let i = 0; i < towers.count; i++) {
+    towers.getMatrixAt(i, matrix);
+    position.setFromMatrixPosition(matrix);
+    expect(Math.abs(position.x) >= 350 || Math.abs(position.z) >= 2300).toBe(true);
+  }
+  maps.onSceneChange("noon");
+  expect(material.emissiveIntensity).toBe(0);
+  let textureDisposed = false;
+  material.emissiveMap?.addEventListener("dispose", () => { textureDisposed = true; });
+  maps.setMap("ocean", "night");
+  expect(textureDisposed).toBe(true);
+});
+
+test("scene lighting remains independent of the moon map and restores Earth atmosphere", () => {
+  const renderer = { toneMappingExposure: 0 } as THREE.WebGLRenderer;
+  const scene = new THREE.Scene();
+  const sky = new Sky();
+  const ocean = fakeOcean();
+  const sun = new THREE.DirectionalLight();
+  const hemi = new THREE.HemisphereLight();
+  const direction = new THREE.Vector3();
+  const lighting = new SceneLightingController(renderer, scene, sky, ocean, sun, hemi, direction);
+  lighting.applyScene("sunset", false);
+  expect(sky.visible).toBe(true);
+  expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0xc47d58);
+  expect(direction.y).toBeCloseTo(Math.sin(4 * Math.PI / 180));
+  lighting.applyScene("night", false);
+  expect(sky.visible).toBe(false);
+  expect(direction.y).toBeGreaterThan(0);
+  expect(sky.material.uniforms["sunPosition"].value.y).toBeLessThan(0);
+  lighting.applyScene("morning", true);
+  expect(sky.visible).toBe(false);
+  expect(scene.fog).toBeNull();
+  expect((scene.background as THREE.Color).getHex()).toBe(0x020307);
+  lighting.applyScene("morning", false);
+  expect(sky.visible).toBe(true);
+  expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x9cb8ce);
+});

@@ -3,13 +3,17 @@ import type { AircraftPresetId } from "./aircraftConfig";
 import { AircraftAudio } from "./aircraftAudio";
 import { FighterHud } from "./hud";
 import { KeyboardStick } from "./input";
+import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
+import type { ScenePresetId } from "./scenes";
 import { FlightSim, type StartMode } from "./sim";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
+const sceneSelectEl = document.getElementById("scene-select") as HTMLSelectElement;
+const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
@@ -31,6 +35,18 @@ function currentStartMode(): StartMode {
     return startModeEl.value;
   }
   return "ground";
+}
+
+function currentScene(): ScenePresetId {
+  const value = sceneSelectEl.value;
+  if (value === "morning" || value === "noon" || value === "sunset" || value === "night") return value;
+  throw new Error(`Unknown scene: ${value}`);
+}
+
+function currentMap(): MapPresetId {
+  const value = mapSelectEl.value;
+  if (value === "ocean" || value === "island" || value === "manhattan" || value === "moon") return value;
+  throw new Error(`Unknown map: ${value}`);
 }
 
 function setStatus(message: string, isError = false): void {
@@ -69,6 +85,8 @@ async function start(): Promise<void> {
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode())
   );
   const renderer = new FlightRenderer(sceneCanvas, configs);
+  renderer.setScenePreset(currentScene());
+  renderer.setMapPreset(currentMap());
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
   let aircraftAudio: AircraftAudio | undefined;
@@ -113,6 +131,9 @@ async function start(): Promise<void> {
       })
       .catch(showError);
   });
+
+  sceneSelectEl.addEventListener("change", () => renderer.setScenePreset(currentScene()));
+  mapSelectEl.addEventListener("change", () => renderer.setMapPreset(currentMap()));
 
   resetBtn.addEventListener("click", () => {
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode());

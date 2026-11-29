@@ -3,6 +3,8 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import { MapEnvironmentController, type MapPresetId } from "./maps";
+import { SceneLightingController, type ScenePresetId } from "./scenes";
 
 function createWaterNormals(): THREE.DataTexture {
   const size = 128;
@@ -73,6 +75,10 @@ export class FlightRenderer {
   private sky: Sky;
   private sunLight: THREE.DirectionalLight;
   private sunDirection = new THREE.Vector3();
+  private sceneCtrl: SceneLightingController;
+  private mapCtrl: MapEnvironmentController;
+  private scenePreset: ScenePresetId = "noon";
+  private mapPreset: MapPresetId = "ocean";
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();
@@ -112,11 +118,6 @@ export class FlightRenderer {
     skyUniforms["cloudElevation"].value = 0.38;
     skyUniforms["cloudSpeed"].value = 0.00002;
 
-    const sunElevation = THREE.MathUtils.degToRad(45);
-    const sunAzimuth = THREE.MathUtils.degToRad(180);
-    this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - sunElevation, sunAzimuth);
-    skyUniforms["sunPosition"].value.copy(this.sunDirection);
-
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x263646, 1.1);
     this.scene.add(hemi);
     this.sunLight = new THREE.DirectionalLight(0xfff1d6, 3.2);
@@ -140,12 +141,13 @@ export class FlightRenderer {
     this.ocean.material.uniforms["size"].value = 1;
     this.scene.add(this.ocean);
 
-    const runway = new THREE.Mesh(
-      new THREE.BoxGeometry(60, 0.5, 2500),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+    this.sceneCtrl = new SceneLightingController(
+      this.renderer, this.scene, this.sky, this.ocean, this.sunLight, hemi, this.sunDirection
     );
-    runway.position.set(0, 0.25, 0);
-    this.scene.add(runway);
+    this.mapCtrl = new MapEnvironmentController(this.ocean);
+    this.scene.add(this.mapCtrl.group);
+    this.mapCtrl.setMap(this.mapPreset, this.scenePreset);
+    this.sceneCtrl.applyScene(this.scenePreset, false);
 
     this.rig = new AircraftRig();
     this.scene.add(this.rig.root);
@@ -159,6 +161,18 @@ export class FlightRenderer {
 
   public async setAircraftPreset(preset: AircraftPresetId): Promise<void> {
     await this.rig.setPreset(this.configs[preset]);
+  }
+
+  public setScenePreset(preset: ScenePresetId): void {
+    this.scenePreset = preset;
+    this.sceneCtrl.applyScene(preset, this.mapPreset === "moon");
+    this.mapCtrl.onSceneChange(preset);
+  }
+
+  public setMapPreset(preset: MapPresetId): void {
+    this.mapPreset = preset;
+    this.mapCtrl.setMap(preset, this.scenePreset);
+    this.sceneCtrl.applyScene(this.scenePreset, preset === "moon");
   }
 
   public toggleView(): "rear" | "front" {
@@ -184,10 +198,9 @@ export class FlightRenderer {
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner);
 
-    this.ocean.position.set(x, 0, z);
     const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
-    this.ocean.material.uniforms["time"].value += frameDelta;
-    this.sky.material.uniforms["time"].value += frameDelta;
+    this.mapCtrl.update(x, z, frameDelta);
+    if (this.sky.visible) this.sky.material.uniforms["time"].value += frameDelta;
 
     const cameraSide = this.view === "rear" ? 1 : -1;
     this.tmpOffset

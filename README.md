@@ -2,7 +2,7 @@
 
 A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
 
-The scene uses a sunlit atmospheric sky with animated clouds and a procedurally waved, reflective ocean surface.
+Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, or moon map. The environments are procedural and can be switched independently while flying. A 2,500 m runway remains at the origin on every map. Terrain and buildings are visual only: the flight model still uses a flat ground plane, including on the moon, which does not change gravity or atmosphere.
 
 Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
 

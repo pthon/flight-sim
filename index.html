@@ -40,6 +40,8 @@
         left: 12px;
         z-index: 3;
         display: flex;
+        flex-wrap: wrap;
+        max-width: calc(100vw - 24px);
         gap: 10px;
         align-items: center;
         padding: 8px 12px;
@@ -123,6 +125,22 @@
           <option value="fl100">FL100 (10,000 ft)</option>
           <option value="fl350">FL350 (30,000 ft)</option>
         </select>
+        <label for="scene-select">Scene:
+          <select id="scene-select">
+            <option value="morning">Morning</option>
+            <option value="noon" selected>Noon</option>
+            <option value="sunset">Sunset</option>
+            <option value="night">Night</option>
+          </select>
+        </label>
+        <label for="map-select">Map:
+          <select id="map-select">
+            <option value="ocean" selected>Ocean</option>
+            <option value="island">Island</option>
+            <option value="manhattan">Manhattan</option>
+            <option value="moon">Moon</option>
+          </select>
+        </label>
         <button id="reset-btn">Reset</button>
         <button id="view-btn" type="button">View: Rear</button>
         <button id="audio-btn" type="button">Sound: On</button>
