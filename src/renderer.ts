@@ -6,7 +6,7 @@ import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import type { CollisionWorld } from "./crash";
 import { Explosion } from "./explosion";
 import type { ControlFrame } from "./input";
-import { MapEnvironmentController, type MapPresetId } from "./maps";
+import { MapEnvironmentController, type MapPresetId, type MapStartPosition } from "./maps";
 import { SceneLightingController, type ScenePresetId } from "./scenes";
 
 function createWaterNormals(): THREE.DataTexture {
@@ -83,7 +83,7 @@ export class FlightRenderer {
   private readonly explosion = new Explosion();
   private crashed = false;
   private scenePreset: ScenePresetId = "noon";
-  private mapPreset: MapPresetId = "ocean";
+  private mapPreset: MapPresetId = "carrier";
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();
@@ -151,7 +151,6 @@ export class FlightRenderer {
     );
     this.mapCtrl = new MapEnvironmentController(this.ocean);
     this.scene.add(this.mapCtrl.group);
-    this.mapCtrl.setMap(this.mapPreset, this.scenePreset);
     this.sceneCtrl.applyScene(this.scenePreset, false);
 
     this.rig = new AircraftRig();
@@ -196,10 +195,14 @@ export class FlightRenderer {
     this.mapCtrl.onSceneChange(preset);
   }
 
-  public setMapPreset(preset: MapPresetId): void {
+  public async setMapPreset(preset: MapPresetId): Promise<void> {
     this.mapPreset = preset;
-    this.mapCtrl.setMap(preset, this.scenePreset);
+    await this.mapCtrl.setMap(preset, this.scenePreset);
     this.sceneCtrl.applyScene(this.scenePreset, preset === "moon");
+  }
+
+  public get startPosition(): MapStartPosition {
+    return this.mapCtrl.startPosition;
   }
 
   public toggleView(): "rear" | "front" {

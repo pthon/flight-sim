@@ -2,7 +2,7 @@
 
 A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
 
-Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, or moon map. The environments are procedural and can be switched independently while flying. A 2,500 m runway remains at the origin on every map. Terrain and buildings can be struck; lunar gravity and atmosphere still use the Earth flight model.
+Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, moon, or aircraft-carrier map. The aircraft-carrier map is the default, and environments can be switched while flying. A 2,500 m runway is available on the ocean, island, city, and moon maps; the carrier map loads the Gerald R. Ford model and starts ground takeoffs on its flight deck. Terrain, buildings, and water can be struck; lunar gravity and atmosphere still use the Earth flight model.
 
 Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
 

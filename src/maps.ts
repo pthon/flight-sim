@@ -1,8 +1,28 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Water } from "three/addons/objects/Water.js";
 import type { ScenePresetId } from "./scenes";
 
-export type MapPresetId = "ocean" | "island" | "manhattan" | "moon";
+export type MapPresetId = "ocean" | "island" | "manhattan" | "moon" | "carrier";
+
+export interface MapStartPosition {
+  x: number;
+  z: number;
+  groundHeight: number;
+}
+
+const CARRIER_LENGTH_METERS = 300;
+const FORWARD_RUNWAY_X_FRACTION = 0.72;
+const FORWARD_RUNWAY_Z_FRACTION = 0.45;
+const HALF_F22_WINGSPAN_METERS = 6.78;
+
+function carrierModelUrl(): string {
+  const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
+  return new URL(
+    "models/Carrier%20Gerald%20R%20Ford/gerald_r_ford_aircraft_carrier.glb",
+    baseUrl
+  ).href;
+}
 
 function noise(x: number, z: number): number {
   return (Math.sin(x * 0.0017 + z * 0.0011) +
@@ -46,7 +66,13 @@ function facadeTexture(emissive: boolean): THREE.DataTexture {
 export class MapEnvironmentController {
   public readonly group = new THREE.Group();
   private readonly content = new THREE.Group();
+  private readonly carrierGroup = new THREE.Group();
+  private readonly carrierLoader = new GLTFLoader();
   private activeMap: MapPresetId = "ocean";
+  private runway: THREE.Mesh;
+  private markings: THREE.InstancedMesh;
+  private carrierLoad?: Promise<void>;
+  private carrierDeck?: THREE.Box3;
   private windows?: THREE.MeshStandardMaterial;
   private windowLights?: THREE.DataTexture;
   private terrain?: THREE.BufferGeometry;
@@ -61,35 +87,42 @@ export class MapEnvironmentController {
   });
 
   constructor(private readonly ocean: Water) {
-    const runway = new THREE.Mesh(
+    this.runway = new THREE.Mesh(
       new THREE.BoxGeometry(60, 0.5, 2500),
       new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
     );
-    runway.position.y = 0.25;
-    const markings = new THREE.InstancedMesh(
+    this.runway.position.y = 0.25;
+    this.markings = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(3, 35),
       this.runwayMarkings,
       40
     );
     const marker = new THREE.Object3D();
     marker.rotation.x = -Math.PI / 2;
-    for (let i = 0; i < markings.count; i++) {
+    for (let i = 0; i < this.markings.count; i++) {
       marker.position.set(0, 0.51, -1170 + i * 60);
       marker.updateMatrix();
-      markings.setMatrixAt(i, marker.matrix);
+      this.markings.setMatrixAt(i, marker.matrix);
     }
-    markings.instanceMatrix.needsUpdate = true;
-    this.group.add(runway, markings, this.content);
+    this.markings.instanceMatrix.needsUpdate = true;
+    this.group.add(this.runway, this.markings, this.content, this.carrierGroup);
   }
 
-  public setMap(preset: MapPresetId, scenePreset: ScenePresetId): void {
+  public async setMap(preset: MapPresetId, scenePreset: ScenePresetId): Promise<void> {
     this.clearMap();
     this.activeMap = preset;
     this.ocean.visible = preset !== "moon";
+    this.runway.visible = preset !== "carrier";
+    this.markings.visible = preset !== "carrier";
+    this.carrierGroup.visible = false;
     if (preset === "island") this.buildIsland();
     if (preset === "manhattan") this.buildManhattan();
     if (preset === "moon") this.buildMoon();
     this.onSceneChange(scenePreset);
+    if (preset === "carrier") {
+      await this.loadCarrier();
+      if (this.activeMap === "carrier") this.carrierGroup.visible = true;
+    }
   }
 
   public onSceneChange(preset: ScenePresetId): void {
@@ -131,15 +164,38 @@ export class MapEnvironmentController {
   }
 
   public groundHeight(x: number, z: number): number {
+    if (this.activeMap === "carrier" && this.carrierDeck &&
+        x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
+        z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) {
+      return this.carrierDeck.max.y;
+    }
     const height = this.terrainHeight(x, z) ?? 0;
     return this.activeMap === "island" ? Math.max(0, height) : height;
   }
 
+  public get startPosition(): MapStartPosition {
+    if (this.activeMap === "carrier" && this.carrierDeck) {
+      const deckWidth = this.carrierDeck.max.x - this.carrierDeck.min.x;
+      const deckLength = this.carrierDeck.max.z - this.carrierDeck.min.z;
+      return {
+        x: this.carrierDeck.min.x + deckWidth * FORWARD_RUNWAY_X_FRACTION -
+          HALF_F22_WINGSPAN_METERS,
+        z: this.carrierDeck.min.z + deckLength * FORWARD_RUNWAY_Z_FRACTION,
+        groundHeight: this.carrierDeck.max.y,
+      };
+    }
+    return { x: 0, z: 0, groundHeight: this.groundHeight(0, 0) };
+  }
+
   public isWater(x: number, z: number): boolean {
+    if (this.activeMap === "carrier" && this.carrierDeck &&
+        x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
+        z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) return false;
     if (Math.abs(x) <= 30 && Math.abs(z) <= 1250) return false;
     if (this.activeMap === "ocean") return true;
     if (this.activeMap === "moon") return false;
     if (this.activeMap === "manhattan") return Math.abs(x) > 3800 || Math.abs(z) > 4700;
+    if (this.activeMap === "carrier") return true;
     return (this.terrainHeight(x, z) ?? -1) <= 0;
   }
 
@@ -174,6 +230,41 @@ export class MapEnvironmentController {
     this.windowLights = undefined;
     this.terrain = undefined;
     this.buildings.length = 0;
+  }
+
+  private async loadCarrier(): Promise<void> {
+    if (!this.carrierLoad) {
+      const url = carrierModelUrl();
+      this.carrierLoad = this.carrierLoader.loadAsync(url).then((gltf) => {
+        const model = new THREE.Group();
+        model.add(gltf.scene);
+        model.rotation.y = Math.PI;
+        const bounds = new THREE.Box3().setFromObject(model);
+        const size = bounds.getSize(new THREE.Vector3());
+        if (!Number.isFinite(size.z) || size.z <= 0) {
+          throw new Error("Aircraft carrier model has no measurable length");
+        }
+
+        const center = bounds.getCenter(new THREE.Vector3());
+        const scale = CARRIER_LENGTH_METERS / size.z;
+        model.scale.setScalar(scale);
+        model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+        model.updateWorldMatrix(true, true);
+
+        const deck = model.getObjectByName("ship_deck_ship_0");
+        if (!deck) throw new Error("Aircraft carrier model is missing its flight deck");
+        this.carrierDeck = new THREE.Box3().setFromObject(deck);
+        this.carrierGroup.add(model);
+      });
+    }
+
+    const pending = this.carrierLoad;
+    try {
+      await pending;
+    } catch (error) {
+      if (this.carrierLoad === pending) this.carrierLoad = undefined;
+      throw new Error(`Could not load aircraft carrier from ${carrierModelUrl()}`, { cause: error });
+    }
   }
 
   private buildIsland(): void {

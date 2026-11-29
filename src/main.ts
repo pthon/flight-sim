@@ -51,7 +51,8 @@ function currentScene(): ScenePresetId {
 
 function currentMap(): MapPresetId {
   const value = mapSelectEl.value;
-  if (value === "ocean" || value === "island" || value === "manhattan" || value === "moon") return value;
+  if (value === "ocean" || value === "island" || value === "manhattan" || value === "moon" ||
+      value === "carrier") return value;
   throw new Error(`Unknown map: ${value}`);
 }
 
@@ -100,7 +101,8 @@ async function start(): Promise<void> {
   const sim = new FlightSim(configs.f22.physics, currentStartMode());
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
-  renderer.setMapPreset(currentMap());
+  await renderer.setMapPreset(currentMap());
+  sim.setAircraft(configs.f22.physics, currentStartMode(), renderer.startPosition);
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
   const explosionAudio = new ExplosionAudio(showError);
@@ -118,7 +120,7 @@ async function start(): Promise<void> {
 
   function resetFlight(): void {
     explosionAudio.stop();
-    sim.setAircraft(configs[currentPreset()].physics, currentStartMode());
+    sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
     crashDetector.reset(sim.snapshot);
     crashed = false;
     renderer.resetCrash();
@@ -218,7 +220,16 @@ async function start(): Promise<void> {
   });
 
   sceneSelectEl.addEventListener("change", () => renderer.setScenePreset(currentScene()));
-  mapSelectEl.addEventListener("change", () => renderer.setMapPreset(currentMap()));
+  mapSelectEl.addEventListener("change", () => {
+    if (currentMap() === "carrier") setStatus("Loading aircraft carrier...");
+    void renderer
+      .setMapPreset(currentMap())
+      .then(() => {
+        resetFlight();
+        setStatus("");
+      })
+      .catch(showError);
+  });
 
   resetBtn.addEventListener("click", resetFlight);
 

@@ -70,6 +70,18 @@ test("setAircraft applies the selected start mode on reset", async () => {
   expect(sim.snapshot[14]).toBe(0);
 });
 
+test("ground start uses the selected map position and deck height", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+
+  sim.setAircraft(config.physics, "ground", { x: 12, z: 85, groundHeight: 27 });
+
+  expect(sim.snapshot[0]).toBe(12);
+  expect(sim.snapshot[1]).toBe(29);
+  expect(sim.snapshot[2]).toBe(85);
+  expect(sim.snapshot[10]).toBe(0);
+});
+
 test("lift peaks continuously at the configured stall angle and post-stall drag rises", async () => {
   const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
   const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");

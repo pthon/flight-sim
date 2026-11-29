@@ -10,6 +10,12 @@ export const BTN_AB_TOGGLE = 1 << 8;
 
 export type StartMode = "fl350" | "fl100" | "ground";
 
+export interface StartPosition {
+  x: number;
+  z: number;
+  groundHeight: number;
+}
+
 const GRAVITY = 9.80665;
 const DEG2RAD = Math.PI / 180;
 
@@ -119,15 +125,21 @@ export class FlightSim {
     this.setAircraft(spec, startMode);
   }
 
-  public setAircraft(spec: AircraftPhysics, startMode: StartMode = "ground"): void {
+  public setAircraft(
+    spec: AircraftPhysics,
+    startMode: StartMode = "ground",
+    position: StartPosition = { x: 0, z: 0, groundHeight: 0 }
+  ): void {
     this.spec = spec;
     this.s0.fill(0);
     const start = {
       fl350: { altitudeM: 30_000 * 0.3048, maxSpeedFraction: 0.95, throttle: 1 },
       fl100: { altitudeM: 10_000 * 0.3048, maxSpeedFraction: 0.5, throttle: 0.8 },
-      ground: { altitudeM: 2, maxSpeedFraction: 0, throttle: 0 },
+      ground: { altitudeM: position.groundHeight + 2, maxSpeedFraction: 0, throttle: 0 },
     }[startMode];
+    this.s0[0] = position.x;
     this.s0[1] = start.altitudeM;
+    this.s0[2] = position.z;
     this.s0[6] = 1;
     this.isaAtmosphere(this.s0[1]);
     const stallSpeed = Math.sqrt(
