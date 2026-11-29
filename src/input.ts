@@ -5,7 +5,14 @@ export interface ControlFrame {
   pitch: number;
   roll: number;
   yaw: number;
+  freeView: {
+    active: boolean;
+    yaw: number;
+    pitch: number;
+  };
 }
+
+const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
 
 export function getPitchInput(keys: ReadonlySet<string>): number {
   const pitchUp =
@@ -28,6 +35,8 @@ export class KeyboardStick {
   private roll = 0;
   private yaw = 0;
   private abLatched = false;
+  private freeViewYaw = 0;
+  private freeViewPitch = 0;
 
   constructor(onReset?: () => void) {
     window.addEventListener("keydown", (e) => {
@@ -49,10 +58,41 @@ export class KeyboardStick {
 
     window.addEventListener("keyup", (e) => {
       this.keys.delete(e.code);
+      if (e.code === "Space") {
+        e.preventDefault();
+        this.resetFreeView();
+      }
       if (e.code === "KeyB") {
         this.abLatched = false;
       }
     });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!this.freeViewActive) return;
+      this.freeViewYaw += e.movementX * 0.004;
+      this.freeViewPitch = Math.max(
+        -FREE_VIEW_PITCH_LIMIT,
+        Math.min(FREE_VIEW_PITCH_LIMIT, this.freeViewPitch - e.movementY * 0.004)
+      );
+    });
+
+    window.addEventListener("blur", () => {
+      this.keys.clear();
+      this.pitch = 0;
+      this.roll = 0;
+      this.yaw = 0;
+      this.abLatched = false;
+      this.resetFreeView();
+    });
+  }
+
+  private get freeViewActive(): boolean {
+    return this.keys.has("Space");
+  }
+
+  private resetFreeView(): void {
+    this.freeViewYaw = 0;
+    this.freeViewPitch = 0;
   }
 
   public sample(dt: number): ControlFrame {
@@ -61,6 +101,7 @@ export class KeyboardStick {
     const thrUp = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
     const thrDn = this.keys.has("ControlLeft") || this.keys.has("ControlRight");
 
+    const freeView = this.freeViewActive;
     const targetPitch = getPitchInput(this.keys);
     const targetRoll = (rollR ? 1 : 0) - (rollL ? 1 : 0);
     const targetYaw = getYawInput(this.keys);
@@ -79,6 +120,11 @@ export class KeyboardStick {
       pitch: this.pitch,
       roll: this.roll,
       yaw: this.yaw,
+      freeView: {
+        active: freeView,
+        yaw: this.freeViewYaw,
+        pitch: this.freeViewPitch,
+      },
     };
   }
 }

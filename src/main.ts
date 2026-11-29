@@ -217,7 +217,7 @@ async function start(): Promise<void> {
       accumulator -= fixedDt;
     }
 
-    renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw, rawDt);
+    renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw, rawDt, ctrl.freeView);
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       hud.draw(sim.snapshot, sim.stalled, now);

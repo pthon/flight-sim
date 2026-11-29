@@ -5,6 +5,7 @@ import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import type { CollisionWorld } from "./crash";
 import { Explosion } from "./explosion";
+import type { ControlFrame } from "./input";
 import { MapEnvironmentController, type MapPresetId } from "./maps";
 import { SceneLightingController, type ScenePresetId } from "./scenes";
 
@@ -211,7 +212,8 @@ export class FlightRenderer {
     pitch = 0,
     roll = 0,
     yaw = 0,
-    deltaSeconds = 1 / 60
+    deltaSeconds = 1 / 60,
+    freeView?: ControlFrame["freeView"]
   ): void {
     const x = snap[0];
     const y = snap[1];
@@ -230,19 +232,29 @@ export class FlightRenderer {
     if (this.sky.visible) this.sky.material.uniforms["time"].value += frameDelta;
 
     const cameraSide = this.view === "rear" ? 1 : -1;
-    this.tmpOffset
-      .set(
-        0,
-        this.rig.cameraHeight * (this.crashed ? 1.8 : 1),
-        this.rig.cameraDistance * (this.crashed ? 3 : 1) * cameraSide
-      )
-      .applyQuaternion(this.tmpQuat);
+    const cameraHeight = this.rig.cameraHeight * (this.crashed ? 1.8 : 1);
+    const cameraDistance = this.rig.cameraDistance * (this.crashed ? 3 : 1);
+    if (freeView?.active) {
+      const elevation = THREE.MathUtils.clamp(
+        Math.atan2(cameraHeight, cameraDistance) + freeView.pitch, -1.4, 1.4
+      );
+      const distance = Math.hypot(cameraHeight, cameraDistance);
+      const azimuth = freeView.yaw + (cameraSide === 1 ? 0 : Math.PI);
+      this.tmpOffset.set(
+        distance * Math.cos(elevation) * Math.sin(azimuth),
+        distance * Math.sin(elevation),
+        distance * Math.cos(elevation) * Math.cos(azimuth)
+      );
+    } else {
+      this.tmpOffset.set(0, cameraHeight, cameraDistance * cameraSide);
+    }
+    this.tmpOffset.applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
     this.camera.position.lerp(this.tmpDesiredPos, 0.22);
     this.tmpLookTarget
-      .set(0, 1, this.crashed ? 0 : -25 * cameraSide)
+      .set(0, 1, this.crashed || freeView?.active ? 0 : -25 * cameraSide)
       .applyQuaternion(this.tmpQuat)
       .add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
