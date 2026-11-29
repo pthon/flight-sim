@@ -1,0 +1,28 @@
+{
+  "id": "sr71",
+  "displayName": "SR-71 Blackbird",
+  "modelFile": "SR-71 Blackbird/SR-71 Blackbird.glb",
+  "targetMaxDimensionMeters": 32.7,
+  "yawOffsetRad": -1.5707963267948966,
+  "exhaust": {
+    "z": 14.5,
+    "spacingX": 4,
+    "count": 2
+  },
+  "physics": {
+    "massKg": 63500,
+    "ixx": 1450000,
+    "iyy": 5900000,
+    "izz": 6500000,
+    "wingAreaM2": 170,
+    "dryThrustN": 192000,
+    "abThrustN": 302000,
+    "maxMach": 3.2,
+    "maxAoADeg": 18,
+    "rollRateDps": 30,
+    "hasFbw": false,
+    "stallAoADeg": 14,
+    "clMax": 1.25,
+    "aspectRatio": 1.7
+  }
+}

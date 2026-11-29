@@ -33,10 +33,7 @@ const statusEl = document.getElementById("status") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 
 function currentPreset(): AircraftPresetId {
-  if (selectEl.value === "b52" || selectEl.value === "b2") {
-    return selectEl.value;
-  }
-  return "f22";
+  return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? "f22";
 }
 
 function currentStartMode(): StartMode {

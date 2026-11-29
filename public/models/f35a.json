@@ -1,0 +1,28 @@
+{
+  "id": "f35a",
+  "displayName": "F-35A Lightning II",
+  "modelFile": "F35A Lightning II CAS/f-35a_lightning_ii_cas_2__usaf_warno_mod.glb",
+  "targetMaxDimensionMeters": 15.7,
+  "yawOffsetRad": 1.5707963267948966,
+  "exhaust": {
+    "z": 7.6,
+    "spacingX": 0,
+    "count": 1
+  },
+  "physics": {
+    "massKg": 24000,
+    "ixx": 82000,
+    "iyy": 290000,
+    "izz": 340000,
+    "wingAreaM2": 42.7,
+    "dryThrustN": 125000,
+    "abThrustN": 191000,
+    "maxMach": 1.6,
+    "maxAoADeg": 50,
+    "rollRateDps": 180,
+    "hasFbw": true,
+    "stallAoADeg": 24,
+    "clMax": 1.6,
+    "aspectRatio": 2.7
+  }
+}

@@ -1,4 +1,4 @@
-export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2"] as const;
+export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35a", "sr71"] as const;
 
 export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
 
@@ -42,6 +42,20 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function isModelFilePath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.toLowerCase().endsWith(".glb") &&
+    value.split("/").every(
+      (segment) =>
+        segment.length > 0 &&
+        segment !== "." &&
+        segment !== ".." &&
+        /^[\w .-]+$/.test(segment)
+    )
+  );
+}
+
 function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<AircraftConfig, "modelUrl"> {
   if (!isRecord(value) || !isRecord(value.exhaust) || !isRecord(value.physics)) {
     return false;
@@ -51,8 +65,7 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
   return (
     value.id === id &&
     typeof value.displayName === "string" &&
-    typeof value.modelFile === "string" &&
-    /^[\w.-]+\.glb$/i.test(value.modelFile) &&
+    isModelFilePath(value.modelFile) &&
     isFiniteNumber(value.targetMaxDimensionMeters) &&
     value.targetMaxDimensionMeters > 0 &&
     isFiniteNumber(value.yawOffsetRad) &&
@@ -110,10 +123,12 @@ async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig>
 }
 
 export async function loadAircraftConfigs(): Promise<Record<AircraftPresetId, AircraftConfig>> {
-  const [f22, b52, b2] = await Promise.all([
+  const [f22, b52, b2, f35a, sr71] = await Promise.all([
     loadAircraftConfig("f22"),
     loadAircraftConfig("b52"),
     loadAircraftConfig("b2"),
+    loadAircraftConfig("f35a"),
+    loadAircraftConfig("sr71"),
   ]);
-  return { f22, b52, b2 };
+  return { f22, b52, b2, f35a, sr71 };
 }
