@@ -21,6 +21,9 @@ export class FighterHud {
     const h = window.innerHeight;
     const cx = w * 0.5;
     const cy = h * 0.5;
+    const leftHudCy = cy - (
+      w > h && window.matchMedia("(pointer: coarse)").matches ? Math.min(72, h * 0.2) : 0
+    );
     const ctx = this.ctx;
 
     const y = snap[1];
@@ -49,11 +52,11 @@ export class FighterHud {
     ctx.stroke();
 
     const knots = speed * 1.94384;
-    ctx.strokeRect(24, cy - 45, 124, 90);
-    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 32, cy - 22);
-    ctx.fillText(`MCH ${mach.toFixed(2)}`, 32, cy - 2);
-    ctx.fillText(`THR ${(throttleEff * 100).toFixed(0)}%${afterburner ? " AB" : ""}`, 32, cy + 18);
-    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 32, cy + 36);
+    ctx.strokeRect(24, leftHudCy - 45, 124, 90);
+    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 32, leftHudCy - 22);
+    ctx.fillText(`MCH ${mach.toFixed(2)}`, 32, leftHudCy - 2);
+    ctx.fillText(`THR ${(throttleEff * 100).toFixed(0)}%${afterburner ? " AB" : ""}`, 32, leftHudCy + 18);
+    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 32, leftHudCy + 36);
 
     const altFt = y * 3.28084;
     const vsFpm = vy * 196.85;

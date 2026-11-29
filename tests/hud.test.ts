@@ -3,9 +3,19 @@ import { FighterHud } from "../src/hud";
 
 test("stall warning blinks red only while stalled", () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let innerWidth = 800;
+  let innerHeight = 600;
+  let coarsePointer = false;
+  const rectangles: { x: number; y: number; width: number; height: number }[] = [];
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, addEventListener() {} },
+    value: {
+      get innerWidth() { return innerWidth; },
+      get innerHeight() { return innerHeight; },
+      devicePixelRatio: 1,
+      matchMedia: () => ({ matches: coarsePointer }),
+      addEventListener() {},
+    },
   });
   const labels: { text: string; color: string }[] = [];
   const ctx = {
@@ -20,7 +30,9 @@ test("stall warning blinks red only while stalled", () => {
     moveTo() {},
     lineTo() {},
     stroke() {},
-    strokeRect() {},
+    strokeRect(x: number, y: number, width: number, height: number) {
+      rectangles.push({ x, y, width, height });
+    },
     fillText(text: string) { labels.push({ text, color: this.fillStyle }); },
   };
   try {
@@ -35,6 +47,13 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     hud.draw(snapshot, false, 1000);
     expect(labels.some((label) => label.text === "STALL")).toBe(false);
+
+    innerWidth = 800;
+    innerHeight = 400;
+    coarsePointer = true;
+    rectangles.length = 0;
+    hud.draw(snapshot, false, 1500);
+    expect(rectangles[0].y).toBe(83);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");

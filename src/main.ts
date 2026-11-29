@@ -12,6 +12,15 @@ import { FlightSim, type StartMode } from "./sim";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 
+interface FullscreenDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+interface FullscreenElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const sceneSelectEl = document.getElementById("scene-select") as HTMLSelectElement;
@@ -26,6 +35,7 @@ const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
+const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
 const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
@@ -35,6 +45,7 @@ const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
+const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
 
 function currentPreset(): AircraftPresetId {
   return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? "f22";
@@ -134,6 +145,7 @@ async function start(): Promise<void> {
     renderer.resetCrash();
     crashOverlay.classList.remove("active");
     crashOverlay.setAttribute("aria-hidden", "true");
+    crashRestartBtn.tabIndex = -1;
     hudCanvas.style.visibility = "";
     if (isTouchDevice) {
       touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
@@ -173,6 +185,39 @@ async function start(): Promise<void> {
   settingsBtn.addEventListener("click", () => {
     setSettingsOpen(settingsPanel.hasAttribute("hidden"));
   });
+
+  const fullscreenDocument = document as FullscreenDocument;
+  const fullscreenElement = document.documentElement as FullscreenElement;
+  function updateFullscreenButton(): void {
+    const active = Boolean(
+      fullscreenDocument.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement
+    );
+    mobileFullscreenBtn.setAttribute("aria-pressed", String(active));
+    mobileFullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+    mobileFullscreenBtn.title = active ? "Exit fullscreen" : "Enter fullscreen";
+  }
+
+  async function toggleFullscreen(): Promise<void> {
+    if (fullscreenDocument.fullscreenElement || fullscreenDocument.webkitFullscreenElement) {
+      const exitFullscreen = fullscreenDocument.exitFullscreen?.bind(fullscreenDocument) ??
+        fullscreenDocument.webkitExitFullscreen?.bind(fullscreenDocument);
+      if (!exitFullscreen) throw new Error("Exiting fullscreen is not supported by this browser");
+      await exitFullscreen();
+      return;
+    }
+
+    const requestFullscreen = fullscreenElement.requestFullscreen?.bind(fullscreenElement) ??
+      fullscreenElement.webkitRequestFullscreen?.bind(fullscreenElement);
+    if (!requestFullscreen) throw new Error("Fullscreen is not supported by this browser");
+    await requestFullscreen();
+  }
+
+  mobileFullscreenBtn.addEventListener("click", () => {
+    void toggleFullscreen().catch(showError);
+  });
+  document.addEventListener("fullscreenchange", updateFullscreenButton);
+  document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+  updateFullscreenButton();
 
   mouseControlButton.addEventListener("click", () => stick.toggleMouseControl());
 
@@ -254,6 +299,9 @@ async function start(): Promise<void> {
   });
 
   resetBtn.addEventListener("click", resetFlight);
+  crashOverlay.addEventListener("click", () => {
+    if (crashed) resetFlight();
+  });
 
   viewBtn.addEventListener("click", () => {
     const view = renderer.toggleView();
@@ -312,6 +360,7 @@ async function start(): Promise<void> {
           explosionAudio.play();
           crashOverlay.classList.add("active");
           crashOverlay.setAttribute("aria-hidden", "false");
+          crashRestartBtn.tabIndex = 0;
           hudCanvas.style.visibility = "hidden";
           stallAudio.setStalled(false);
           void aircraftAudio.setEnabled(false).catch(showError);

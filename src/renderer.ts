@@ -94,7 +94,8 @@ export class FlightRenderer {
   constructor(canvas: HTMLCanvasElement, configs: Record<AircraftPresetId, AircraftConfig>) {
     this.configs = configs;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const pixelRatioCap = window.matchMedia("(pointer: coarse)").matches ? 1.25 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.5;

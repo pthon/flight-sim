@@ -52,6 +52,9 @@
         opacity: 1;
         background: rgba(0, 0, 0, 0.72);
         transition: opacity 3s ease, background 4s ease;
+        pointer-events: auto;
+        cursor: pointer;
+        touch-action: manipulation;
       }
 
       #crash-overlay strong {
@@ -63,6 +66,11 @@
 
       #crash-overlay span {
         color: #eee;
+        font-size: 14px;
+      }
+
+      #crash-overlay button {
+        padding: 10px 14px;
         font-size: 14px;
       }
 
@@ -303,6 +311,29 @@
           color: #fdba74;
         }
 
+        #mobile-fullscreen-btn svg {
+          display: block;
+          width: 22px;
+          height: 22px;
+          fill: none;
+          stroke: currentColor;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          stroke-width: 2;
+        }
+
+        #mobile-fullscreen-btn .fullscreen-exit {
+          display: none;
+        }
+
+        #mobile-fullscreen-btn[aria-pressed="true"] .fullscreen-enter {
+          display: none;
+        }
+
+        #mobile-fullscreen-btn[aria-pressed="true"] .fullscreen-exit {
+          display: block;
+        }
+
         #touch-throttle-control {
           display: flex;
           width: min(42vw, 220px);
@@ -364,6 +395,12 @@
         </div>
         <div id="touch-actions">
           <button id="afterburner-btn" type="button" aria-label="Toggle afterburner">AF</button>
+          <button id="mobile-fullscreen-btn" type="button" aria-label="Enter fullscreen" aria-pressed="false" title="Enter fullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="fullscreen-enter" d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+              <path class="fullscreen-exit" d="M9 3v6H3M15 3v6h6M21 15h-6v6M9 21v-6H3" />
+            </svg>
+          </button>
           <button id="mobile-audio-btn" type="button" aria-label="Toggle sound" aria-pressed="true">Sound: On</button>
           <label id="touch-throttle-control" for="touch-throttle">
             THR
@@ -373,7 +410,8 @@
       </div>
       <div id="crash-overlay" role="status" aria-live="polite" aria-hidden="true">
         <strong>WASTED</strong>
-        <span>Press R or Reset to fly again</span>
+        <span>Click or tap anywhere to fly again</span>
+        <button type="button" tabindex="-1">Restart (R)</button>
       </div>
       <div id="bar">
         <button id="settings-btn" type="button" aria-expanded="false" aria-controls="settings-panel">
@@ -418,8 +456,8 @@
           <button id="audio-btn" type="button">Sound: On</button>
           <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
             Mix:
-            <input id="audio-mix" type="range" min="0" max="10" step="1" value="8" aria-label="Sound and music mix" />
-            <output id="audio-mix-value" for="audio-mix">8</output>
+            <input id="audio-mix" type="range" min="0" max="10" step="1" value="6" aria-label="Sound and music mix" />
+            <output id="audio-mix-value" for="audio-mix">6</output>
           </label>
         </div>
       </div>
