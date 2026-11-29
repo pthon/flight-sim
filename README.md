@@ -4,7 +4,7 @@ A browser-based flight-simulation prototype with a fixed-step 6DOF flight model,
 
 Choose a morning, noon, sunset, or night scene and an ocean, island, Manhattan-inspired city, moon, or aircraft-carrier map. The aircraft-carrier map is the default, and environments can be switched while flying. A 2,500 m runway is available on the ocean, island, city, and moon maps; the carrier map loads the Gerald R. Ford model and starts ground takeoffs on its flight deck. Terrain, buildings, and water can be struck; lunar gravity and atmosphere still use the Earth flight model.
 
-Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
+Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). The app fetches the small JSON configurations at startup, then loads an aircraft GLB only when that aircraft is selected and the carrier GLB only when the carrier map is selected. Loaded models are reused for later selections in the same session.
 
 ## Requirements
 
@@ -24,6 +24,10 @@ bun test
 ```
 
 For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` for development, `bunx vite build` to build, or `bunx vite preview --host 127.0.0.1` to serve the production output in `dist/`. Open the local URL printed by Vite.
+
+## GitHub Pages
+
+The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main` and can also be run manually. In the repository's **Settings → Pages**, set the build and deployment source to **GitHub Actions**. The build automatically uses the repository path for project Pages sites.
 
 ## Controls
 
