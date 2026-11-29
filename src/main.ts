@@ -88,7 +88,7 @@ async function start(): Promise<void> {
       accumulator -= fixedDt;
     }
 
-    renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw);
+    renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw, rawDt);
     hud.draw(sim.snapshot);
     requestAnimationFrame(frame);
   }

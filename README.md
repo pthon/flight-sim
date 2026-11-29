@@ -2,6 +2,8 @@
 
 A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
 
+The scene uses a sunlit atmospheric sky with animated clouds and a procedurally waved, reflective ocean surface.
+
 Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). Vite serves these files from `/models/`; the app loads each GLB and configuration when it starts.
 
 ## Requirements

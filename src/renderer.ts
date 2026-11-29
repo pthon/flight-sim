@@ -1,13 +1,78 @@
 import * as THREE from "three";
+import { Sky } from "three/addons/objects/Sky.js";
+import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+
+function createWaterNormals(): THREE.DataTexture {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 0x51f15e;
+  const random = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  const waves = Array.from({ length: 12 }, () => {
+    const frequency = 1 + Math.floor(random() * 5);
+    const angle = random() * Math.PI * 2;
+    let kx = Math.round(Math.cos(angle) * frequency);
+    let ky = Math.round(Math.sin(angle) * frequency);
+    if (kx === 0 && ky === 0) kx = 1;
+    return {
+      kx,
+      ky,
+      phase: random() * Math.PI * 2,
+      amplitude: 0.4 / (frequency * frequency),
+    };
+  });
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      let dx = 0;
+      let dy = 0;
+      for (const wave of waves) {
+        const phase = wave.kx * u + wave.ky * v + wave.phase;
+        const slope = wave.amplitude * Math.cos(phase) * 2 * Math.PI;
+        dx += slope * wave.kx;
+        dy += slope * wave.ky;
+      }
+      let nx = -dx * 0.05;
+      let ny = -dy * 0.05;
+      let nz = 1;
+      const inverseLength = 1 / Math.hypot(nx, ny, nz);
+      nx *= inverseLength;
+      ny *= inverseLength;
+      nz *= inverseLength;
+
+      const offset = (y * size + x) * 4;
+      data[offset] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[offset + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[offset + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 export class FlightRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private rig: AircraftRig;
-  private gridHelper: THREE.GridHelper;
+  private ocean: Water;
+  private sky: Sky;
+  private sunLight: THREE.DirectionalLight;
+  private sunDirection = new THREE.Vector3();
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();
@@ -19,26 +84,60 @@ export class FlightRenderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.5;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x163859);
-    this.scene.fog = new THREE.FogExp2(0x163859, 0.000045);
+    this.scene.background = new THREE.Color(0x9bbbd0);
+    this.scene.fog = new THREE.FogExp2(0x9bbbd0, 0.0000025);
 
     this.camera = new THREE.PerspectiveCamera(
       65,
       window.innerWidth / window.innerHeight,
       0.5,
-      60_000
+      200_000
     );
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.3);
-    this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 1.8);
-    dir.position.set(1200, 2500, 1000);
-    this.scene.add(dir);
+    this.sky = new Sky();
+    this.sky.scale.setScalar(100_000);
+    this.scene.add(this.sky);
+    const skyUniforms = this.sky.material.uniforms;
+    skyUniforms["turbidity"].value = 2;
+    skyUniforms["rayleigh"].value = 0.8;
+    skyUniforms["mieCoefficient"].value = 0.001;
+    skyUniforms["mieDirectionalG"].value = 0.8;
+    skyUniforms["cloudCoverage"].value = 0.12;
+    skyUniforms["cloudDensity"].value = 0.35;
+    skyUniforms["cloudElevation"].value = 0.38;
+    skyUniforms["cloudSpeed"].value = 0.00002;
 
-    this.gridHelper = new THREE.GridHelper(24_000, 120, 0x3b82f6, 0x1e3a5f);
-    this.scene.add(this.gridHelper);
+    const sunElevation = THREE.MathUtils.degToRad(45);
+    const sunAzimuth = THREE.MathUtils.degToRad(180);
+    this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - sunElevation, sunAzimuth);
+    skyUniforms["sunPosition"].value.copy(this.sunDirection);
+
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x263646, 1.1);
+    this.scene.add(hemi);
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 3.2);
+    this.sunLight.position.copy(this.sunDirection).multiplyScalar(100_000);
+    this.sunLight.target.position.set(0, 0, 0);
+    this.scene.add(this.sunLight, this.sunLight.target);
+
+    const waterNormals = createWaterNormals();
+    const oceanGeometry = new THREE.PlaneGeometry(400_000, 400_000);
+    oceanGeometry.rotateX(-Math.PI / 2);
+    this.ocean = new Water(oceanGeometry, {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals,
+      sunDirection: this.sunDirection.clone().normalize(),
+      sunColor: 0xffffff,
+      waterColor: 0x062b3e,
+      distortionScale: 0.2,
+      fog: true,
+    });
+    this.ocean.material.uniforms["size"].value = 1;
+    this.scene.add(this.ocean);
 
     const runway = new THREE.Mesh(
       new THREE.BoxGeometry(60, 0.5, 2500),
@@ -61,7 +160,13 @@ export class FlightRenderer {
     await this.rig.setPreset(this.configs[preset]);
   }
 
-  public render(snap: Float64Array, pitch = 0, roll = 0, yaw = 0): void {
+  public render(
+    snap: Float64Array,
+    pitch = 0,
+    roll = 0,
+    yaw = 0,
+    deltaSeconds = 1 / 60
+  ): void {
     const x = snap[0];
     const y = snap[1];
     const z = snap[2];
@@ -73,8 +178,10 @@ export class FlightRenderer {
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner);
 
-    this.gridHelper.position.x = Math.round(x / 200) * 200;
-    this.gridHelper.position.z = Math.round(z / 200) * 200;
+    this.ocean.position.set(x, 0, z);
+    const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
+    this.ocean.material.uniforms["time"].value += frameDelta;
+    this.sky.material.uniforms["time"].value += frameDelta;
 
     this.tmpOffset
       .set(0, this.rig.cameraHeight, this.rig.cameraDistance)
@@ -85,6 +192,11 @@ export class FlightRenderer {
     this.camera.position.lerp(this.tmpDesiredPos, 0.22);
     this.tmpLookTarget.set(0, 1, -25).applyQuaternion(this.tmpQuat).add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
+
+    const target = this.sunLight.target.position;
+    target.set(x, y, z);
+    this.sunLight.position.copy(target).addScaledVector(this.sunDirection, 100_000);
+    this.sky.position.copy(this.camera.position);
 
     this.renderer.render(this.scene, this.camera);
   }
