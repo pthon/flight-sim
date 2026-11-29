@@ -263,7 +263,8 @@ export class FlightRenderer {
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
-    this.camera.position.lerp(this.tmpDesiredPos, 0.22);
+    const cameraFollowAlpha = 1 - Math.exp(-15 * frameDelta);
+    this.camera.position.lerp(this.tmpDesiredPos, cameraFollowAlpha);
     this.tmpLookTarget
       .set(0, 1, this.crashed || freeView?.active ? 0 : -25 * cameraSide)
       .applyQuaternion(this.tmpQuat)
