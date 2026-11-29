@@ -5,11 +5,14 @@ import { FighterHud } from "./hud";
 import { KeyboardStick } from "./input";
 import { FlightRenderer } from "./renderer";
 import { FlightSim } from "./sim";
+import { SoundtrackAudio } from "./soundtrackAudio";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
+const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
+const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
@@ -33,10 +36,9 @@ function showError(error: unknown): void {
   setStatus(message, true);
 }
 
-function updateAudioButton(audio: AircraftAudio): void {
-  audioBtn.disabled = currentPreset() !== "f22";
-  audioBtn.textContent = audio.isEnabled ? "Sound: On" : "Sound: Off";
-  audioBtn.setAttribute("aria-pressed", String(audio.isEnabled));
+function updateAudioButton(enabled: boolean): void {
+  audioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
+  audioBtn.setAttribute("aria-pressed", String(enabled));
 }
 
 async function start(): Promise<void> {
@@ -57,10 +59,26 @@ async function start(): Promise<void> {
   const stick = new KeyboardStick(() => sim.setAircraft(configs[currentPreset()].physics));
   const renderer = new FlightRenderer(sceneCanvas, configs);
   const hud = new FighterHud(hudCanvas);
-  const aircraftAudio = new AircraftAudio(showError);
-  updateAudioButton(aircraftAudio);
+  let aircraftAudio: AircraftAudio | undefined;
+  aircraftAudio = new AircraftAudio((error) => {
+    showError(error);
+  });
+  let soundtrackAudio: SoundtrackAudio | undefined;
+  soundtrackAudio = new SoundtrackAudio((error) => {
+    showError(error);
+  });
+  let audioEnabled = true;
+  const initialMix = Number(audioMixEl.value);
+  aircraftAudio.setMix(initialMix);
+  soundtrackAudio.setMix(initialMix);
+  audioMixValueEl.value = String(initialMix);
+  updateAudioButton(audioEnabled);
 
   const initialPreset = currentPreset();
+  void aircraftAudio
+    .setAircraft(initialPreset)
+    .catch(showError);
+  void soundtrackAudio.setEnabled(audioEnabled).catch(showError);
   void renderer
     .setAircraftPreset(initialPreset)
     .then(() => {
@@ -73,7 +91,6 @@ async function start(): Promise<void> {
     sim.setAircraft(configs[preset].physics);
     void aircraftAudio
       .setAircraft(preset)
-      .then(() => updateAudioButton(aircraftAudio))
       .catch(showError);
     setStatus(`Loading ${configs[preset].displayName} model...`);
     void renderer
@@ -95,13 +112,19 @@ async function start(): Promise<void> {
   });
 
   audioBtn.addEventListener("click", () => {
+    audioEnabled = !audioEnabled;
+    updateAudioButton(audioEnabled);
     void aircraftAudio
-      .toggle()
-      .then(() => updateAudioButton(aircraftAudio))
-      .catch((error: unknown) => {
-        updateAudioButton(aircraftAudio);
-        showError(error);
-      });
+      .setEnabled(audioEnabled)
+      .catch(showError);
+    void soundtrackAudio.setEnabled(audioEnabled).catch(showError);
+  });
+
+  audioMixEl.addEventListener("input", () => {
+    const mix = Number(audioMixEl.value);
+    aircraftAudio.setMix(mix);
+    soundtrackAudio.setMix(mix);
+    audioMixValueEl.value = String(mix);
   });
 
   const fixedDt = 1 / 120;

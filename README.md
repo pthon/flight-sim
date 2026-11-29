@@ -34,6 +34,6 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 - **B**: toggle afterburner (F-22 preset)
 - **R**: reset the selected aircraft
 
-Use **View: Rear / Front** to switch the chase camera side. **Sound: On** plays the F-22 startup clip followed by looping idle audio; sound starts only after clicking the button to satisfy browser audio policies.
+Use **View: Rear / Front** to switch the chase camera side. **Sound: On / Off** enables or disables the F-22 engine audio and soundtrack together. Audio is enabled by default and starts on the first user interaction when required by browser autoplay policies. The **Mix** slider sets the balance from sound-only at 0, evenly split at 5, to music-only at 10; it defaults to 8. The tracks in `public/soundtracks/` play sequentially in an endless loop.
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.

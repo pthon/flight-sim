@@ -61,6 +61,19 @@
         font-family: inherit;
       }
 
+      #audio-mix {
+        width: 76px;
+        accent-color: #34d399;
+        cursor: pointer;
+      }
+
+      .audio-mix-control {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
       #help {
         position: fixed;
         bottom: 12px;
@@ -106,7 +119,12 @@
         </select>
         <button id="reset-btn">Reset</button>
         <button id="view-btn" type="button">View: Rear</button>
-        <button id="audio-btn" type="button">Sound: Off</button>
+        <button id="audio-btn" type="button">Sound: On</button>
+        <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
+          Mix:
+          <input id="audio-mix" type="range" min="0" max="10" step="1" value="8" aria-label="Sound and music mix" />
+          <output id="audio-mix-value" for="audio-mix">8</output>
+        </label>
       </div>
       <div id="status" role="status" aria-live="polite" hidden></div>
       <div id="help">

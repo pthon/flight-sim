@@ -3,8 +3,11 @@ import type { AircraftPresetId } from "./aircraftConfig";
 export class AircraftAudio {
   private readonly startup: HTMLAudioElement;
   private readonly idle: HTMLAudioElement;
-  private enabled = false;
+  private enabled = true;
+  private playbackUnlocked = false;
+  private pendingStart = true;
   private activePreset: AircraftPresetId = "f22";
+  private mix = 8;
 
   constructor(private readonly onError: (error: unknown) => void) {
     const audioBase = new URL(
@@ -16,10 +19,9 @@ export class AircraftAudio {
     );
     this.idle = new Audio(new URL("idle-f-22-jet-plane.mp3", audioBase).href);
     this.startup.preload = "auto";
-    this.startup.volume = 0.65;
     this.idle.preload = "auto";
     this.idle.loop = true;
-    this.idle.volume = 0.4;
+    this.setMix(this.mix);
 
     this.startup.addEventListener("ended", () => {
       if (!this.enabled || this.activePreset !== "f22") return;
@@ -27,43 +29,78 @@ export class AircraftAudio {
         .play()
         .catch((error: unknown) => this.onError(this.createPlaybackError(error)));
     });
+
+    window.addEventListener("click", this.unlockPlayback);
+    window.addEventListener("keydown", this.unlockPlayback);
   }
 
   public get isEnabled(): boolean {
     return this.enabled;
   }
 
+  public setMix(mix: number): void {
+    this.mix = Math.max(0, Math.min(10, mix));
+    const soundShare = (10 - this.mix) / 10;
+    this.startup.volume = 0.65 * soundShare;
+    this.idle.volume = 0.4 * soundShare;
+  }
+
   public async setAircraft(preset: AircraftPresetId): Promise<void> {
     this.activePreset = preset;
     if (preset !== "f22" || !this.enabled) {
-      this.enabled = false;
       this.stopTracks();
       return;
     }
 
-    try {
-      await this.playStartup();
-    } catch (error) {
-      throw this.createPlaybackError(error);
-    }
+    await this.startOrDefer();
   }
 
-  public async toggle(): Promise<boolean> {
-    if (this.enabled) {
+  public async setEnabled(enabled: boolean): Promise<boolean> {
+    if (this.enabled === enabled) return this.enabled;
+
+    if (!enabled) {
       this.enabled = false;
+      this.pendingStart = false;
       this.stopTracks();
       return false;
     }
 
     this.enabled = true;
     if (this.activePreset === "f22") {
-      try {
-        await this.playStartup();
-      } catch (error) {
-        throw this.createPlaybackError(error);
-      }
+      await this.startOrDefer();
     }
     return this.enabled;
+  }
+
+  private unlockPlayback = (): void => {
+    this.playbackUnlocked = true;
+    window.removeEventListener("click", this.unlockPlayback);
+    window.removeEventListener("keydown", this.unlockPlayback);
+
+    const shouldStart = this.pendingStart && this.enabled && this.activePreset === "f22";
+    this.pendingStart = false;
+    if (shouldStart) {
+      void this.playStartup().catch((error: unknown) => {
+        this.onError(this.createPlaybackError(error));
+      });
+    }
+  };
+
+  private async startOrDefer(): Promise<void> {
+    try {
+      await this.playStartup();
+      this.pendingStart = false;
+    } catch (error) {
+      if (
+        !this.playbackUnlocked &&
+        error instanceof DOMException &&
+        error.name === "NotAllowedError"
+      ) {
+        this.pendingStart = true;
+        return;
+      }
+      throw this.createPlaybackError(error);
+    }
   }
 
   private async playStartup(): Promise<void> {
@@ -82,6 +119,7 @@ export class AircraftAudio {
 
   private createPlaybackError(error: unknown): Error {
     this.enabled = false;
+    this.pendingStart = false;
     this.stopTracks();
     return new Error("F-22 audio playback failed", { cause: error });
   }
