@@ -27,7 +27,7 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 
 ## Controls
 
-- **W / S**, **Up / Down**, or **Page Up / Page Down**: pitch
+- **W / S**, **Up / Down**, or **Page Up / Page Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
 - **Q / E**: yaw
 - **Shift / Ctrl**: increase / decrease throttle
