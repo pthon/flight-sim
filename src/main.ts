@@ -2,6 +2,7 @@ import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftPresetId } from "./aircraftConfig";
 import { AircraftAudio } from "./aircraftAudio";
 import { CrashDetector } from "./crash";
+import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
@@ -88,6 +89,7 @@ async function start(): Promise<void> {
   renderer.setMapPreset(currentMap());
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
+  const explosionAudio = new ExplosionAudio(showError);
   const aircraftAudio = new AircraftAudio((error) => {
     showError(error);
   });
@@ -101,6 +103,7 @@ async function start(): Promise<void> {
   crashDetector.reset(sim.snapshot);
 
   function resetFlight(): void {
+    explosionAudio.stop();
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode());
     crashDetector.reset(sim.snapshot);
     crashed = false;
@@ -116,6 +119,7 @@ async function start(): Promise<void> {
   aircraftAudio.setMix(initialMix);
   soundtrackAudio.setMix(initialMix);
   stallAudio.setMix(initialMix);
+  explosionAudio.setMix(initialMix);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
 
@@ -161,6 +165,7 @@ async function start(): Promise<void> {
     audioEnabled = !audioEnabled;
     updateAudioButton(audioEnabled);
     stallAudio.setEnabled(audioEnabled);
+    explosionAudio.setEnabled(audioEnabled);
     void aircraftAudio
       .setEnabled(audioEnabled && !crashed)
       .catch(showError);
@@ -172,6 +177,7 @@ async function start(): Promise<void> {
     aircraftAudio.setMix(mix);
     soundtrackAudio.setMix(mix);
     stallAudio.setMix(mix);
+    explosionAudio.setMix(mix);
     audioMixValueEl.value = String(mix);
   });
 
@@ -200,6 +206,7 @@ async function start(): Promise<void> {
         } else if (contact === "crash") {
           crashed = true;
           renderer.startCrash(sim.snapshot, aircraftSize);
+          explosionAudio.play();
           crashOverlay.classList.add("active");
           crashOverlay.setAttribute("aria-hidden", "false");
           hudCanvas.style.visibility = "hidden";
