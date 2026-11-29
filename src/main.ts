@@ -6,6 +6,7 @@ import { KeyboardStick } from "./input";
 import { FlightRenderer } from "./renderer";
 import { FlightSim, type StartMode } from "./sim";
 import { SoundtrackAudio } from "./soundtrackAudio";
+import { StallAudio } from "./stallAudio";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
@@ -69,6 +70,7 @@ async function start(): Promise<void> {
   );
   const renderer = new FlightRenderer(sceneCanvas, configs);
   const hud = new FighterHud(hudCanvas);
+  const stallAudio = new StallAudio(showError);
   let aircraftAudio: AircraftAudio | undefined;
   aircraftAudio = new AircraftAudio((error) => {
     showError(error);
@@ -81,6 +83,7 @@ async function start(): Promise<void> {
   const initialMix = Number(audioMixEl.value);
   aircraftAudio.setMix(initialMix);
   soundtrackAudio.setMix(initialMix);
+  stallAudio.setMix(initialMix);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
 
@@ -124,6 +127,7 @@ async function start(): Promise<void> {
   audioBtn.addEventListener("click", () => {
     audioEnabled = !audioEnabled;
     updateAudioButton(audioEnabled);
+    stallAudio.setEnabled(audioEnabled);
     void aircraftAudio
       .setEnabled(audioEnabled)
       .catch(showError);
@@ -134,6 +138,7 @@ async function start(): Promise<void> {
     const mix = Number(audioMixEl.value);
     aircraftAudio.setMix(mix);
     soundtrackAudio.setMix(mix);
+    stallAudio.setMix(mix);
     audioMixValueEl.value = String(mix);
   });
 
@@ -153,7 +158,8 @@ async function start(): Promise<void> {
     }
 
     renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw, rawDt);
-    hud.draw(sim.snapshot);
+    stallAudio.setStalled(sim.stalled);
+    hud.draw(sim.snapshot, sim.stalled, now);
     requestAnimationFrame(frame);
   }
 

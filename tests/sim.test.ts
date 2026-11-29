@@ -69,3 +69,92 @@ test("setAircraft applies the selected start mode on reset", async () => {
   expect(sim.snapshot[10]).toBe(0);
   expect(sim.snapshot[14]).toBe(0);
 });
+
+test("lift peaks continuously at the configured stall angle and post-stall drag rises", async () => {
+  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");
+  const coefficients = (degrees: number) => sim["aeroCoefficients"](degrees * Math.PI / 180, 0.3);
+  const peak = coefficients(15);
+  const beyond = coefficients(25);
+
+  expect(peak.cl).toBeCloseTo(1.5);
+  expect(coefficients(15.001).cl).toBeCloseTo(peak.cl, 3);
+  expect(beyond.cl).toBeLessThan(peak.cl);
+  expect(beyond.cd).toBeGreaterThan(peak.cd);
+  expect(coefficients(-25).cl).toBeCloseTo(-beyond.cl);
+  expect(coefficients(-25).cd).toBeCloseTo(beyond.cd);
+});
+
+test("stall status, lift-based G, and recovery follow the actual angle of attack", async () => {
+  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");
+  const state = sim["s0"];
+  const setAngle = (degrees: number) => {
+    const alpha = degrees * Math.PI / 180;
+    state[4] = -100 * Math.sin(alpha);
+    state[5] = -100 * Math.cos(alpha);
+    sim.step(0.000001, 0, 0, 0, 0);
+  };
+
+  setAngle(15);
+  const peakG = sim.snapshot[13];
+  setAngle(30);
+  expect(sim.stalled).toBe(true);
+  expect(sim.snapshot[13]).toBeLessThan(peakG);
+  setAngle(-30);
+  expect(sim.stalled).toBe(true);
+  expect(sim.snapshot[13]).toBeLessThan(0);
+  setAngle(5);
+  expect(sim.stalled).toBe(false);
+  sim.setAircraft(config.physics, "ground");
+  expect(sim.stalled).toBe(false);
+  sim.step(1 / 120, 0, 0, 0, 0);
+  expect(sim.snapshot[11]).toBe(0);
+  expect(sim.snapshot[13]).toBeCloseTo(1);
+});
+
+test("airborne spawn uses 1.25 times the physical stall speed when necessary", async () => {
+  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const physics = { ...config.physics, maxMach: 0.01, clMax: 1.5 };
+  const sim = new FlightSim(physics, "fl100");
+  const altitude = 10_000 * 0.3048;
+  const temperature = 288.15 - 0.0065 * altitude;
+  const rho = 101_325 * Math.pow(temperature / 288.15, 5.25588) / (287.05287 * temperature);
+  const stallSpeed = Math.sqrt(2 * physics.massKg * 9.80665 / (rho * physics.wingAreaM2 * physics.clMax));
+  expect(sim.snapshot[10]).toBeCloseTo(1.25 * stallSpeed);
+});
+
+test("post-stall flight produces less upward force and more drag at the same speed", async () => {
+  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const sim = new FlightSim({ ...config.physics, stallAoADeg: 15 }, "fl100");
+  sim["throttleEff"] = 0;
+  const state = sim["s0"];
+  const derivative = new Float64Array(13);
+  const forces = (degrees: number) => {
+    const alpha = degrees * Math.PI / 180;
+    state[4] = -100 * Math.sin(alpha);
+    state[5] = -100 * Math.cos(alpha);
+    sim["evalDeriv"](state, 0, 0, 0, derivative);
+    const dragAcceleration = (derivative[4] + 9.80665) * Math.sin(alpha) +
+      derivative[5] * Math.cos(alpha);
+    return { up: derivative[4] + 9.80665, dragAcceleration };
+  };
+  const peak = forces(15);
+  const stalled = forces(30);
+  expect(stalled.up).toBeLessThan(peak.up);
+  expect(stalled.dragAcceleration).toBeGreaterThan(peak.dragAcceleration);
+});
+
+test("body rates rotate about the pitch, yaw, and roll axes", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "fl100");
+  const state = sim["s0"];
+  const derivative = new Float64Array(13);
+  state[10] = 0.2;
+  state[11] = 0.4;
+  state[12] = 0.6;
+  sim["evalDeriv"](state, 0, 0, 0, derivative);
+  expect(derivative[7]).toBeCloseTo(0.1);
+  expect(derivative[8]).toBeCloseTo(0.2);
+  expect(derivative[9]).toBeCloseTo(-0.3);
+});

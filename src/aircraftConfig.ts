@@ -14,6 +14,9 @@ export interface AircraftPhysics {
   maxAoADeg: number;
   rollRateDps: number;
   hasFbw: boolean;
+  stallAoADeg?: number;
+  clMax?: number;
+  aspectRatio?: number;
 }
 
 export interface AircraftConfig {
@@ -78,6 +81,11 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
     physics.maxAoADeg > 0 &&
     isFiniteNumber(physics.rollRateDps) &&
     physics.rollRateDps > 0 &&
+    (physics.stallAoADeg === undefined ||
+      (isFiniteNumber(physics.stallAoADeg) && physics.stallAoADeg > 0 && physics.stallAoADeg < 90)) &&
+    (physics.clMax === undefined || (isFiniteNumber(physics.clMax) && physics.clMax > 0)) &&
+    (physics.aspectRatio === undefined ||
+      (isFiniteNumber(physics.aspectRatio) && physics.aspectRatio > 0)) &&
     typeof physics.hasFbw === "boolean"
   );
 }

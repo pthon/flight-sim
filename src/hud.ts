@@ -16,7 +16,7 @@ export class FighterHud {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public draw(snap: Float64Array): void {
+  public draw(snap: Float64Array, stalled: boolean, now: number): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cx = w * 0.5;
@@ -62,5 +62,13 @@ export class FighterHud {
     ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, w - 140, cy - 2);
     ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, cy + 18);
     ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, cy + 36);
+
+    if (stalled && Math.floor(now / 500) % 2 === 0) {
+      ctx.fillStyle = "#ff3030";
+      ctx.font = "bold 20px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("STALL", cx, cy - 80);
+      ctx.textAlign = "start";
+    }
   }
 }

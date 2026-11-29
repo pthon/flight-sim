@@ -8,6 +8,9 @@ export const BTN_AB_TOGGLE = 1 << 8;
 
 export type StartMode = "fl350" | "fl100" | "ground";
 
+const GRAVITY = 9.80665;
+const DEG2RAD = Math.PI / 180;
+
 function quatNormalize(q: Float64Array, offset: number): void {
   const len = Math.hypot(q[offset], q[offset + 1], q[offset + 2], q[offset + 3]);
   if (len < 1e-12) {
@@ -104,6 +107,7 @@ export class FlightSim {
   private aoaDeg = 0;
   private mach = 0.7;
   private gLoad = 1;
+  public stalled = false;
 
   public readonly snapshot = new Float64Array(SNAPSHOT_LEN);
 
@@ -123,7 +127,12 @@ export class FlightSim {
     this.s0[1] = start.altitudeM;
     this.s0[6] = 1;
     this.isaAtmosphere(this.s0[1]);
-    const speed = this.spec.maxMach * this.atmosphere[1] * start.maxSpeedFraction;
+    const stallSpeed = Math.sqrt(
+      (2 * this.spec.massKg * GRAVITY) /
+        (this.atmosphere[0] * this.spec.wingAreaM2 * this.clMax)
+    );
+    const requestedSpeed = this.spec.maxMach * this.atmosphere[1] * start.maxSpeedFraction;
+    const speed = startMode === "ground" ? 0 : Math.max(requestedSpeed, stallSpeed * 1.25);
     this.s0[5] = -speed;
 
     this.afterburner = false;
@@ -133,6 +142,7 @@ export class FlightSim {
     this.aoaDeg = 0;
     this.mach = speed / this.atmosphere[1];
     this.gLoad = 1;
+    this.stalled = false;
     this.writeSnapshot();
   }
 
@@ -172,7 +182,10 @@ export class FlightSim {
     let yawCtrl = 0;
 
     if (this.spec.hasFbw) {
-      const aoaGuard = this.aoaDeg > this.spec.maxAoADeg && pIn > 0 ? 0.15 : 1;
+      const softLimit = Math.min(this.spec.maxAoADeg, this.stallAoA / DEG2RAD) * 0.92;
+      const aoaGuard = this.aoaDeg > softLimit && pIn > 0
+        ? Math.max(0.1, 1 - (this.aoaDeg - softLimit) / 8)
+        : 1;
       const pitchRate = this.afterburner && this.throttleEff > 0.85 ? 0.55 : 0.35;
       const targetQ = pIn * pitchRate * aoaGuard;
       const targetP = rIn * ((this.spec.rollRateDps * Math.PI) / 180);
@@ -214,16 +227,54 @@ export class FlightSim {
       this.tmpQ1,
       this.vBody
     );
-    const speed = Math.max(1, Math.hypot(this.vBody[0], this.vBody[1], this.vBody[2]));
+    const speed = Math.hypot(this.vBody[0], this.vBody[1], this.vBody[2]);
     this.mach = speed / this.atmosphere[1];
-    this.aoaDeg = (Math.atan2(-this.vBody[1], -this.vBody[2]) * 180) / Math.PI;
+    this.aoaDeg = speed > 2 ? Math.atan2(-this.vBody[1], -this.vBody[2]) / DEG2RAD : 0;
+    this.stalled = speed > 2 && Math.abs(this.aoaDeg) > this.stallAoA / DEG2RAD;
 
-    const clApprox = ((this.aoaDeg * Math.PI) / 180) * (this.spec.hasFbw ? 3.2 : 4.4);
-    const liftApprox =
-      0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2 * clApprox;
-    this.gLoad = Math.min(Math.max(liftApprox / (this.spec.massKg * 9.80665), -3), 12);
+    const alpha = this.aoaDeg * DEG2RAD;
+    const { cl, cd } = this.aeroCoefficients(alpha, this.mach);
+    const qArea = 0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2;
+    const bodyUpForce = qArea * (cl * Math.cos(alpha) - cd * this.vBody[1] / Math.max(speed, 1));
+    this.gLoad = bodyUpForce / (this.spec.massKg * GRAVITY);
+    if (this.s0[1] <= 2 && this.s0[4] <= 0) {
+      this.evalDeriv(this.s0, pitchCtrl, rollCtrl, yawCtrl, this.k1);
+      const bodyUpWorldY = 1 - 2 * (this.s0[7] ** 2 + this.s0[9] ** 2);
+      this.gLoad += Math.max(0, -this.k1[4]) * bodyUpWorldY / GRAVITY;
+    }
 
     this.writeSnapshot();
+  }
+
+  private get stallAoA(): number {
+    return (this.spec.stallAoADeg ?? (this.spec.hasFbw ? 24 : 15)) * DEG2RAD;
+  }
+
+  private get clMax(): number {
+    return this.spec.clMax ?? (this.spec.hasFbw ? 1.45 : 1.55);
+  }
+
+  private aeroCoefficients(alpha: number, mach: number): { cl: number; cd: number } {
+    const absAlpha = Math.abs(alpha);
+    const excess = Math.max(0, absAlpha - this.stallAoA);
+    const cl = absAlpha <= this.stallAoA
+      ? this.clMax * Math.sin((Math.PI / 2) * alpha / this.stallAoA)
+      : Math.sign(alpha) * this.clMax * Math.exp(-2 * excess);
+    const aspectRatio = this.spec.aspectRatio ?? (this.spec.hasFbw ? 2.6 : 7.8);
+    const oswaldE = this.spec.hasFbw ? 0.75 : 0.82;
+    const cd0 = this.spec.hasFbw ? 0.022 : 0.028;
+    let waveDrag = 0;
+    if (mach > 0.85 && mach < 1.25) {
+      waveDrag = 0.045 * Math.pow((mach - 1.05) / 0.2, 2);
+    } else if (mach >= 1.25) {
+      waveDrag = 0.025;
+    }
+    const stallDrag = 0.14 * Math.min(excess / 0.35, 1.5);
+    const inducedLift = excess > 0 ? this.clMax : Math.abs(cl);
+    return {
+      cl,
+      cd: cd0 + inducedLift * inducedLift / (Math.PI * aspectRatio * oswaldE) + waveDrag + stallDrag,
+    };
   }
 
   private isaAtmosphere(altM: number): void {
@@ -257,33 +308,22 @@ export class FlightSim {
     const vxB = this.vBody[0];
     const vyB = this.vBody[1];
     const vzB = this.vBody[2];
-    const speed = Math.max(1, Math.hypot(vxB, vyB, vzB));
+    const speed = Math.hypot(vxB, vyB, vzB);
+    const safeSpeed = Math.max(speed, 1);
     const mach = speed / this.atmosphere[1];
     const qDyn = 0.5 * this.atmosphere[0] * speed * speed;
 
-    const alpha = Math.atan2(-vyB, -vzB);
-    const beta = Math.asin(Math.min(Math.max(vxB / speed, -1), 1));
-    const clAlpha = this.spec.hasFbw ? 3.2 : 4.4;
-    const cl = Math.min(Math.max(clAlpha * alpha, -1.4), 1.8);
-
-    let waveDrag = 0;
-    if (mach > 0.85 && mach < 1.25) {
-      waveDrag = 0.045 * Math.pow((mach - 1.05) / 0.2, 2);
-    } else if (mach >= 1.25) {
-      waveDrag = 0.025;
-    }
-
-    const cd0 = this.spec.hasFbw ? 0.022 : 0.028;
-    const inducedDragFactor = this.spec.hasFbw ? 0.045 : 0.08;
-    const cd = cd0 + inducedDragFactor * cl * cl + waveDrag;
+    const alpha = speed > 2 ? Math.atan2(-vyB, -vzB) : 0;
+    const beta = speed > 2 ? Math.asin(Math.min(Math.max(vxB / safeSpeed, -1), 1)) : 0;
+    const { cl, cd } = this.aeroCoefficients(alpha, mach);
     const liftMag = qDyn * this.spec.wingAreaM2 * cl;
     const dragMag = qDyn * this.spec.wingAreaM2 * cd;
 
     const fLiftY = liftMag * Math.cos(alpha);
-    const fLiftZ = liftMag * Math.sin(alpha);
-    const fDragX = -dragMag * (vxB / speed);
-    const fDragY = -dragMag * (vyB / speed);
-    const fDragZ = -dragMag * (vzB / speed);
+    const fLiftZ = -liftMag * Math.sin(alpha);
+    const fDragX = -dragMag * (vxB / safeSpeed);
+    const fDragY = -dragMag * (vyB / safeSpeed);
+    const fDragZ = -dragMag * (vzB / safeSpeed);
     const thrustMag =
       this.afterburner && this.throttleEff > 0.85
         ? this.spec.abThrustN * this.throttleEff
@@ -303,25 +343,27 @@ export class FlightSim {
     out[1] = s[4];
     out[2] = s[5];
     out[3] = this.fWorld[0] / this.spec.massKg;
-    out[4] = this.fWorld[1] / this.spec.massKg - 9.80665;
+    out[4] = this.fWorld[1] / this.spec.massKg - GRAVITY;
     out[5] = this.fWorld[2] / this.spec.massKg;
 
     const pitchRate = s[10];
     const yawRate = s[11];
     const rollRate = s[12];
+    const authority = Math.abs(alpha) > this.stallAoA ? 0.65 : 1;
     const pitchMoment =
-      qDyn * this.spec.wingAreaM2 * (-0.35 * alpha + 0.55 * pitchCtrl) -
-      pitchRate * this.spec.iyy * 1.4;
+      qDyn * this.spec.wingAreaM2 * (-0.35 * alpha * authority + 0.55 * pitchCtrl * authority) -
+      pitchRate * this.spec.iyy * 1.4 * authority;
     const yawMoment =
-      qDyn * this.spec.wingAreaM2 * (-0.25 * beta + 0.25 * yawCtrl) -
-      yawRate * this.spec.izz * 1.2;
+      qDyn * this.spec.wingAreaM2 * (-0.25 * beta + 0.25 * yawCtrl * authority) -
+      yawRate * this.spec.izz * 1.2 * authority;
     const rollMoment =
-      qDyn * this.spec.wingAreaM2 * (0.45 * rollCtrl) - rollRate * this.spec.ixx * 1.6;
+      qDyn * this.spec.wingAreaM2 * (0.45 * rollCtrl * authority) - rollRate * this.spec.ixx * 1.6 * authority;
 
     out[10] = pitchMoment / this.spec.iyy;
     out[11] = yawMoment / this.spec.izz;
     out[12] = rollMoment / this.spec.ixx;
 
+    // Body angular velocity is (pitch, yaw, -roll), in right/up/aft axes.
     const qw = s[6];
     const qx = s[7];
     const qy = s[8];
