@@ -1,5 +1,8 @@
 {
   "compilerOptions": {
+    "types": [
+      "bun"
+    ],
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -7,5 +10,7 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }
