@@ -176,6 +176,15 @@
           visibility 0s linear 350ms;
       }
 
+      #mouse-control-enabled {
+        color: #34d399;
+        font-weight: 700;
+      }
+
+      #mouse-control-enabled[hidden] {
+        display: none;
+      }
+
       #help.collapsed {
         max-height: 0;
         padding-top: 0;
@@ -265,6 +274,7 @@
           </label>
           <button id="reset-btn" type="button">Reset</button>
           <button id="view-btn" type="button">View: Rear</button>
+          <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
           <button id="audio-btn" type="button">Sound: On</button>
           <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
             Mix:
@@ -278,8 +288,9 @@
         <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help">Help: H</button>
         <div id="help">
           W/S or Up/Down: pitch · A/D or Left/Right: roll · Q/E or PgUp/PgDn: yaw ·
-          Shift/Ctrl: throttle · B: afterburner · R: reset · Mouse: pitch/roll ·
+          Shift/Ctrl: throttle · B: afterburner · R: reset · M: toggle mouse pitch/roll control ·
           Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view, sound, mix
+          <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>
     </div>

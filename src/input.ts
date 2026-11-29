@@ -4,6 +4,7 @@ import type { NormalizedFlightControls } from "./flightControls";
 
 export interface ControlFrame extends NormalizedFlightControls {
   buttons: number;
+  mouseControlEnabled: boolean;
   freeView: {
     active: boolean;
     yaw: number;
@@ -39,8 +40,15 @@ export class KeyboardStick {
   private freeViewPitch = 0;
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
+  private mouseControlEnabled = false;
+  private onMouseControlChange: (enabled: boolean) => void;
 
-  constructor(onReset?: () => void, mouseTarget: HTMLElement | Window = window) {
+  constructor(
+    onReset?: () => void,
+    mouseTarget: HTMLElement | Window = window,
+    onMouseControlChange: (enabled: boolean) => void = () => {}
+  ) {
+    this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
@@ -51,6 +59,7 @@ export class KeyboardStick {
       }
       this.keys.add(e.code);
       if (e.code === "Space") this.resetFreeView();
+      if (e.code === "KeyM" && !e.repeat) this.toggleMouseControl();
       if (e.code === "KeyB" && !this.abLatched) {
         this.abLatched = true;
       }
@@ -78,7 +87,7 @@ export class KeyboardStick {
           -FREE_VIEW_PITCH_LIMIT,
           Math.min(FREE_VIEW_PITCH_LIMIT, this.freeViewPitch - e.movementY * 0.004)
         );
-      } else {
+      } else if (this.mouseControlEnabled) {
         this.mouseDeltaX += e.movementX;
         this.mouseDeltaY += e.movementY;
       }
@@ -98,6 +107,13 @@ export class KeyboardStick {
 
   private get freeViewActive(): boolean {
     return this.keys.has("Space");
+  }
+
+  public toggleMouseControl(): void {
+    this.mouseControlEnabled = !this.mouseControlEnabled;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.onMouseControlChange(this.mouseControlEnabled);
   }
 
   private resetFreeView(): void {
@@ -145,6 +161,7 @@ export class KeyboardStick {
 
     return {
       buttons,
+      mouseControlEnabled: this.mouseControlEnabled,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,
@@ -153,4 +170,5 @@ export class KeyboardStick {
       },
     };
   }
+
 }

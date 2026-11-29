@@ -20,6 +20,8 @@ const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement
 const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
 const helpToggle = document.getElementById("help-toggle") as HTMLButtonElement;
 const helpPanel = document.getElementById("help") as HTMLDivElement;
+const mouseControlStatus = document.getElementById("mouse-control-enabled") as HTMLSpanElement;
+const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLButtonElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
@@ -128,7 +130,14 @@ async function start(): Promise<void> {
     hudCanvas.style.visibility = "";
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
-  const stick = new KeyboardStick(resetFlight, sceneCanvas);
+  const stick = new KeyboardStick(
+    resetFlight,
+    sceneCanvas,
+    (enabled) => {
+      mouseControlStatus.hidden = !enabled;
+      mouseControlButton.textContent = `Mouse control: ${enabled ? "On" : "Off"} (M)`;
+    }
+  );
   let helpTimeout: number | undefined;
 
   function showHelpTemporarily(): void {
@@ -143,6 +152,8 @@ async function start(): Promise<void> {
   settingsBtn.addEventListener("click", () => {
     setSettingsOpen(settingsPanel.hasAttribute("hidden"));
   });
+
+  mouseControlButton.addEventListener("click", () => stick.toggleMouseControl());
 
   helpToggle.addEventListener("click", () => {
     if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();

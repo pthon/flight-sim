@@ -103,17 +103,25 @@ test("mouse moves free view only while Space is held and blur clears stuck contr
 
 test("relative mouse velocity normalizes consistently over elapsed time", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  type InputEvent = { code: string; movementX: number; movementY: number; preventDefault(): void };
+  type InputEvent = {
+    code: string; movementX: number; movementY: number; button: number;
+    clientX: number; clientY: number; preventDefault(): void;
+  };
   const handlers = new Map<string, (event: InputEvent) => void>();
+  const mouseHandlers = new Map<string, (event: InputEvent) => void>();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: { addEventListener: (name: string, handler: (event: InputEvent) => void) => handlers.set(name, handler) },
   });
   const emitMouse = (movementX: number, movementY: number) =>
-    handlers.get("mousemove")?.({ code: "", movementX, movementY, preventDefault() {} });
+    mouseHandlers.get("mousemove")?.({ code: "", movementX, movementY, preventDefault() {} });
+  const mouseTarget = {
+    addEventListener: (name: string, handler: (event: InputEvent) => void) => mouseHandlers.set(name, handler),
+  } as unknown as HTMLElement;
   const reset = () => handlers.get("blur")?.({ code: "", movementX: 0, movementY: 0, preventDefault() {} });
   try {
-    const stick = new KeyboardStick();
+    const stick = new KeyboardStick(undefined, mouseTarget);
+    handlers.get("keydown")?.({ code: "KeyM", movementX: 0, movementY: 0, preventDefault() {} });
     let controls60Hz = stick.sample(0);
     for (let i = 0; i < 60; i++) {
       emitMouse(2.5, -1.25);
@@ -131,6 +139,60 @@ test("relative mouse velocity normalizes consistently over elapsed time", () => 
     const released = stick.sample(1 / 60);
     expect(released.pitch).toBeGreaterThan(controls60Hz.pitch);
     expect(released.roll).toBeLessThan(controls60Hz.roll);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("M toggles mouse controls and left clicks do not change their state", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  type InputEvent = {
+    code: string;
+    movementX: number;
+    movementY: number;
+    repeat?: boolean;
+    preventDefault(): void;
+  };
+  const windowHandlers = new Map<string, (event: InputEvent) => void>();
+  const canvasHandlers = new Map<string, (event: InputEvent) => void>();
+  const changes: boolean[] = [];
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: InputEvent) => void) => windowHandlers.set(name, handler) },
+  });
+  const canvas = {
+    addEventListener: (name: string, handler: (event: InputEvent) => void) => canvasHandlers.set(name, handler),
+  } as unknown as HTMLElement;
+  const key = (code: string, repeat = false) =>
+    windowHandlers.get("keydown")?.({ code, movementX: 0, movementY: 0, repeat, preventDefault() {} });
+  try {
+    const stick = new KeyboardStick(undefined, canvas, (enabled) => changes.push(enabled));
+    canvasHandlers.get("mousemove")?.({
+      code: "", movementX: 300, movementY: -300, preventDefault() {},
+    });
+    expect(stick.sample(1).mouseControlEnabled).toBe(false);
+    key("KeyM");
+    expect(stick.sample(1).mouseControlEnabled).toBe(true);
+    expect(changes).toEqual([true]);
+    canvasHandlers.get("mousemove")?.({
+      code: "", movementX: 25, movementY: -25, preventDefault() {},
+    });
+    const enabled = stick.sample(1 / 60);
+    expect(enabled.pitch).toBeLessThan(0);
+    expect(enabled.roll).toBeGreaterThan(0);
+    key("KeyM", true);
+    expect(stick.sample(1 / 60).mouseControlEnabled).toBe(true);
+    key("KeyM");
+    expect(stick.sample(1 / 60).mouseControlEnabled).toBe(false);
+    expect(changes).toEqual([true, false]);
+    canvasHandlers.get("mousemove")?.({
+      code: "", movementX: -25, movementY: 25, preventDefault() {},
+    });
+    const disabled = stick.sample(1 / 60);
+    expect(disabled.pitch).toBeGreaterThan(enabled.pitch);
+    expect(disabled.roll).toBeLessThan(enabled.roll);
+    expect(disabled.mouseControlEnabled).toBe(false);
   } finally {
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");
