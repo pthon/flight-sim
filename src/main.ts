@@ -86,8 +86,10 @@ function showError(error: unknown): void {
 function updateAudioButton(enabled: boolean): void {
   audioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
   audioBtn.setAttribute("aria-pressed", String(enabled));
-  mobileAudioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
   mobileAudioBtn.setAttribute("aria-pressed", String(enabled));
+  const label = enabled ? "Mute sound" : "Enable sound";
+  mobileAudioBtn.setAttribute("aria-label", label);
+  mobileAudioBtn.title = label;
 }
 
 function setSettingsOpen(open: boolean): void {

@@ -21,9 +21,9 @@ export class FighterHud {
     const h = window.innerHeight;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const leftHudCy = cy - (
-      w > h && window.matchMedia("(pointer: coarse)").matches ? Math.min(72, h * 0.2) : 0
-    );
+    const mobileLandscape = w > h && window.matchMedia("(pointer: coarse)").matches;
+    const leftHudCy = cy - (mobileLandscape ? Math.min(72, h * 0.2) : 0);
+    const rightHudCy = cy - (mobileLandscape ? Math.min(120, h * 0.3) : 0);
     const ctx = this.ctx;
 
     const y = snap[1];
@@ -60,11 +60,11 @@ export class FighterHud {
 
     const altFt = y * 3.28084;
     const vsFpm = vy * 196.85;
-    ctx.strokeRect(w - 148, cy - 45, 124, 90);
-    ctx.fillText(`ALT ${altFt.toFixed(0).padStart(5, " ")} FT`, w - 140, cy - 22);
-    ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, w - 140, cy - 2);
-    ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, cy + 18);
-    ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, cy + 36);
+    ctx.strokeRect(w - 148, rightHudCy - 45, 124, 90);
+    ctx.fillText(`ALT ${altFt.toFixed(0).padStart(5, " ")} FT`, w - 140, rightHudCy - 22);
+    ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, w - 140, rightHudCy - 2);
+    ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, rightHudCy + 18);
+    ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, rightHudCy + 36);
 
     if (stalled && Math.floor(now / 500) % 2 === 0) {
       ctx.fillStyle = "#ff3030";

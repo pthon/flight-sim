@@ -54,6 +54,7 @@ test("stall warning blinks red only while stalled", () => {
     rectangles.length = 0;
     hud.draw(snapshot, false, 1500);
     expect(rectangles[0].y).toBe(83);
+    expect(rectangles[1].y).toBe(35);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");
