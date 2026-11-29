@@ -16,7 +16,11 @@ export class KeyboardStick {
 
   constructor(onReset?: () => void) {
     window.addEventListener("keydown", (e) => {
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
+          e.code
+        )
+      ) {
         e.preventDefault();
       }
       this.keys.add(e.code);
@@ -37,8 +41,10 @@ export class KeyboardStick {
   }
 
   public sample(dt: number): ControlFrame {
-    const pitchUp = this.keys.has("KeyW") || this.keys.has("ArrowUp");
-    const pitchDn = this.keys.has("KeyS") || this.keys.has("ArrowDown");
+    const pitchUp =
+      this.keys.has("KeyW") || this.keys.has("ArrowUp") || this.keys.has("PageUp");
+    const pitchDn =
+      this.keys.has("KeyS") || this.keys.has("ArrowDown") || this.keys.has("PageDown");
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const rollR = this.keys.has("KeyD") || this.keys.has("ArrowRight");
     const yawL = this.keys.has("KeyQ");

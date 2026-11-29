@@ -26,11 +26,13 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 
 ## Controls
 
-- **W / S** or **Up / Down**: pitch
+- **W / S**, **Up / Down**, or **Page Up / Page Down**: pitch
 - **A / D** or **Left / Right**: roll
 - **Q / E**: yaw
 - **Shift / Ctrl**: increase / decrease throttle
 - **B**: toggle afterburner (F-22 preset)
 - **R**: reset the selected aircraft
+
+Use **View: Rear / Front** to switch the chase camera side. **Sound: On** plays the F-22 startup clip followed by looping idle audio; sound starts only after clicking the button to satisfy browser audio policies.
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.

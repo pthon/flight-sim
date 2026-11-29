@@ -78,6 +78,7 @@ export class FlightRenderer {
   private tmpDesiredPos = new THREE.Vector3();
   private tmpLookTarget = new THREE.Vector3();
   private configs: Record<AircraftPresetId, AircraftConfig>;
+  private view: "rear" | "front" = "rear";
 
   constructor(canvas: HTMLCanvasElement, configs: Record<AircraftPresetId, AircraftConfig>) {
     this.configs = configs;
@@ -160,6 +161,11 @@ export class FlightRenderer {
     await this.rig.setPreset(this.configs[preset]);
   }
 
+  public toggleView(): "rear" | "front" {
+    this.view = this.view === "rear" ? "front" : "rear";
+    return this.view;
+  }
+
   public render(
     snap: Float64Array,
     pitch = 0,
@@ -183,14 +189,18 @@ export class FlightRenderer {
     this.ocean.material.uniforms["time"].value += frameDelta;
     this.sky.material.uniforms["time"].value += frameDelta;
 
+    const cameraSide = this.view === "rear" ? 1 : -1;
     this.tmpOffset
-      .set(0, this.rig.cameraHeight, this.rig.cameraDistance)
+      .set(0, this.rig.cameraHeight, this.rig.cameraDistance * cameraSide)
       .applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
     this.camera.position.lerp(this.tmpDesiredPos, 0.22);
-    this.tmpLookTarget.set(0, 1, -25).applyQuaternion(this.tmpQuat).add(this.rig.root.position);
+    this.tmpLookTarget
+      .set(0, 1, -25 * cameraSide)
+      .applyQuaternion(this.tmpQuat)
+      .add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
 
     const target = this.sunLight.target.position;

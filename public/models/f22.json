@@ -3,7 +3,7 @@
   "displayName": "F-22 Raptor",
   "modelFile": "f22-raptor.glb",
   "targetMaxDimensionMeters": 18.9,
-  "yawOffsetRad": 1.5707963267948966,
+  "yawOffsetRad": -1.5707963267948966,
   "exhaust": {
     "z": 9.2,
     "spacingX": 1.1,
