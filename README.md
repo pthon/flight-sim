@@ -9,17 +9,16 @@ A browser-based flight-simulation prototype with a fixed-step 6DOF flight model,
 
 ## Run
 
+Vite provides the development server and production bundler. Use the Bun scripts for the usual workflow:
+
 ```sh
 bun install
 bun run dev
-```
-
-Open the local URL printed by Vite. To create and locally preview a production build:
-
-```sh
 bun run build
 bun run preview
 ```
+
+For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` for development, `bunx vite build` to build, or `bunx vite preview --host 127.0.0.1` to serve the production output in `dist/`. Open the local URL printed by Vite.
 
 ## Controls
 
