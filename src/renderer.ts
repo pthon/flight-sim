@@ -223,13 +223,13 @@ export class FlightRenderer {
     const z = snap[2];
     const throttleEff = snap[15];
     const afterburner = snap[16] > 0.5;
+    const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
 
     this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
     this.rig.root.position.set(x, y, z);
     this.rig.root.quaternion.copy(this.tmpQuat);
-    this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner);
+    this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
 
-    const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
     this.explosion.update(frameDelta);
     this.mapCtrl.update(x, z, frameDelta);
     if (this.sky.visible) this.sky.material.uniforms["time"].value += frameDelta;

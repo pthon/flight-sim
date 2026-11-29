@@ -2,6 +2,36 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 
+function createFlameGeometry(
+  radius: number,
+  length: number,
+  squareProfile = false
+): THREE.ConeGeometry {
+  const geometry = new THREE.ConeGeometry(radius, length, squareProfile ? 16 : 12);
+  if (!squareProfile) {
+    geometry.rotateX(Math.PI / 2);
+    return geometry;
+  }
+
+  const positions = geometry.getAttribute("position");
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    const z = positions.getZ(i);
+    const radialLength = Math.hypot(x, z);
+    if (radialLength === 0) continue;
+
+    const diagonalX = Math.abs((x + z) / (radialLength * Math.SQRT2));
+    const diagonalZ = Math.abs((x - z) / (radialLength * Math.SQRT2));
+    const squareFactor = 1 / (diagonalX ** 12 + diagonalZ ** 12) ** (1 / 12);
+    positions.setX(i, x * squareFactor);
+    positions.setZ(i, z * squareFactor);
+  }
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.rotateX(Math.PI / 2);
+  return geometry;
+}
+
 export class AircraftRig {
   public readonly root = new THREE.Group();
 
@@ -10,8 +40,13 @@ export class AircraftRig {
   private loadedGroup: THREE.Group | null = null;
   private readonly cache = new Map<AircraftPresetId, Promise<THREE.Group>>();
   private readonly plumes: THREE.Mesh[] = [];
+  private readonly plumeCores: THREE.Mesh[] = [];
   private plumeGeometry: THREE.ConeGeometry | null = null;
-  private plumeMaterial: THREE.MeshBasicMaterial | null = null;
+  private plumeCoreGeometry: THREE.ConeGeometry | null = null;
+  private plumeMaterial: THREE.Material | null = null;
+  private plumeCoreMaterial: THREE.MeshBasicMaterial | null = null;
+  private plumeTime = 0;
+  private animatedAfterburner = false;
   private activePreset: AircraftPresetId | null = null;
   private targetMaxDimensionMeters = 18.9;
 
@@ -55,28 +90,109 @@ export class AircraftRig {
       this.root.remove(plume);
     }
     this.plumes.length = 0;
+    for (const core of this.plumeCores) {
+      this.root.remove(core);
+    }
+    this.plumeCores.length = 0;
     this.plumeGeometry?.dispose();
+    this.plumeCoreGeometry?.dispose();
     this.plumeMaterial?.dispose();
+    this.plumeCoreMaterial?.dispose();
     this.plumeGeometry = null;
+    this.plumeCoreGeometry = null;
     this.plumeMaterial = null;
+    this.plumeCoreMaterial = null;
+    this.animatedAfterburner = config.id === "f22";
 
     if (config.exhaust.count === 0) return;
 
-    this.plumeGeometry = new THREE.ConeGeometry(0.75, 5.5, 12);
-    this.plumeGeometry.rotateX(Math.PI / 2);
-    this.plumeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.85,
-    });
+    this.plumeGeometry = createFlameGeometry(
+      this.animatedAfterburner ? 0.4 : 0.75,
+      this.animatedAfterburner ? 3.6 : 5.5,
+      this.animatedAfterburner
+    );
+    this.plumeMaterial = this.animatedAfterburner
+      ? new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uOpacity: { value: 0.48 },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vViewNormal;
+            varying vec3 vViewPosition;
+            void main() {
+              vUv = uv;
+              vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+              vViewNormal = normalize(normalMatrix * normal);
+              vViewPosition = viewPosition.xyz;
+              gl_Position = projectionMatrix * viewPosition;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform float uOpacity;
+            varying vec2 vUv;
+            varying vec3 vViewNormal;
+            varying vec3 vViewPosition;
+            void main() {
+              float phase = vUv.y * 46.0 - uTime * 8.0
+                + sin(vUv.x * 6.28318 + uTime * 2.0) * 1.35;
+              float ripple = 0.5 + 0.5 * sin(phase);
+              float hotBand = smoothstep(0.38, 0.92, ripple);
+              float facing = abs(dot(normalize(vViewNormal), normalize(-vViewPosition)));
+              float edgeFade = smoothstep(0.02, 0.85, facing);
+              float bodyFade = smoothstep(0.0, 0.08, vUv.y)
+                * (1.0 - smoothstep(0.92, 1.0, vUv.y));
+              vec3 orange = vec3(1.0, 0.2, 0.025);
+              vec3 gold = vec3(1.0, 0.82, 0.38);
+              vec3 flameColor = mix(orange, gold, hotBand);
+              float alpha = uOpacity * bodyFade * (0.08 + edgeFade * 0.92)
+                * (0.48 + ripple * 0.42);
+              gl_FragColor = vec4(flameColor, alpha);
+              #include <colorspace_fragment>
+            }
+          `,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      : new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.85,
+        });
+    if (this.animatedAfterburner) {
+          this.plumeCoreGeometry = createFlameGeometry(0.22, 3.6, true);
+      this.plumeCoreMaterial = new THREE.MeshBasicMaterial({
+        color: 0xffe4ac,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+    }
 
     const firstX = -((config.exhaust.count - 1) * config.exhaust.spacingX) * 0.5;
     for (let i = 0; i < config.exhaust.count; i++) {
       const plume = new THREE.Mesh(this.plumeGeometry, this.plumeMaterial);
-      plume.position.set(firstX + i * config.exhaust.spacingX, 0, config.exhaust.z);
+      plume.position.set(
+        firstX + i * config.exhaust.spacingX,
+        config.exhaust.y ?? 0,
+        config.exhaust.z
+      );
       plume.visible = false;
       this.root.add(plume);
       this.plumes.push(plume);
+      if (this.plumeCoreGeometry && this.plumeCoreMaterial) {
+        const core = new THREE.Mesh(this.plumeCoreGeometry, this.plumeCoreMaterial);
+        core.position.copy(plume.position);
+        core.visible = false;
+        this.root.add(core);
+        this.plumeCores.push(core);
+      }
     }
   }
 
@@ -173,7 +289,8 @@ export class AircraftRig {
     rollInput: number,
     yawInput: number,
     throttleEff: number,
-    afterburner: boolean
+    afterburner: boolean,
+    deltaSeconds = 1 / 60
   ): void {
     const elevatorAngle = pitchInput * 0.35;
     if (this.elevL) this.elevL.rotation.x = elevatorAngle;
@@ -188,11 +305,46 @@ export class AircraftRig {
     if (this.rudR) this.rudR.rotation.y = rudderAngle;
 
     const showPlumes = afterburner && throttleEff > 0.85;
-    for (const plume of this.plumes) {
+    this.plumeTime += deltaSeconds;
+    for (let i = 0; i < this.plumes.length; i++) {
+      const plume = this.plumes[i];
       plume.visible = showPlumes;
       if (showPlumes) {
-        plume.scale.set(1, 1, 0.7 + throttleEff * 0.9);
+        const baseLength = this.animatedAfterburner
+          ? 0.85 + throttleEff * 0.25
+          : 0.7 + throttleEff * 0.9;
+        if (this.animatedAfterburner) {
+          const flicker = Math.sin(this.plumeTime * 20 + i * 1.7);
+          const flutter = Math.sin(this.plumeTime * 39 + i * 2.9);
+          const width = 1 + flicker * 0.05 + flutter * 0.018;
+          plume.scale.set(width, width, baseLength * (1 + flicker * 0.06 + flutter * 0.025));
+        } else {
+          plume.scale.set(1, 1, baseLength);
+        }
       }
+      const core = this.plumeCores[i];
+      if (core) {
+        core.visible = showPlumes;
+        if (showPlumes) {
+          const coreFlicker = Math.sin(this.plumeTime * 17 + i * 1.7 + 1.4);
+          const coreFlutter = Math.sin(this.plumeTime * 33 + i * 2.9 + 2.2);
+          const coreWidth = 1 + coreFlicker * 0.025 + coreFlutter * 0.008;
+          const baseLength = 0.85 + throttleEff * 0.25;
+          core.scale.set(
+            coreWidth,
+            coreWidth,
+            baseLength * (1 + coreFlicker * 0.035 + coreFlutter * 0.015)
+          );
+        }
+      }
+    }
+    if (this.plumeMaterial instanceof THREE.ShaderMaterial) {
+      this.plumeMaterial.uniforms["uTime"].value = this.plumeTime;
+      this.plumeMaterial.uniforms["uOpacity"].value =
+        0.48 + Math.sin(this.plumeTime * 25) * 0.02;
+    }
+    if (this.plumeCoreMaterial) {
+      this.plumeCoreMaterial.opacity = 0.42 + Math.sin(this.plumeTime * 15 + 2.3) * 0.035;
     }
   }
 

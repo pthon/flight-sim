@@ -5,6 +5,7 @@
   "targetMaxDimensionMeters": 18.9,
   "yawOffsetRad": -1.5707963267948966,
   "exhaust": {
+    "y": -0.55,
     "z": 9.2,
     "spacingX": 1.1,
     "count": 2

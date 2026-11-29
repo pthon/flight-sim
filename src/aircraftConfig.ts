@@ -27,6 +27,7 @@ export interface AircraftConfig {
   yawOffsetRad: number;
   exhaust: {
     z: number;
+    y?: number;
     spacingX: number;
     count: number;
   };
@@ -70,6 +71,7 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
     value.targetMaxDimensionMeters > 0 &&
     isFiniteNumber(value.yawOffsetRad) &&
     isFiniteNumber(value.exhaust.z) &&
+    (value.exhaust.y === undefined || isFiniteNumber(value.exhaust.y)) &&
     isFiniteNumber(value.exhaust.spacingX) &&
     isFiniteNumber(value.exhaust.count) &&
     Number.isInteger(value.exhaust.count) &&
