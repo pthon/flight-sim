@@ -11,7 +11,7 @@ async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   for (let i = 0; i < durationSeconds * 120; i++) {
     const buttons =
       (afterburner && i === 0 ? BTN_AB_TOGGLE : 0) | (i < 240 ? BTN_THROTTLE_UP : 0);
-    sim.step(1 / 120, buttons, 1, 0, 0);
+    sim.step(1 / 120, buttons, { pitch: 1, roll: 0, yaw: 0 });
 
     const snapshot = sim.snapshot;
     const angle = (2 * Math.atan2(snapshot[7], snapshot[6]) * 180) / Math.PI;
@@ -93,7 +93,7 @@ test("stall status, lift-based G, and recovery follow the actual angle of attack
     const alpha = degrees * Math.PI / 180;
     state[4] = -100 * Math.sin(alpha);
     state[5] = -100 * Math.cos(alpha);
-    sim.step(0.000001, 0, 0, 0, 0);
+    sim.step(0.000001, 0, { pitch: 0, roll: 0, yaw: 0 });
   };
 
   setAngle(15);
@@ -108,7 +108,7 @@ test("stall status, lift-based G, and recovery follow the actual angle of attack
   expect(sim.stalled).toBe(false);
   sim.setAircraft(config.physics, "ground");
   expect(sim.stalled).toBe(false);
-  sim.step(1 / 120, 0, 0, 0, 0);
+  sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 });
   expect(sim.snapshot[11]).toBe(0);
   expect(sim.snapshot[13]).toBeCloseTo(1);
 });

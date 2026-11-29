@@ -62,7 +62,7 @@ test("negative terrain does not get clamped to sea level", async () => {
   const sim = new FlightSim(config.physics, "ground");
   sim["s0"][1] = -9;
   sim["s0"][4] = -30;
-  sim.step(1 / 120, 0, 0, 0, 0, -10);
+  sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, -10);
   expect(sim.snapshot[1]).toBe(-8);
 });
 
@@ -80,7 +80,7 @@ test("touchdown uses velocity before the simulator clamps ground contact", async
   const previous = sim.snapshot.slice();
   const detector = new CrashDetector();
   detector.reset(previous);
-  sim.step(0.05, 0, 0, 0, 0);
+  sim.step(0.05, 0, { pitch: 0, roll: 0, yaw: 0 });
   expect(sim.snapshot[4]).toBe(0);
   expect(detector.check(previous, sim.snapshot, world, 5, sim.verticalSpeedBeforeContact)).toBe("crash");
 });

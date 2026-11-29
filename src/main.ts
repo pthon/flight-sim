@@ -113,7 +113,7 @@ async function start(): Promise<void> {
     hudCanvas.style.visibility = "";
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
-  const stick = new KeyboardStick(resetFlight);
+  const stick = new KeyboardStick(resetFlight, sceneCanvas);
 
   const initialMix = Number(audioMixEl.value);
   aircraftAudio.setMix(initialMix);
@@ -196,7 +196,7 @@ async function start(): Promise<void> {
         previous.set(sim.snapshot);
         const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
-        sim.step(fixedDt, ctrl.buttons, ctrl.pitch, ctrl.roll, ctrl.yaw, groundHeight);
+        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight);
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact

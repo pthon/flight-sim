@@ -1,4 +1,6 @@
 import type { AircraftPhysics } from "./aircraftConfig";
+import { normalizeFlightControls } from "./flightControls";
+import type { NormalizedFlightControls } from "./flightControls";
 
 export const SNAPSHOT_LEN = 18;
 
@@ -151,9 +153,7 @@ export class FlightSim {
   public step(
     dt: number,
     buttons: number,
-    stickPitch: number,
-    stickRoll: number,
-    stickYaw: number,
+    controls: NormalizedFlightControls,
     groundHeight = 0
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
@@ -176,9 +176,10 @@ export class FlightSim {
     this.throttleEff +=
       (this.throttleCmd - this.throttleEff) * (1 - Math.exp(-spoolRate * h));
 
-    const pIn = Math.min(Math.max(stickPitch, -1), 1);
-    const rIn = Math.min(Math.max(stickRoll, -1), 1);
-    const yIn = Math.min(Math.max(stickYaw, -1), 1);
+    const normalized = normalizeFlightControls(controls);
+    const pIn = normalized.pitch;
+    const rIn = normalized.roll;
+    const yIn = normalized.yaw;
 
     let pitchCtrl = 0;
     let rollCtrl = 0;

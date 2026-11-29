@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { getPitchInput, getYawInput, KeyboardStick } from "../src/input";
 import { BTN_THROTTLE_UP } from "../src/sim";
+import { normalizeFlightControls } from "../src/flightControls";
 
 test("pitch keys use inverted-Y directions", () => {
   const pitchUpKeys = new Set(["KeyW", "ArrowUp"]);
@@ -98,4 +99,49 @@ test("mouse moves free view only while Space is held and blur clears stuck contr
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("relative mouse velocity normalizes consistently over elapsed time", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  type InputEvent = { code: string; movementX: number; movementY: number; preventDefault(): void };
+  const handlers = new Map<string, (event: InputEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: InputEvent) => void) => handlers.set(name, handler) },
+  });
+  const emitMouse = (movementX: number, movementY: number) =>
+    handlers.get("mousemove")?.({ code: "", movementX, movementY, preventDefault() {} });
+  const reset = () => handlers.get("blur")?.({ code: "", movementX: 0, movementY: 0, preventDefault() {} });
+  try {
+    const stick = new KeyboardStick();
+    let controls60Hz = stick.sample(0);
+    for (let i = 0; i < 60; i++) {
+      emitMouse(2.5, -1.25);
+      controls60Hz = stick.sample(1 / 60);
+    }
+    reset();
+    let controls30Hz = stick.sample(0);
+    for (let i = 0; i < 30; i++) {
+      emitMouse(5, -2.5);
+      controls30Hz = stick.sample(1 / 30);
+    }
+    expect(controls30Hz.pitch).toBeCloseTo(controls60Hz.pitch);
+    expect(controls30Hz.roll).toBeCloseTo(controls60Hz.roll);
+    expect(controls30Hz.yaw).toBe(0);
+    const released = stick.sample(1 / 60);
+    expect(released.pitch).toBeGreaterThan(controls60Hz.pitch);
+    expect(released.roll).toBeLessThan(controls60Hz.roll);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("normalized flight controls clamp axes and replace invalid device values with neutral input", () => {
+  expect(normalizeFlightControls({ pitch: -4, roll: 0.4, yaw: 8 })).toEqual({
+    pitch: -1, roll: 0.4, yaw: 1,
+  });
+  expect(normalizeFlightControls({ pitch: Number.NaN, roll: Number.POSITIVE_INFINITY, yaw: -0.5 })).toEqual({
+    pitch: 0, roll: 0, yaw: -0.5,
+  });
 });

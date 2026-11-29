@@ -1,10 +1,9 @@
 import { BTN_AB_TOGGLE, BTN_THROTTLE_DN, BTN_THROTTLE_UP } from "./sim";
+import { normalizeFlightControls } from "./flightControls";
+import type { NormalizedFlightControls } from "./flightControls";
 
-export interface ControlFrame {
+export interface ControlFrame extends NormalizedFlightControls {
   buttons: number;
-  pitch: number;
-  roll: number;
-  yaw: number;
   freeView: {
     active: boolean;
     yaw: number;
@@ -13,6 +12,7 @@ export interface ControlFrame {
 }
 
 const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
+const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
 
 export function getPitchInput(keys: ReadonlySet<string>): number {
   const pitchUp =
@@ -37,8 +37,10 @@ export class KeyboardStick {
   private abLatched = false;
   private freeViewYaw = 0;
   private freeViewPitch = 0;
+  private mouseDeltaX = 0;
+  private mouseDeltaY = 0;
 
-  constructor(onReset?: () => void) {
+  constructor(onReset?: () => void, mouseTarget: HTMLElement | Window = window) {
     window.addEventListener("keydown", (e) => {
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
@@ -48,6 +50,7 @@ export class KeyboardStick {
         e.preventDefault();
       }
       this.keys.add(e.code);
+      if (e.code === "Space") this.resetFreeView();
       if (e.code === "KeyB" && !this.abLatched) {
         this.abLatched = true;
       }
@@ -67,13 +70,18 @@ export class KeyboardStick {
       }
     });
 
-    window.addEventListener("mousemove", (e) => {
-      if (!this.freeViewActive) return;
-      this.freeViewYaw += e.movementX * 0.004;
-      this.freeViewPitch = Math.max(
-        -FREE_VIEW_PITCH_LIMIT,
-        Math.min(FREE_VIEW_PITCH_LIMIT, this.freeViewPitch - e.movementY * 0.004)
-      );
+    mouseTarget.addEventListener("mousemove", (event) => {
+      const e = event as MouseEvent;
+      if (this.freeViewActive) {
+        this.freeViewYaw += e.movementX * 0.004;
+        this.freeViewPitch = Math.max(
+          -FREE_VIEW_PITCH_LIMIT,
+          Math.min(FREE_VIEW_PITCH_LIMIT, this.freeViewPitch - e.movementY * 0.004)
+        );
+      } else {
+        this.mouseDeltaX += e.movementX;
+        this.mouseDeltaY += e.movementY;
+      }
     });
 
     window.addEventListener("blur", () => {
@@ -82,6 +90,8 @@ export class KeyboardStick {
       this.roll = 0;
       this.yaw = 0;
       this.abLatched = false;
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
       this.resetFreeView();
     });
   }
@@ -93,6 +103,8 @@ export class KeyboardStick {
   private resetFreeView(): void {
     this.freeViewYaw = 0;
     this.freeViewPitch = 0;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
   }
 
   public sample(dt: number): ControlFrame {
@@ -102,9 +114,25 @@ export class KeyboardStick {
     const thrDn = this.keys.has("ControlLeft") || this.keys.has("ControlRight");
 
     const freeView = this.freeViewActive;
-    const targetPitch = getPitchInput(this.keys);
-    const targetRoll = (rollR ? 1 : 0) - (rollL ? 1 : 0);
-    const targetYaw = getYawInput(this.keys);
+    const hasElapsed = dt > 0;
+    const mousePitch = hasElapsed
+      ? this.mouseDeltaY / dt / MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND
+      : 0;
+    const mouseRoll = hasElapsed
+      ? this.mouseDeltaX / dt / MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND
+      : 0;
+    if (hasElapsed) {
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
+    }
+    const normalized = normalizeFlightControls({
+      pitch: getPitchInput(this.keys) + (freeView ? 0 : mousePitch),
+      roll: (rollR ? 1 : 0) - (rollL ? 1 : 0) + (freeView ? 0 : mouseRoll),
+      yaw: getYawInput(this.keys),
+    });
+    const targetPitch = normalized.pitch;
+    const targetRoll = normalized.roll;
+    const targetYaw = normalized.yaw;
     const alpha = 1 - Math.exp(-6.5 * dt);
     this.pitch += (targetPitch - this.pitch) * alpha;
     this.roll += (targetRoll - this.roll) * alpha;
@@ -117,9 +145,7 @@ export class KeyboardStick {
 
     return {
       buttons,
-      pitch: this.pitch,
-      roll: this.roll,
-      yaw: this.yaw,
+      ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,
         yaw: this.freeViewYaw,
