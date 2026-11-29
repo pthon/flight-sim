@@ -315,10 +315,10 @@ export class FlightSim {
     const qx = s[7];
     const qy = s[8];
     const qz = s[9];
-    out[6] = 0.5 * (-qx * rollRate - qy * yawRate - qz * pitchRate);
-    out[7] = 0.5 * (qw * rollRate + qy * pitchRate - qz * yawRate);
-    out[8] = 0.5 * (qw * yawRate - qx * pitchRate + qz * rollRate);
-    out[9] = 0.5 * (qw * pitchRate + qx * yawRate - qy * rollRate);
+    out[6] = 0.5 * (-qx * pitchRate - qy * yawRate + qz * rollRate);
+    out[7] = 0.5 * (qw * pitchRate - qy * rollRate - qz * yawRate);
+    out[8] = 0.5 * (qw * yawRate + qx * rollRate + qz * pitchRate);
+    out[9] = 0.5 * (-qw * rollRate + qx * yawRate - qy * pitchRate);
   }
 
   private writeSnapshot(): void {
