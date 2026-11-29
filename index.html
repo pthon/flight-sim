@@ -72,16 +72,50 @@
         left: 12px;
         z-index: 4;
         display: flex;
-        flex-wrap: wrap;
-        max-width: calc(100vw - 24px);
-        gap: 10px;
-        align-items: center;
-        padding: 8px 12px;
-        border: 1px solid rgba(110, 231, 183, 0.3);
-        border-radius: 6px;
-        background: rgba(10, 20, 32, 0.78);
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
         color: #d1fae5;
         font-size: 12px;
+      }
+
+      #settings-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border-color: rgba(110, 231, 183, 0.45);
+        background: rgba(10, 20, 32, 0.88);
+      }
+
+      .burger {
+        display: inline-flex;
+        width: 14px;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .burger span {
+        display: block;
+        height: 2px;
+        border-radius: 2px;
+        background: currentColor;
+      }
+
+      #settings-panel {
+        display: flex;
+        flex-wrap: wrap;
+        max-width: min(680px, calc(100vw - 24px));
+        gap: 10px;
+        align-items: center;
+        padding: 10px 12px;
+        border: 1px solid rgba(110, 231, 183, 0.3);
+        border-radius: 6px;
+        background: rgba(10, 20, 32, 0.9);
+      }
+
+      #settings-panel[hidden] {
+        display: none;
       }
 
       select,
@@ -108,17 +142,61 @@
         white-space: nowrap;
       }
 
-      #help {
+      #help-area {
         position: fixed;
         bottom: 12px;
         left: 12px;
         z-index: 3;
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: flex-start;
+        gap: 6px;
         max-width: calc(100vw - 24px);
+      }
+
+      #help-toggle {
+        border-color: rgba(110, 231, 183, 0.3);
+        background: rgba(10, 20, 32, 0.82);
+        color: #a7f3d0;
+        font-size: 11px;
+      }
+
+      #help {
+        max-width: min(720px, calc(100vw - 24px));
+        max-height: 300px;
+        overflow: hidden;
         padding: 6px 10px;
         border-radius: 6px;
         background: rgba(10, 20, 32, 0.72);
         color: #a7f3d0;
         font-size: 11px;
+        line-height: 1.6;
+        opacity: 1;
+        transition: opacity 350ms ease, max-height 350ms ease, padding 350ms ease,
+          visibility 0s linear 350ms;
+      }
+
+      #help.collapsed {
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+      }
+
+      @media (max-width: 520px) {
+        #settings-panel {
+          gap: 8px;
+          max-height: calc(100vh - 76px);
+          overflow-y: auto;
+        }
+
+        #settings-panel label {
+          display: flex;
+          justify-content: space-between;
+          width: 100%;
+        }
       }
 
       #status {
@@ -150,47 +228,59 @@
         <span>Press R or Reset to fly again</span>
       </div>
       <div id="bar">
-        <label for="aircraft-select">Aircraft:</label>
-        <select id="aircraft-select">
-          <option value="f22">F-22 Raptor (FBW / Mach 2.25)</option>
-          <option value="b52">B-52 Stratofortress (Heavy / Mach 0.86)</option>
-          <option value="b2">B-2 Spirit</option>
-        </select>
-        <label for="start-mode">Start:</label>
-        <select id="start-mode">
-          <option value="ground" selected>Ground takeoff</option>
-          <option value="fl100">FL100 (10,000 ft)</option>
-          <option value="fl350">FL350 (30,000 ft)</option>
-        </select>
-        <label for="scene-select">Scene:
-          <select id="scene-select">
-            <option value="morning">Morning</option>
-            <option value="noon" selected>Noon</option>
-            <option value="sunset">Sunset</option>
-            <option value="night">Night</option>
-          </select>
-        </label>
-        <label for="map-select">Map:
-          <select id="map-select">
-            <option value="ocean" selected>Ocean</option>
-            <option value="island">Island</option>
-            <option value="manhattan">Manhattan</option>
-            <option value="moon">Moon</option>
-          </select>
-        </label>
-        <button id="reset-btn">Reset</button>
-        <button id="view-btn" type="button">View: Rear</button>
-        <button id="audio-btn" type="button">Sound: On</button>
-        <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
-          Mix:
-          <input id="audio-mix" type="range" min="0" max="10" step="1" value="8" aria-label="Sound and music mix" />
-          <output id="audio-mix-value" for="audio-mix">8</output>
-        </label>
+        <button id="settings-btn" type="button" aria-expanded="false" aria-controls="settings-panel">
+          <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
+          Settings
+        </button>
+        <div id="settings-panel" hidden>
+          <label for="aircraft-select">Aircraft:
+            <select id="aircraft-select">
+              <option value="f22">F-22 Raptor (FBW / Mach 2.25)</option>
+              <option value="b52">B-52 Stratofortress (Heavy / Mach 0.86)</option>
+              <option value="b2">B-2 Spirit</option>
+            </select>
+          </label>
+          <label for="start-mode">Start:
+            <select id="start-mode">
+              <option value="ground" selected>Ground takeoff</option>
+              <option value="fl100">FL100 (10,000 ft)</option>
+              <option value="fl350">FL350 (30,000 ft)</option>
+            </select>
+          </label>
+          <label for="scene-select">Scene:
+            <select id="scene-select">
+              <option value="morning">Morning</option>
+              <option value="noon" selected>Noon</option>
+              <option value="sunset">Sunset</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
+          <label for="map-select">Map:
+            <select id="map-select">
+              <option value="ocean" selected>Ocean</option>
+              <option value="island">Island</option>
+              <option value="manhattan">Manhattan</option>
+              <option value="moon">Moon</option>
+            </select>
+          </label>
+          <button id="reset-btn" type="button">Reset</button>
+          <button id="view-btn" type="button">View: Rear</button>
+          <button id="audio-btn" type="button">Sound: On</button>
+          <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
+            Mix:
+            <input id="audio-mix" type="range" min="0" max="10" step="1" value="8" aria-label="Sound and music mix" />
+            <output id="audio-mix-value" for="audio-mix">8</output>
+          </label>
+        </div>
       </div>
       <div id="status" role="status" aria-live="polite" hidden></div>
-      <div id="help">
-        W/S or Up/Down: Pitch (inverted Y) · A/D or Left/Right: Roll · Q/E or PgUp/PgDn: Yaw ·
-        Shift/Ctrl: Throttle · B: Afterburner · R: Reset · Mouse: Pitch/Roll · Hold Space + mouse: Free view
+      <div id="help-area">
+        <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help">Help: H</button>
+        <div id="help">
+          W/S or Up/Down: pitch · A/D or Left/Right: roll · Q/E or PgUp/PgDn: yaw ·
+          Shift/Ctrl: throttle · B: afterburner · R: reset · Mouse: pitch/roll ·
+          Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view, sound, mix
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

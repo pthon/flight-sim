@@ -16,6 +16,10 @@ const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const sceneSelectEl = document.getElementById("scene-select") as HTMLSelectElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
+const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement;
+const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
+const helpToggle = document.getElementById("help-toggle") as HTMLButtonElement;
+const helpPanel = document.getElementById("help") as HTMLDivElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
@@ -69,6 +73,17 @@ function updateAudioButton(enabled: boolean): void {
   audioBtn.setAttribute("aria-pressed", String(enabled));
 }
 
+function setSettingsOpen(open: boolean): void {
+  settingsPanel.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+}
+
+function setHelpOpen(open: boolean): void {
+  helpPanel.classList.toggle("collapsed", !open);
+  helpPanel.setAttribute("aria-hidden", String(!open));
+  helpToggle.setAttribute("aria-expanded", String(open));
+}
+
 async function start(): Promise<void> {
   setStatus("Loading aircraft configuration...");
   const configs = await loadAircraftConfigs();
@@ -114,6 +129,50 @@ async function start(): Promise<void> {
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
   const stick = new KeyboardStick(resetFlight, sceneCanvas);
+  let helpTimeout: number | undefined;
+
+  function showHelpTemporarily(): void {
+    setHelpOpen(true);
+    if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
+    helpTimeout = window.setTimeout(() => {
+      setHelpOpen(false);
+      helpTimeout = undefined;
+    }, 5000);
+  }
+
+  settingsBtn.addEventListener("click", () => {
+    setSettingsOpen(settingsPanel.hasAttribute("hidden"));
+  });
+
+  helpToggle.addEventListener("click", () => {
+    if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
+    else {
+      setHelpOpen(false);
+      if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
+      helpTimeout = undefined;
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    const target = event.target;
+    if (
+      event.code === "KeyH" &&
+      !event.repeat &&
+      !(target instanceof HTMLInputElement) &&
+      !(target instanceof HTMLSelectElement) &&
+      !(target instanceof HTMLTextAreaElement) &&
+      !(target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
+      else {
+        setHelpOpen(false);
+        if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
+        helpTimeout = undefined;
+      }
+    }
+  });
+
+  showHelpTemporarily();
 
   const initialMix = Number(audioMixEl.value);
   aircraftAudio.setMix(initialMix);

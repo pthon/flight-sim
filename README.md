@@ -27,6 +27,8 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 
 ## Controls
 
+- **Help: H**: show or hide the controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
+- **Settings**: click the burger menu to open aircraft, start mode, scene, map, reset, view, sound, and audio mix controls.
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
 - **Q / E** or **Page Up / Page Down**: yaw
