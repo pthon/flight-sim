@@ -136,12 +136,14 @@ async function start(): Promise<void> {
   const crashDetector = new CrashDetector();
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
+  previous.set(sim.snapshot);
   const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
   let syncTouchThrottle = (_value: number): void => {};
 
   function resetFlight(): void {
     explosionAudio.stop();
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
+    previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
     crashed = false;
     renderer.resetCrash();
@@ -371,7 +373,16 @@ async function start(): Promise<void> {
       accumulator -= fixedDt;
     }
 
-    renderer.render(sim.snapshot, ctrl.pitch, ctrl.roll, ctrl.yaw, rawDt, ctrl.freeView);
+    renderer.render(
+      sim.snapshot,
+      ctrl.pitch,
+      ctrl.roll,
+      ctrl.yaw,
+      rawDt,
+      ctrl.freeView,
+      crashed ? sim.snapshot : previous,
+      crashed ? 1 : accumulator / fixedDt
+    );
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       hud.draw(sim.snapshot, sim.stalled, now);

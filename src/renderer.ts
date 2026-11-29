@@ -8,6 +8,7 @@ import { Explosion } from "./explosion";
 import type { ControlFrame } from "./input";
 import { MapEnvironmentController, type MapPresetId, type MapStartPosition } from "./maps";
 import { SceneLightingController, type ScenePresetId } from "./scenes";
+import { SnapshotInterpolator } from "./snapshotInterpolation";
 
 function createWaterNormals(): THREE.DataTexture {
   const size = 128;
@@ -81,6 +82,7 @@ export class FlightRenderer {
   private sceneCtrl: SceneLightingController;
   private mapCtrl: MapEnvironmentController;
   private readonly explosion = new Explosion();
+  private readonly snapshotInterpolator = new SnapshotInterpolator();
   private crashed = false;
   private scenePreset: ScenePresetId = "noon";
   private mapPreset: MapPresetId = "carrier";
@@ -217,16 +219,21 @@ export class FlightRenderer {
     roll = 0,
     yaw = 0,
     deltaSeconds = 1 / 60,
-    freeView?: ControlFrame["freeView"]
+    freeView?: ControlFrame["freeView"],
+    previousSnap?: Float64Array,
+    interpolationAlpha = 1
   ): void {
-    const x = snap[0];
-    const y = snap[1];
-    const z = snap[2];
-    const throttleEff = snap[15];
-    const afterburner = snap[16] > 0.5;
+    const renderSnap = previousSnap
+      ? this.snapshotInterpolator.interpolate(previousSnap, snap, interpolationAlpha)
+      : snap;
+    const x = renderSnap[0];
+    const y = renderSnap[1];
+    const z = renderSnap[2];
+    const throttleEff = renderSnap[15];
+    const afterburner = renderSnap[16] > 0.5;
     const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
 
-    this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
+    this.tmpQuat.set(renderSnap[7], renderSnap[8], renderSnap[9], renderSnap[6]).normalize();
     this.rig.root.position.set(x, y, z);
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
