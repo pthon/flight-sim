@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { getPitchInput, getYawInput, KeyboardStick } from "../src/input";
-import { BTN_THROTTLE_UP } from "../src/sim";
+import { BTN_AB_TOGGLE, BTN_THROTTLE_UP } from "../src/sim";
 import { normalizeFlightControls } from "../src/flightControls";
 
 test("pitch keys use inverted-Y directions", () => {
@@ -193,6 +193,72 @@ test("M toggles mouse controls and left clicks do not change their state", () =>
     expect(disabled.pitch).toBeGreaterThan(enabled.pitch);
     expect(disabled.roll).toBeLessThan(enabled.roll);
     expect(disabled.mouseControlEnabled).toBe(false);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("touch controls combine thumbstick axes, afterburner, and direct thrust input", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const windowHandlers = new Map<string, (event: { code: string; preventDefault(): void }) => void>();
+  type PointerInput = {
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+    preventDefault(): void;
+  };
+  const stickHandlers = new Map<string, (event: PointerInput) => void>();
+  const afterburnerHandlers = new Map<string, (event: PointerInput) => void>();
+  const throttleHandlers = new Map<string, () => void>();
+  const handle = { style: { transform: "" } };
+  const touchStick = {
+    addEventListener: (name: string, handler: (event: PointerInput) => void) => stickHandlers.set(name, handler),
+    setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 120, height: 120 }),
+    querySelector: () => handle,
+  } as unknown as HTMLElement;
+  const afterburner = {
+    addEventListener: (name: string, handler: (event: PointerInput) => void) =>
+      afterburnerHandlers.set(name, handler),
+    setPointerCapture() {},
+  } as unknown as HTMLElement;
+  const throttle = {
+    value: "73",
+    addEventListener: (name: string, handler: () => void) => throttleHandlers.set(name, handler),
+  } as unknown as HTMLInputElement;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      addEventListener: (name: string, handler: (event: { code: string; preventDefault(): void }) => void) =>
+        windowHandlers.set(name, handler),
+    },
+  });
+  try {
+    const stick = new KeyboardStick(undefined, window, undefined, {
+      stick: touchStick,
+      afterburner,
+      throttle,
+    });
+    const pointer = (pointerId: number, clientX: number, clientY: number): PointerInput => ({
+      pointerId,
+      clientX,
+      clientY,
+      preventDefault() {},
+    });
+    stickHandlers.get("pointerdown")?.(pointer(1, 120, 30));
+    afterburnerHandlers.get("pointerdown")?.(pointer(2, 0, 0));
+    throttleHandlers.get("input")?.();
+
+    const frame = stick.sample(1);
+    expect(frame.pitch).toBeLessThan(0);
+    expect(frame.roll).toBeGreaterThan(0);
+    expect(frame.buttons & BTN_AB_TOGGLE).toBe(BTN_AB_TOGGLE);
+    expect(frame.throttle).toBeCloseTo(0.73);
+
+    stickHandlers.get("pointerup")?.(pointer(1, 120, 30));
+    afterburnerHandlers.get("pointerup")?.(pointer(2, 0, 0));
+    expect(stick.sample(1).buttons & BTN_AB_TOGGLE).toBe(0);
   } finally {
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");

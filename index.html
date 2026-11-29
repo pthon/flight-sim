@@ -226,12 +226,151 @@
         border-color: #f87171;
         color: #fecaca;
       }
+
+      #touch-controls {
+        display: none;
+      }
+
+      #orientation-prompt {
+        display: none;
+      }
+
+      @media (pointer: coarse) {
+        #help-area {
+          display: none;
+        }
+
+        #touch-controls {
+          position: fixed;
+          inset: auto 16px max(16px, env(safe-area-inset-bottom)) 16px;
+          z-index: 4;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          gap: 18px;
+          pointer-events: none;
+          color: #d1fae5;
+          font-size: 11px;
+          user-select: none;
+          -webkit-user-select: none;
+        }
+
+        #touch-stick {
+          position: relative;
+          flex: 0 0 142px;
+          width: 142px;
+          height: 142px;
+          border: 1px solid rgba(110, 231, 183, 0.65);
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(52, 211, 153, 0.2), rgba(10, 20, 32, 0.78));
+          box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+          touch-action: none;
+          pointer-events: auto;
+        }
+
+        .thumbstick-handle {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          width: 48px;
+          height: 48px;
+          border: 1px solid #6ee7b7;
+          border-radius: 50%;
+          background: rgba(19, 40, 62, 0.92);
+          box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+          transform: translate(-50%, -50%);
+          pointer-events: none;
+        }
+
+        #touch-actions {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 10px;
+          pointer-events: auto;
+        }
+
+        #touch-actions button {
+          min-width: 62px;
+          min-height: 48px;
+          border-color: rgba(110, 231, 183, 0.65);
+          background: rgba(10, 20, 32, 0.9);
+          font-weight: 700;
+          touch-action: manipulation;
+        }
+
+        #afterburner-btn {
+          color: #fdba74;
+        }
+
+        #touch-throttle-control {
+          display: flex;
+          width: min(42vw, 220px);
+          align-items: center;
+          gap: 8px;
+          padding: 8px 10px;
+          border: 1px solid rgba(110, 231, 183, 0.35);
+          border-radius: 6px;
+          background: rgba(10, 20, 32, 0.82);
+        }
+
+        #touch-throttle {
+          width: 100%;
+          accent-color: #34d399;
+          touch-action: pan-x;
+        }
+      }
+
+      @media (pointer: coarse) and (orientation: portrait) {
+        #orientation-prompt {
+          position: fixed;
+          inset: 0;
+          z-index: 10;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          gap: 12px;
+          padding: 24px;
+          background: rgba(5, 12, 20, 0.96);
+          color: #ecfdf5;
+          text-align: center;
+        }
+
+        #orientation-prompt strong {
+          color: #6ee7b7;
+          font-size: 20px;
+        }
+
+        #orientation-prompt span {
+          max-width: 280px;
+          font-size: 13px;
+          line-height: 1.5;
+        }
+      }
     </style>
   </head>
   <body>
     <div id="app">
       <canvas id="scene" class="layer"></canvas>
       <canvas id="hud" class="layer"></canvas>
+      <div id="orientation-prompt" role="status" aria-live="polite">
+        <strong>Rotate your device</strong>
+        <span>This flight simulator is designed for landscape mode.</span>
+      </div>
+      <div id="touch-controls" aria-label="Flight controls">
+        <div id="touch-stick" role="group" aria-label="Pitch and roll thumbstick">
+          <div class="thumbstick-handle"></div>
+        </div>
+        <div id="touch-actions">
+          <button id="afterburner-btn" type="button" aria-label="Toggle afterburner">AF</button>
+          <button id="mobile-audio-btn" type="button" aria-label="Toggle sound" aria-pressed="true">Sound: On</button>
+          <label id="touch-throttle-control" for="touch-throttle">
+            THR
+            <input id="touch-throttle" type="range" min="0" max="100" step="1" value="0" aria-label="Thrust" />
+          </label>
+        </div>
+      </div>
       <div id="crash-overlay" role="status" aria-live="polite" aria-hidden="true">
         <strong>WASTED</strong>
         <span>Press R or Reset to fly again</span>

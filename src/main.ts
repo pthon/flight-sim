@@ -25,8 +25,12 @@ const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLB
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
+const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
+const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
+const afterburnerBtn = document.getElementById("afterburner-btn") as HTMLButtonElement;
+const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
@@ -71,6 +75,8 @@ function showError(error: unknown): void {
 function updateAudioButton(enabled: boolean): void {
   audioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
   audioBtn.setAttribute("aria-pressed", String(enabled));
+  mobileAudioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
+  mobileAudioBtn.setAttribute("aria-pressed", String(enabled));
 }
 
 function setSettingsOpen(open: boolean): void {
@@ -117,6 +123,8 @@ async function start(): Promise<void> {
   const crashDetector = new CrashDetector();
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
+  const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
+  let syncTouchThrottle = (_value: number): void => {};
 
   function resetFlight(): void {
     explosionAudio.stop();
@@ -127,6 +135,10 @@ async function start(): Promise<void> {
     crashOverlay.classList.remove("active");
     crashOverlay.setAttribute("aria-hidden", "true");
     hudCanvas.style.visibility = "";
+    if (isTouchDevice) {
+      touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
+      syncTouchThrottle(sim.snapshot[14]);
+    }
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
   const stick = new KeyboardStick(
@@ -135,8 +147,18 @@ async function start(): Promise<void> {
     (enabled) => {
       mouseControlStatus.hidden = !enabled;
       mouseControlButton.textContent = `Mouse control: ${enabled ? "On" : "Off"} (M)`;
+    },
+    {
+      stick: touchStickEl,
+      afterburner: afterburnerBtn,
+      throttle: touchThrottleEl,
     }
   );
+  syncTouchThrottle = (value) => stick.setTouchThrottle(value);
+  if (isTouchDevice) {
+    touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
+    stick.setTouchThrottle(sim.snapshot[14]);
+  }
   let helpTimeout: number | undefined;
 
   function showHelpTemporarily(): void {
@@ -239,7 +261,7 @@ async function start(): Promise<void> {
     viewBtn.setAttribute("aria-pressed", String(view === "front"));
   });
 
-  audioBtn.addEventListener("click", () => {
+  function toggleAudio(): void {
     audioEnabled = !audioEnabled;
     updateAudioButton(audioEnabled);
     stallAudio.setEnabled(audioEnabled);
@@ -248,7 +270,10 @@ async function start(): Promise<void> {
       .setEnabled(audioEnabled && !crashed)
       .catch(showError);
     void soundtrackAudio.setEnabled(audioEnabled).catch(showError);
-  });
+  }
+
+  audioBtn.addEventListener("click", toggleAudio);
+  mobileAudioBtn.addEventListener("click", toggleAudio);
 
   audioMixEl.addEventListener("input", () => {
     const mix = Number(audioMixEl.value);
@@ -274,7 +299,7 @@ async function start(): Promise<void> {
         previous.set(sim.snapshot);
         const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
-        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight);
+        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact

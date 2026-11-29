@@ -4,6 +4,7 @@ import type { NormalizedFlightControls } from "./flightControls";
 
 export interface ControlFrame extends NormalizedFlightControls {
   buttons: number;
+  throttle: number | undefined;
   mouseControlEnabled: boolean;
   freeView: {
     active: boolean;
@@ -12,8 +13,15 @@ export interface ControlFrame extends NormalizedFlightControls {
   };
 }
 
+export interface TouchControls {
+  stick: HTMLElement;
+  afterburner: HTMLElement;
+  throttle: HTMLInputElement;
+}
+
 const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
 const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
+const TOUCH_STICK_RADIUS = 54;
 
 export function getPitchInput(keys: ReadonlySet<string>): number {
   const pitchUp =
@@ -41,12 +49,17 @@ export class KeyboardStick {
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private mouseControlEnabled = false;
+  private touchPitch = 0;
+  private touchRoll = 0;
+  private touchAfterburner = false;
+  private touchThrottle: number | undefined;
   private onMouseControlChange: (enabled: boolean) => void;
 
   constructor(
     onReset?: () => void,
     mouseTarget: HTMLElement | Window = window,
-    onMouseControlChange: (enabled: boolean) => void = () => {}
+    onMouseControlChange: (enabled: boolean) => void = () => {},
+    touchControls?: TouchControls
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
@@ -103,6 +116,70 @@ export class KeyboardStick {
       this.mouseDeltaY = 0;
       this.resetFreeView();
     });
+
+    if (touchControls) {
+      let pointerId: number | undefined;
+      const handle = touchControls.stick.querySelector<HTMLElement>(".thumbstick-handle");
+      if (!handle) throw new Error("Touch thumbstick handle unavailable");
+
+      const releaseStick = () => {
+        pointerId = undefined;
+        this.touchPitch = 0;
+        this.touchRoll = 0;
+        handle.style.transform = "";
+      };
+      const updateStick = (event: PointerEvent) => {
+        const bounds = touchControls.stick.getBoundingClientRect();
+        const dx = event.clientX - (bounds.left + bounds.width / 2);
+        const dy = event.clientY - (bounds.top + bounds.height / 2);
+        const distance = Math.hypot(dx, dy);
+        const scale = distance > TOUCH_STICK_RADIUS ? TOUCH_STICK_RADIUS / distance : 1;
+        const x = dx * scale;
+        const y = dy * scale;
+        this.touchRoll = x / TOUCH_STICK_RADIUS;
+        this.touchPitch = y / TOUCH_STICK_RADIUS;
+        handle.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+      };
+
+      touchControls.stick.addEventListener("pointerdown", (event) => {
+        if (pointerId !== undefined) return;
+        pointerId = event.pointerId;
+        touchControls.stick.setPointerCapture(pointerId);
+        updateStick(event);
+        event.preventDefault();
+      });
+      touchControls.stick.addEventListener("pointermove", (event) => {
+        if (event.pointerId === pointerId) updateStick(event);
+      });
+      touchControls.stick.addEventListener("pointerup", (event) => {
+        if (event.pointerId === pointerId) releaseStick();
+      });
+      touchControls.stick.addEventListener("pointercancel", releaseStick);
+      touchControls.stick.addEventListener("lostpointercapture", releaseStick);
+
+      touchControls.afterburner.addEventListener("pointerdown", (event) => {
+        this.touchAfterburner = true;
+        touchControls.afterburner.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      const releaseAfterburner = () => {
+        this.touchAfterburner = false;
+      };
+      touchControls.afterburner.addEventListener("pointerup", releaseAfterburner);
+      touchControls.afterburner.addEventListener("pointercancel", releaseAfterburner);
+      touchControls.afterburner.addEventListener("lostpointercapture", releaseAfterburner);
+
+      touchControls.throttle.addEventListener("input", () => {
+        this.touchThrottle = Number(touchControls.throttle.value) / 100;
+      });
+      touchControls.throttle.addEventListener("change", () => {
+        this.touchThrottle = Number(touchControls.throttle.value) / 100;
+      });
+    }
+  }
+
+  public setTouchThrottle(value: number): void {
+    this.touchThrottle = Math.max(0, Math.min(1, value));
   }
 
   private get freeViewActive(): boolean {
@@ -142,8 +219,8 @@ export class KeyboardStick {
       this.mouseDeltaY = 0;
     }
     const normalized = normalizeFlightControls({
-      pitch: getPitchInput(this.keys) + (freeView ? 0 : mousePitch),
-      roll: (rollR ? 1 : 0) - (rollL ? 1 : 0) + (freeView ? 0 : mouseRoll),
+      pitch: getPitchInput(this.keys) + this.touchPitch + (freeView ? 0 : mousePitch),
+      roll: (rollR ? 1 : 0) - (rollL ? 1 : 0) + this.touchRoll + (freeView ? 0 : mouseRoll),
       yaw: getYawInput(this.keys),
     });
     const targetPitch = normalized.pitch;
@@ -157,10 +234,11 @@ export class KeyboardStick {
     let buttons = 0;
     if (thrUp) buttons |= BTN_THROTTLE_UP;
     if (thrDn) buttons |= BTN_THROTTLE_DN;
-    if (this.abLatched) buttons |= BTN_AB_TOGGLE;
+    if (this.abLatched || this.touchAfterburner) buttons |= BTN_AB_TOGGLE;
 
     return {
       buttons,
+      throttle: this.touchThrottle,
       mouseControlEnabled: this.mouseControlEnabled,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {

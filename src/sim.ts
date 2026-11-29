@@ -166,7 +166,8 @@ export class FlightSim {
     dt: number,
     buttons: number,
     controls: NormalizedFlightControls,
-    groundHeight = 0
+    groundHeight = 0,
+    throttleOverride?: number
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
@@ -177,11 +178,15 @@ export class FlightSim {
     }
     this.prevAbBtn = abBtn;
 
-    if ((buttons & BTN_THROTTLE_UP) !== 0) {
-      this.throttleCmd = Math.min(1, this.throttleCmd + 0.45 * h);
-    }
-    if ((buttons & BTN_THROTTLE_DN) !== 0) {
-      this.throttleCmd = Math.max(0, this.throttleCmd - 0.45 * h);
+    if (throttleOverride !== undefined && Number.isFinite(throttleOverride)) {
+      this.throttleCmd = Math.max(0, Math.min(1, throttleOverride));
+    } else {
+      if ((buttons & BTN_THROTTLE_UP) !== 0) {
+        this.throttleCmd = Math.min(1, this.throttleCmd + 0.45 * h);
+      }
+      if ((buttons & BTN_THROTTLE_DN) !== 0) {
+        this.throttleCmd = Math.max(0, this.throttleCmd - 0.45 * h);
+      }
     }
 
     const spoolRate = this.spec.hasFbw ? 1.8 : 0.35;

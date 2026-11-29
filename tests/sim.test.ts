@@ -82,6 +82,15 @@ test("ground start uses the selected map position and deck height", async () => 
   expect(sim.snapshot[10]).toBe(0);
 });
 
+test("direct throttle input overrides incremental keyboard throttle", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+
+  sim.step(1 / 120, BTN_THROTTLE_UP, { pitch: 0, roll: 0, yaw: 0 }, 0, 0.63);
+
+  expect(sim.snapshot[14]).toBe(0.63);
+});
+
 test("lift peaks continuously at the configured stall angle and post-stall drag rises", async () => {
   const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
   const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");
