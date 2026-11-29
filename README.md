@@ -37,3 +37,5 @@ For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` fo
 Use **View: Rear / Front** to switch the chase camera side. **Sound: On / Off** enables or disables the F-22 engine audio and soundtrack together. Audio is enabled by default and starts on the first user interaction when required by browser autoplay policies. The **Mix** slider sets the balance from sound-only at 0, evenly split at 5, to music-only at 10; it defaults to 8. The tracks in `public/soundtracks/` play sequentially in an endless loop.
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.
+
+Choose a **Start** mode and press **Reset** to start in that configuration. **Ground takeoff** is the default (zero speed and throttle), **FL100** starts at 10,000 ft with half the configured maximum Mach and 80% throttle, and **FL350** starts at 30,000 ft with 95% of the configured maximum Mach and 100% throttle. Switching aircraft also applies the selected start mode.

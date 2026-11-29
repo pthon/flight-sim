@@ -4,10 +4,11 @@ import { AircraftAudio } from "./aircraftAudio";
 import { FighterHud } from "./hud";
 import { KeyboardStick } from "./input";
 import { FlightRenderer } from "./renderer";
-import { FlightSim } from "./sim";
+import { FlightSim, type StartMode } from "./sim";
 import { SoundtrackAudio } from "./soundtrackAudio";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
+const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
@@ -22,6 +23,13 @@ function currentPreset(): AircraftPresetId {
     return selectEl.value;
   }
   return "f22";
+}
+
+function currentStartMode(): StartMode {
+  if (startModeEl.value === "fl350" || startModeEl.value === "fl100") {
+    return startModeEl.value;
+  }
+  return "ground";
 }
 
 function setStatus(message: string, isError = false): void {
@@ -55,8 +63,10 @@ async function start(): Promise<void> {
   );
   selectEl.value = "f22";
 
-  const sim = new FlightSim(configs.f22.physics);
-  const stick = new KeyboardStick(() => sim.setAircraft(configs[currentPreset()].physics));
+  const sim = new FlightSim(configs.f22.physics, currentStartMode());
+  const stick = new KeyboardStick(() =>
+    sim.setAircraft(configs[currentPreset()].physics, currentStartMode())
+  );
   const renderer = new FlightRenderer(sceneCanvas, configs);
   const hud = new FighterHud(hudCanvas);
   let aircraftAudio: AircraftAudio | undefined;
@@ -88,7 +98,7 @@ async function start(): Promise<void> {
 
   selectEl.addEventListener("change", () => {
     const preset = currentPreset();
-    sim.setAircraft(configs[preset].physics);
+    sim.setAircraft(configs[preset].physics, currentStartMode());
     void aircraftAudio
       .setAircraft(preset)
       .catch(showError);
@@ -102,7 +112,7 @@ async function start(): Promise<void> {
   });
 
   resetBtn.addEventListener("click", () => {
-    sim.setAircraft(configs[currentPreset()].physics);
+    sim.setAircraft(configs[currentPreset()].physics, currentStartMode());
   });
 
   viewBtn.addEventListener("click", () => {

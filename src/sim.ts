@@ -6,6 +6,8 @@ export const BTN_THROTTLE_UP = 1 << 6;
 export const BTN_THROTTLE_DN = 1 << 7;
 export const BTN_AB_TOGGLE = 1 << 8;
 
+export type StartMode = "fl350" | "fl100" | "ground";
+
 function quatNormalize(q: Float64Array, offset: number): void {
   const len = Math.hypot(q[offset], q[offset + 1], q[offset + 2], q[offset + 3]);
   if (len < 1e-12) {
@@ -105,24 +107,31 @@ export class FlightSim {
 
   public readonly snapshot = new Float64Array(SNAPSHOT_LEN);
 
-  constructor(spec: AircraftPhysics) {
+  constructor(spec: AircraftPhysics, startMode: StartMode = "ground") {
     this.spec = spec;
-    this.setAircraft(spec);
+    this.setAircraft(spec, startMode);
   }
 
-  public setAircraft(spec: AircraftPhysics): void {
+  public setAircraft(spec: AircraftPhysics, startMode: StartMode = "ground"): void {
     this.spec = spec;
     this.s0.fill(0);
-    this.s0[1] = 2_500;
-    this.s0[5] = this.spec.hasFbw ? -240 : -190;
+    const start = {
+      fl350: { altitudeM: 30_000 * 0.3048, maxSpeedFraction: 0.95, throttle: 1 },
+      fl100: { altitudeM: 10_000 * 0.3048, maxSpeedFraction: 0.5, throttle: 0.8 },
+      ground: { altitudeM: 2, maxSpeedFraction: 0, throttle: 0 },
+    }[startMode];
+    this.s0[1] = start.altitudeM;
     this.s0[6] = 1;
+    this.isaAtmosphere(this.s0[1]);
+    const speed = this.spec.maxMach * this.atmosphere[1] * start.maxSpeedFraction;
+    this.s0[5] = -speed;
 
     this.afterburner = false;
     this.prevAbBtn = false;
-    this.throttleCmd = this.spec.hasFbw ? 0.72 : 0.85;
-    this.throttleEff = this.throttleCmd;
+    this.throttleCmd = start.throttle;
+    this.throttleEff = start.throttle;
     this.aoaDeg = 0;
-    this.mach = 0.7;
+    this.mach = speed / this.atmosphere[1];
     this.gLoad = 1;
     this.writeSnapshot();
   }
