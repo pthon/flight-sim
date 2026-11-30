@@ -206,6 +206,7 @@ async function start(): Promise<void> {
     renderer.startPosition,
     getStoresMassKg(initialAircraft, initialLoadout)
   );
+  sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
   const combatAudio = new CombatAudio(showError);
@@ -274,6 +275,7 @@ async function start(): Promise<void> {
       renderer.startPosition,
       getStoresMassKg(aircraft, loadout)
     );
+    sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
     combat.reset(
       sim.snapshot,
       loadout.missileCount > 0 || loadout.flareCount > 0,
@@ -690,7 +692,8 @@ async function start(): Promise<void> {
         combatFrame,
         resupplyHud,
         aircraft.physics.abThrustN > 0,
-        missionMessage
+        missionMessage,
+        sim.isCarrierCatapultReady
       );
     }
     requestAnimationFrame(frame);

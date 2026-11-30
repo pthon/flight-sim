@@ -147,3 +147,42 @@ test("building collision checks swept paths and clears when leaving the city", (
   expect(disposed).toBe(true);
   expect(maps.hitsBuilding(from, to, 3)).toBe(false);
 });
+
+test("carrier start is offset onto the catapult line and parked F-35s form a deck row", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  const deck = new THREE.Box3(
+    new THREE.Vector3(-35, 10, -150),
+    new THREE.Vector3(35, 12, 150)
+  );
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = deck;
+
+  expect(maps.startPosition.x).toBeCloseTo(3.62);
+  expect(maps.startPosition.z).toBe(-45);
+  expect(maps.startPosition.groundHeight).toBe(12);
+  expect(maps.startPosition.headingRad).toBe(0);
+  expect(maps.groundHeight(maps.startPosition.x, maps.startPosition.z)).toBe(12);
+  expect(maps.isWater(maps.startPosition.x, maps.startPosition.z)).toBe(false);
+
+  const source = new THREE.Group();
+  source.add(new THREE.Mesh(
+    new THREE.BoxGeometry(15.7, 4, 10.7),
+    new THREE.MeshBasicMaterial()
+  ));
+  maps["addParkedF35s"](source);
+  const parkedAircraft = maps["carrierGroup"].children[0];
+  expect(parkedAircraft.children).toHaveLength(5);
+  for (const [index, aircraft] of parkedAircraft.children.entries()) {
+    expect(aircraft.position.x).toBeCloseTo(25.4);
+    expect(aircraft.position.z).toBeCloseTo(-64 + index * 19);
+    expect(new THREE.Box3().setFromObject(aircraft).min.y).toBeCloseTo(deck.max.y);
+    let facesLeft = false;
+    aircraft.traverse((part) => {
+      if (Math.abs(Math.abs(part.quaternion.y) - 1) < 0.001 &&
+          Math.abs(part.quaternion.w) < 0.001) {
+        facesLeft = true;
+      }
+    });
+    expect(facesLeft).toBe(true);
+  }
+});

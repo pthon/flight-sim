@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { BTN_THROTTLE_UP, FlightSim, THROTTLE_MIL_DETENT } from "../src/sim";
+import {
+  BTN_THROTTLE_UP,
+  CARRIER_CATAPULT_THROTTLE,
+  FlightSim,
+  THROTTLE_MIL_DETENT,
+} from "../src/sim";
+import { SIMULATION_FEATURES } from "../src/features";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
@@ -80,6 +86,50 @@ test("ground start uses the selected map position and deck height", async () => 
   expect(sim.snapshot[1]).toBe(29);
   expect(sim.snapshot[2]).toBe(85);
   expect(sim.snapshot[10]).toBe(0);
+});
+
+test("carrier catapult holds the aircraft until throttle exceeds 90 percent", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "ground");
+  const start = { x: 5, z: 20, groundHeight: 12, headingRad: 0 };
+  sim.setAircraft(config.physics, "ground", start);
+  sim.configureCarrierCatapult(true);
+
+  for (let i = 0; i < 120; i++) {
+    sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, start.groundHeight, CARRIER_CATAPULT_THROTTLE);
+  }
+  expect(sim.isCarrierCatapultReady).toBe(true);
+  expect(sim.snapshot[0]).toBe(start.x);
+  expect(sim.snapshot[1]).toBe(start.groundHeight + 2);
+  expect(sim.snapshot[2]).toBe(start.z);
+  expect(sim.snapshot[10]).toBe(0);
+
+  sim.step(
+    1 / 120,
+    0,
+    { pitch: 0, roll: 0, yaw: 0 },
+    start.groundHeight,
+    CARRIER_CATAPULT_THROTTLE + 0.01
+  );
+  const launchPitchRad = 2 * Math.atan2(sim.snapshot[7], sim.snapshot[6]);
+  expect(launchPitchRad).toBeCloseTo(
+    (SIMULATION_FEATURES.carrierCatapultPitchDegrees * Math.PI) / 180,
+    2
+  );
+
+  for (let i = 1; i < 120; i++) {
+    sim.step(
+      1 / 120,
+      0,
+      { pitch: 0, roll: 0, yaw: 0 },
+      start.groundHeight,
+      CARRIER_CATAPULT_THROTTLE + 0.01
+    );
+  }
+  expect(sim.isCarrierCatapultReady).toBe(false);
+  expect(sim.snapshot[10]).toBeGreaterThan(30);
+  expect(sim.snapshot[0]).toBeCloseTo(start.x);
+  expect(sim.snapshot[2]).toBeLessThan(start.z);
 });
 
 test("direct throttle input overrides incremental keyboard throttle", async () => {

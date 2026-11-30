@@ -1,6 +1,7 @@
 import type { AircraftPhysics } from "./aircraftConfig";
 import { normalizeFlightControls } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
+import { SIMULATION_FEATURES } from "./features";
 
 export const SNAPSHOT_LEN = 17;
 
@@ -10,6 +11,12 @@ export const BTN_LOCK_CYCLE = 1 << 9;
 export const BTN_MISSILE_FIRE = 1 << 10;
 export const BTN_FLARE_DROP = 1 << 11;
 export const THROTTLE_MIL_DETENT = 0.8;
+export const CARRIER_CATAPULT_THROTTLE = 0.9;
+
+const CARRIER_CATAPULT_ACCELERATION_MPS2 = 30;
+const CARRIER_CATAPULT_DURATION_SEC = 2.2;
+const CARRIER_CATAPULT_PITCH_RAD =
+  (SIMULATION_FEATURES.carrierCatapultPitchDegrees * Math.PI) / 180;
 
 export type StartMode = "fl350" | "fl100" | "ground";
 
@@ -17,6 +24,7 @@ export interface StartPosition {
   x: number;
   z: number;
   groundHeight: number;
+  headingRad?: number;
 }
 
 const GRAVITY = 9.80665;
@@ -116,6 +124,9 @@ export class FlightSim {
   private throttleCmd = 0.72;
   private throttleEff = 0.72;
   private airbrakeEff = 0;
+  private carrierCatapultEnabled = false;
+  private carrierCatapultLaunched = false;
+  private carrierCatapultElapsedSec = 0;
   private aoaDeg = 0;
   private mach = 0.7;
   private gLoad = 1;
@@ -141,6 +152,10 @@ export class FlightSim {
 
   public get remainingFuelKg(): number {
     return this.fuelKg;
+  }
+
+  public get isCarrierCatapultReady(): boolean {
+    return this.carrierCatapultEnabled && !this.carrierCatapultLaunched;
   }
 
   constructor(spec: AircraftPhysics, startMode: StartMode = "ground") {
@@ -169,7 +184,11 @@ export class FlightSim {
     this.s0[0] = position.x;
     this.s0[1] = start.altitudeM;
     this.s0[2] = position.z;
-    this.s0[6] = 1;
+    const headingRad = position.headingRad ?? 0;
+    this.s0[6] = Math.cos(headingRad / 2);
+    this.s0[8] = Math.sin(headingRad / 2);
+    this.carrierCatapultLaunched = false;
+    this.carrierCatapultElapsedSec = 0;
     this.isaAtmosphere(this.s0[1]);
     const stallSpeed = this.currentStallSpeedMps;
     const requestedSpeed = this.spec.maxMach * this.atmosphere[1] * start.maxSpeedFraction;
@@ -185,6 +204,12 @@ export class FlightSim {
     this.stalled = false;
     this.verticalSpeedBeforeContact = 0;
     this.writeSnapshot();
+  }
+
+  public configureCarrierCatapult(enabled: boolean): void {
+    this.carrierCatapultEnabled = enabled;
+    this.carrierCatapultLaunched = false;
+    this.carrierCatapultElapsedSec = 0;
   }
 
   public step(
@@ -214,6 +239,36 @@ export class FlightSim {
     this.airbrakeEff +=
       (Math.max(0, -this.throttleCmd) - this.airbrakeEff) * (1 - Math.exp(-4 * h));
     this.consumeFuel(h);
+
+    if (this.carrierCatapultEnabled && !this.carrierCatapultLaunched) {
+      if (this.throttleCmd <= CARRIER_CATAPULT_THROTTLE) {
+        this.s0[3] = 0;
+        this.s0[4] = 0;
+        this.s0[5] = 0;
+        this.s0[10] = 0;
+        this.s0[11] = 0;
+        this.s0[12] = 0;
+        this.verticalSpeedBeforeContact = 0;
+        this.mach = 0;
+        this.aoaDeg = 0;
+        this.stalled = false;
+        this.gLoad = 1;
+        this.writeSnapshot();
+        return;
+      }
+      this.carrierCatapultLaunched = true;
+      this.carrierCatapultElapsedSec = 0;
+      const pitchHalf = CARRIER_CATAPULT_PITCH_RAD / 2;
+      const pitchCos = Math.cos(pitchHalf);
+      const pitchSin = Math.sin(pitchHalf);
+      const yawW = this.s0[6];
+      const yawY = this.s0[8];
+      this.s0[6] = yawW * pitchCos;
+      this.s0[7] = yawW * pitchSin;
+      this.s0[8] = yawY * pitchCos;
+      this.s0[9] = -yawY * pitchSin;
+      quatNormalize(this.s0, 6);
+    }
 
     const normalized = normalizeFlightControls(controls);
     const pIn = normalized.pitch;
@@ -292,6 +347,12 @@ export class FlightSim {
     }
 
     this.writeSnapshot();
+    if (this.carrierCatapultLaunched) {
+      this.carrierCatapultElapsedSec = Math.min(
+        CARRIER_CATAPULT_DURATION_SEC,
+        this.carrierCatapultElapsedSec + h
+      );
+    }
   }
 
   public settleOnGround(groundHeight: number): void {
@@ -435,13 +496,18 @@ export class FlightSim {
     const thrustMag = this.fuelKg <= 0
       ? 0
       : dryThrust + Math.max(0, this.spec.abThrustN - this.spec.dryThrustN) * afterburnerFraction;
+    const catapultThrustMag =
+      this.carrierCatapultLaunched &&
+      this.carrierCatapultElapsedSec < CARRIER_CATAPULT_DURATION_SEC
+        ? CARRIER_CATAPULT_ACCELERATION_MPS2 * this.currentMassKg
+        : 0;
 
     rotateToWorld(
       s,
       6,
       fDragX,
       fLiftY + fDragY,
-      fLiftZ + fDragZ - thrustMag,
+      fLiftZ + fDragZ - thrustMag - catapultThrustMag,
       this.tmpQ2,
       this.fWorld
     );

@@ -1,5 +1,5 @@
 import type { CombatFrame } from "./combat";
-import { THROTTLE_MIL_DETENT } from "./sim";
+import { CARRIER_CATAPULT_THROTTLE, THROTTLE_MIL_DETENT } from "./sim";
 
 export interface ResupplyHudData {
   fuelPercent: number;
@@ -41,7 +41,8 @@ export class FighterHud {
     combat?: CombatFrame,
     resupply?: ResupplyHudData,
     hasAfterburner = false,
-    missionMessage?: MissionHudMessage
+    missionMessage?: MissionHudMessage,
+    carrierCatapultReady = false
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -115,6 +116,20 @@ export class FighterHud {
       this.drawResupplyGuidance(resupply, w, guidanceY);
     }
     if (missionMessage) this.drawMissionMessage(missionMessage, w, h);
+    if (carrierCatapultReady) this.drawCarrierCatapultStatus(w, h);
+  }
+
+  private drawCarrierCatapultStatus(width: number, height: number): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = "#fde047";
+    ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `CATAPULT READY | THROTTLE >${Math.round(CARRIER_CATAPULT_THROTTLE * 100)}% TO LAUNCH`,
+      width / 2,
+    Math.max(120, height * 0.28)
+    );
+    ctx.textAlign = "start";
   }
 
   private drawMissionMessage(message: MissionHudMessage, width: number, height: number): void {

@@ -9,17 +9,36 @@ export interface MapStartPosition {
   x: number;
   z: number;
   groundHeight: number;
+  headingRad?: number;
 }
 
 const CARRIER_LENGTH_METERS = 300;
+const CARRIER_DRAFT_METERS = 10;
 const FORWARD_RUNWAY_X_FRACTION = 0.72;
 const FORWARD_RUNWAY_Z_FRACTION = 0.45;
 const HALF_F22_WINGSPAN_METERS = 6.78;
+const CARRIER_CATAPULT_LEFT_OFFSET_METERS = 5;
+const CARRIER_CATAPULT_FORWARD_OFFSET_METERS = 30;
+const CARRIER_START_HEADING_RAD = 0;
+const PARKED_F35_COUNT = 5;
+const PARKED_F35_SPACING_METERS = 19;
+const PARKED_F35_LENGTH_METERS = 15.7;
+const PARKED_F35_HEADING_RAD = Math.PI;
+const PARKED_F35_RIGHT_OFFSET_METERS = 10;
+const PARKED_F35_BACK_OFFSET_METERS = 50;
 
 function carrierModelUrl(): string {
   const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
   return new URL(
     "models/Carrier%20Gerald%20R%20Ford/gerald_r_ford_aircraft_carrier.glb",
+    baseUrl
+  ).href;
+}
+
+function parkedF35ModelUrl(): string {
+  const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
+  return new URL(
+    "models/F35A%20Lightning%20II%20CAS/f-35_lightning_ii_parked.glb",
     baseUrl
   ).href;
 }
@@ -179,9 +198,11 @@ export class MapEnvironmentController {
       const deckLength = this.carrierDeck.max.z - this.carrierDeck.min.z;
       return {
         x: this.carrierDeck.min.x + deckWidth * FORWARD_RUNWAY_X_FRACTION -
-          HALF_F22_WINGSPAN_METERS,
-        z: this.carrierDeck.min.z + deckLength * FORWARD_RUNWAY_Z_FRACTION,
+          HALF_F22_WINGSPAN_METERS - CARRIER_CATAPULT_LEFT_OFFSET_METERS,
+        z: this.carrierDeck.min.z + deckLength * FORWARD_RUNWAY_Z_FRACTION -
+          CARRIER_CATAPULT_FORWARD_OFFSET_METERS,
         groundHeight: this.carrierDeck.max.y,
+        headingRad: CARRIER_START_HEADING_RAD,
       };
     }
     return { x: 0, z: 0, groundHeight: this.groundHeight(0, 0) };
@@ -235,7 +256,10 @@ export class MapEnvironmentController {
   private async loadCarrier(): Promise<void> {
     if (!this.carrierLoad) {
       const url = carrierModelUrl();
-      this.carrierLoad = this.carrierLoader.loadAsync(url).then((gltf) => {
+      this.carrierLoad = Promise.all([
+        this.carrierLoader.loadAsync(url),
+        this.carrierLoader.loadAsync(parkedF35ModelUrl()),
+      ]).then(([gltf, parkedF35]) => {
         const model = new THREE.Group();
         model.add(gltf.scene);
         model.rotation.y = Math.PI;
@@ -248,12 +272,17 @@ export class MapEnvironmentController {
         const center = bounds.getCenter(new THREE.Vector3());
         const scale = CARRIER_LENGTH_METERS / size.z;
         model.scale.setScalar(scale);
-        model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+        model.position.set(
+          -center.x * scale,
+          -bounds.min.y * scale - CARRIER_DRAFT_METERS,
+          -center.z * scale
+        );
         model.updateWorldMatrix(true, true);
 
         const deck = model.getObjectByName("ship_deck_ship_0");
         if (!deck) throw new Error("Aircraft carrier model is missing its flight deck");
         this.carrierDeck = new THREE.Box3().setFromObject(deck);
+        this.addParkedF35s(parkedF35.scene);
         this.carrierGroup.add(model);
       });
     }
@@ -263,8 +292,52 @@ export class MapEnvironmentController {
       await pending;
     } catch (error) {
       if (this.carrierLoad === pending) this.carrierLoad = undefined;
-      throw new Error(`Could not load aircraft carrier from ${carrierModelUrl()}`, { cause: error });
+      throw new Error(
+        `Could not load carrier map assets from ${carrierModelUrl()} and ${parkedF35ModelUrl()}`,
+        { cause: error }
+      );
     }
+  }
+
+  private addParkedF35s(source: THREE.Group): void {
+    if (!this.carrierDeck) throw new Error("Carrier deck bounds are unavailable");
+
+    const aircraft = source.clone(true);
+    aircraft.rotation.y = PARKED_F35_HEADING_RAD;
+    const bounds = new THREE.Box3().setFromObject(aircraft);
+    const size = bounds.getSize(new THREE.Vector3());
+    const maxDimension = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
+      throw new Error("Parked F-35 model has no measurable geometry");
+    }
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const centeredAircraft = new THREE.Group();
+    centeredAircraft.add(aircraft);
+    centeredAircraft.position.sub(center);
+    const model = new THREE.Group();
+    model.add(centeredAircraft);
+    model.scale.setScalar(PARKED_F35_LENGTH_METERS / maxDimension);
+    model.updateWorldMatrix(true, true);
+    const aircraftBounds = new THREE.Box3().setFromObject(model);
+    const deckWidth = this.carrierDeck.max.x - this.carrierDeck.min.x;
+    const deckLength = this.carrierDeck.max.z - this.carrierDeck.min.z;
+    const rowX = this.carrierDeck.min.x + deckWidth * 0.72 +
+      PARKED_F35_RIGHT_OFFSET_METERS;
+    const firstZ = this.carrierDeck.min.z + deckLength * 0.12 +
+      PARKED_F35_BACK_OFFSET_METERS;
+    const parkedAircraft = new THREE.Group();
+
+    for (let index = 0; index < PARKED_F35_COUNT; index++) {
+      const parked = model.clone(true);
+      parked.position.set(
+        rowX,
+        this.carrierDeck.max.y - aircraftBounds.min.y,
+        firstZ + index * PARKED_F35_SPACING_METERS
+      );
+      parkedAircraft.add(parked);
+    }
+    this.carrierGroup.add(parkedAircraft);
   }
 
   private buildIsland(): void {
