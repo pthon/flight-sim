@@ -92,7 +92,8 @@
         font-size: 12px;
       }
 
-      #settings-btn {
+      #settings-btn,
+      #music-btn {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -115,7 +116,8 @@
         background: currentColor;
       }
 
-      #settings-panel {
+      #settings-panel,
+      #music-panel {
         display: flex;
         flex-wrap: wrap;
         max-width: min(680px, calc(100vw - 24px));
@@ -127,8 +129,31 @@
         background: rgba(10, 20, 32, 0.9);
       }
 
-      #settings-panel[hidden] {
+      #music-panel {
+        width: min(360px, calc(100vw - 24px));
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      #settings-panel[hidden],
+      #music-panel[hidden] {
         display: none;
+      }
+
+      #music-track-name {
+        color: #a7f3d0;
+        font-size: 11px;
+        overflow-wrap: anywhere;
+      }
+
+      .music-player-controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .music-player-controls button {
+        white-space: nowrap;
       }
 
       select,
@@ -210,6 +235,11 @@
       @media (max-width: 520px) {
         #settings-panel {
           gap: 8px;
+          max-height: calc(100vh - 76px);
+          overflow-y: auto;
+        }
+
+        #music-panel {
           max-height: calc(100vh - 76px);
           overflow-y: auto;
         }
@@ -444,6 +474,9 @@
           <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
           Settings
         </button>
+        <button id="music-btn" type="button" aria-expanded="false" aria-controls="music-panel">
+          Music
+        </button>
         <div id="settings-panel" hidden>
           <label for="aircraft-select">Aircraft:
             <select id="aircraft-select">
@@ -480,7 +513,15 @@
           <button id="enemies-btn" type="button" aria-pressed="true">Enemies: On</button>
           <button id="view-btn" type="button">View: Rear</button>
           <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
-          <button id="audio-btn" type="button">Sound: On</button>
+        </div>
+        <div id="music-panel" hidden>
+          <div id="music-track-name" role="status" aria-live="polite">NOW PLAYING</div>
+          <div class="music-player-controls" aria-label="Music playback controls">
+            <button id="music-previous-btn" type="button" aria-label="Play previous song">|◀ Prev</button>
+            <button id="music-play-btn" type="button" aria-label="Stop current song">Stop</button>
+            <button id="music-next-btn" type="button" aria-label="Play next song">Next ▶|</button>
+          </div>
+          <button id="audio-btn" type="button" aria-pressed="true">Sound: On</button>
           <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
             Mix:
             <input id="audio-mix" type="range" min="0" max="10" step="1" value="6" aria-label="Sound and music mix" />
@@ -495,7 +536,7 @@
           W/S or Up/Down: pitch · A/D or Left/Right: roll · Q/E or PgUp/PgDn: yaw ·
           Shift/Ctrl: throttle / airbrake · throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
-          Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view, sound, mix
+          Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view · Music menu: playlist, sound, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>

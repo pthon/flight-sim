@@ -40,6 +40,12 @@ const sceneSelectEl = document.getElementById("scene-select") as HTMLSelectEleme
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement;
 const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
+const musicBtn = document.getElementById("music-btn") as HTMLButtonElement;
+const musicPanel = document.getElementById("music-panel") as HTMLDivElement;
+const musicTrackNameEl = document.getElementById("music-track-name") as HTMLDivElement;
+const musicPreviousBtn = document.getElementById("music-previous-btn") as HTMLButtonElement;
+const musicPlayBtn = document.getElementById("music-play-btn") as HTMLButtonElement;
+const musicNextBtn = document.getElementById("music-next-btn") as HTMLButtonElement;
 const helpToggle = document.getElementById("help-toggle") as HTMLButtonElement;
 const helpPanel = document.getElementById("help") as HTMLDivElement;
 const mouseControlStatus = document.getElementById("mouse-control-enabled") as HTMLSpanElement;
@@ -132,6 +138,11 @@ function setSettingsOpen(open: boolean): void {
   settingsBtn.setAttribute("aria-expanded", String(open));
 }
 
+function setMusicOpen(open: boolean): void {
+  musicPanel.hidden = !open;
+  musicBtn.setAttribute("aria-expanded", String(open));
+}
+
 function setHelpOpen(open: boolean): void {
   helpPanel.classList.toggle("collapsed", !open);
   helpPanel.setAttribute("aria-hidden", String(!open));
@@ -202,7 +213,18 @@ async function start(): Promise<void> {
   });
   const soundtrackAudio = new SoundtrackAudio((error) => {
     showError(error);
-  });
+  }, __SOUNDTRACK_FILES__, new URL(`${import.meta.env.BASE_URL}soundtracks/`, document.baseURI));
+  function updateMusicPlayer(): void {
+    const active = soundtrackAudio.isEnabled && soundtrackAudio.isPlaying;
+    musicTrackNameEl.textContent =
+      `${active ? "NOW PLAYING" : "SELECTED"}: ${soundtrackAudio.currentTrackName}`;
+    musicPlayBtn.textContent = soundtrackAudio.isPlaying ? "Stop" : "Play";
+    musicPlayBtn.setAttribute(
+      "aria-label",
+      soundtrackAudio.isPlaying ? "Stop current song" : "Play current song"
+    );
+  }
+  soundtrackAudio.onChange = updateMusicPlayer;
   let audioEnabled = true;
   let crashed = false;
   combat.reset(
@@ -298,7 +320,23 @@ async function start(): Promise<void> {
   }
 
   settingsBtn.addEventListener("click", () => {
-    setSettingsOpen(settingsPanel.hasAttribute("hidden"));
+    const open = settingsPanel.hasAttribute("hidden");
+    setSettingsOpen(open);
+    if (open) setMusicOpen(false);
+  });
+  musicBtn.addEventListener("click", () => {
+    const open = musicPanel.hasAttribute("hidden");
+    setMusicOpen(open);
+    if (open) setSettingsOpen(false);
+  });
+  musicPreviousBtn.addEventListener("click", () => {
+    void soundtrackAudio.playPrevious().catch(showError);
+  });
+  musicPlayBtn.addEventListener("click", () => {
+    void soundtrackAudio.togglePlayback().catch(showError);
+  });
+  musicNextBtn.addEventListener("click", () => {
+    void soundtrackAudio.playNext().catch(showError);
   });
 
   function updateEnemiesButton(): void {
@@ -390,6 +428,7 @@ async function start(): Promise<void> {
   explosionAudio.setMix(initialMix);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
+  updateMusicPlayer();
 
   const initialPreset = currentPreset();
   void aircraftAudio

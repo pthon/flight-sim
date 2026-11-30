@@ -1,27 +1,41 @@
 export class SoundtrackAudio {
+  private readonly filenames: string[];
   private readonly tracks: HTMLAudioElement[];
   private enabled = false;
-  private currentTrack = 0;
+  private playing = true;
+  private currentTrack: number;
   private playbackUnlocked = false;
   private pendingStart = false;
   private mix = 8;
+  public onChange: () => void = () => {};
 
-  constructor(private readonly onError: (error: unknown) => void) {
-    const soundtrackBase = new URL(
-      `${import.meta.env.BASE_URL}soundtracks/`,
-      document.baseURI
+  constructor(
+    private readonly onError: (error: unknown) => void,
+    filenames: readonly string[],
+    soundtrackBase: URL,
+    random: () => number = Math.random
+  ) {
+    this.filenames = filenames
+      .filter((filename) => /\.mp3$/i.test(filename))
+      .slice()
+      .sort((left, right) => left.localeCompare(right));
+    if (this.filenames.length === 0) {
+      throw new Error("No MP3 soundtracks were found");
+    }
+
+    this.currentTrack = Math.min(
+      this.filenames.length - 1,
+      Math.floor(random() * this.filenames.length)
     );
-    this.tracks = ["Intercept_Track.mp3", "Throttle_Down_Easy.mp3", "Vertical_Pursuit.mp3"].map(
-      (filename) => {
-        const track = new Audio(new URL(filename, soundtrackBase).href);
-        track.preload = "auto";
-        return track;
-      }
-    );
+    this.tracks = this.filenames.map((filename) => {
+      const track = new Audio(new URL(filename, soundtrackBase).href);
+      track.preload = "auto";
+      return track;
+    });
 
     this.setMix(this.mix);
     this.tracks.forEach((track, index) => {
-      track.addEventListener("ended", () => this.playNext(index));
+      track.addEventListener("ended", () => this.onTrackEnded(index));
     });
 
     window.addEventListener("click", this.unlockPlayback);
@@ -30,6 +44,16 @@ export class SoundtrackAudio {
 
   public get isEnabled(): boolean {
     return this.enabled;
+  }
+
+  public get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  public get currentTrackName(): string {
+    return this.filenames[this.currentTrack]
+      .replace(/\.mp3$/i, "")
+      .replace(/_/g, " ");
   }
 
   public setMix(mix: number): void {
@@ -43,21 +67,47 @@ export class SoundtrackAudio {
   public async setEnabled(enabled: boolean): Promise<boolean> {
     if (this.enabled === enabled) return this.enabled;
 
+    this.enabled = enabled;
+    this.pendingStart = false;
     if (!enabled) {
-      this.enabled = false;
-      this.pendingStart = false;
-      this.stopTracks();
+      this.pauseTracks();
+      this.onChange();
       return false;
     }
 
-    this.enabled = true;
-    this.currentTrack = 0;
     try {
-      await this.startOrDefer();
+      if (this.playing) await this.startOrDefer();
+      this.onChange();
       return this.enabled;
     } catch (error) {
       throw this.createPlaybackError(error);
     }
+  }
+
+  public async togglePlayback(): Promise<boolean> {
+    this.playing = !this.playing;
+    this.pendingStart = false;
+    if (!this.playing) {
+      this.stopTracks();
+      this.onChange();
+      return false;
+    }
+
+    try {
+      if (this.enabled) await this.startOrDefer();
+      this.onChange();
+      return true;
+    } catch (error) {
+      throw this.createPlaybackError(error);
+    }
+  }
+
+  public async playPrevious(): Promise<void> {
+    await this.selectTrack((this.currentTrack + this.tracks.length - 1) % this.tracks.length);
+  }
+
+  public async playNext(): Promise<void> {
+    await this.selectTrack((this.currentTrack + 1) % this.tracks.length);
   }
 
   private unlockPlayback = (): void => {
@@ -65,11 +115,14 @@ export class SoundtrackAudio {
     window.removeEventListener("click", this.unlockPlayback);
     window.removeEventListener("keydown", this.unlockPlayback);
 
-    if (!this.pendingStart || !this.enabled) return;
+    if (!this.pendingStart || !this.enabled || !this.playing) return;
     this.pendingStart = false;
-    void this.tracks[this.currentTrack].play().catch((error: unknown) => {
-      this.onError(this.createPlaybackError(error));
-    });
+    void this.tracks[this.currentTrack].play().then(
+      () => this.onChange(),
+      (error: unknown) => {
+        this.onError(this.createPlaybackError(error));
+      }
+    );
   };
 
   private async startOrDefer(): Promise<void> {
@@ -89,15 +142,38 @@ export class SoundtrackAudio {
     }
   }
 
-  private playNext(endedTrack: number): void {
-    if (!this.enabled || endedTrack !== this.currentTrack) return;
+  private async selectTrack(index: number): Promise<void> {
+    this.currentTrack = index;
+    this.pendingStart = false;
+    this.stopTracks();
+    this.onChange();
+    if (!this.enabled || !this.playing) return;
+
+    try {
+      await this.startOrDefer();
+      this.onChange();
+    } catch (error) {
+      throw this.createPlaybackError(error);
+    }
+  }
+
+  private onTrackEnded(endedTrack: number): void {
+    if (!this.enabled || !this.playing || endedTrack !== this.currentTrack) return;
 
     this.currentTrack = (this.currentTrack + 1) % this.tracks.length;
     const nextTrack = this.tracks[this.currentTrack];
     nextTrack.currentTime = 0;
-    void nextTrack.play().catch((error: unknown) => {
-      this.onError(this.createPlaybackError(error));
-    });
+    void nextTrack.play().then(
+      () => this.onChange(),
+      (error: unknown) => {
+        this.onError(this.createPlaybackError(error));
+      }
+    );
+    this.onChange();
+  }
+
+  private pauseTracks(): void {
+    for (const track of this.tracks) track.pause();
   }
 
   private stopTracks(): void {
@@ -105,12 +181,14 @@ export class SoundtrackAudio {
       track.pause();
       track.currentTime = 0;
     }
-    this.currentTrack = 0;
   }
 
   private createPlaybackError(error: unknown): Error {
     this.enabled = false;
+    this.playing = false;
+    this.pendingStart = false;
     this.stopTracks();
+    this.onChange();
     return new Error("Soundtrack playback failed", { cause: error });
   }
 }
