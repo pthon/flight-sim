@@ -17,9 +17,9 @@ const CARRIER_DRAFT_METERS = 10;
 const FORWARD_RUNWAY_X_FRACTION = 0.72;
 const FORWARD_RUNWAY_Z_FRACTION = 0.45;
 const HALF_F22_WINGSPAN_METERS = 6.78;
-const CARRIER_CATAPULT_LEFT_OFFSET_METERS = 5;
+const CARRIER_CATAPULT_LEFT_OFFSET_METERS = 9;
 const CARRIER_CATAPULT_FORWARD_OFFSET_METERS = 30;
-const CARRIER_START_HEADING_RAD = 0;
+const CARRIER_START_HEADING_RAD = Math.PI / 100;
 const PARKED_F35_COUNT = 5;
 const PARKED_F35_SPACING_METERS = 19;
 const PARKED_F35_LENGTH_METERS = 15.7;
@@ -184,8 +184,8 @@ export class MapEnvironmentController {
 
   public groundHeight(x: number, z: number): number {
     if (this.activeMap === "carrier" && this.carrierDeck &&
-        x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
-        z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) {
+      x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
+      z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) {
       return this.carrierDeck.max.y;
     }
     const height = this.terrainHeight(x, z) ?? 0;
@@ -210,8 +210,8 @@ export class MapEnvironmentController {
 
   public isWater(x: number, z: number): boolean {
     if (this.activeMap === "carrier" && this.carrierDeck &&
-        x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
-        z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) return false;
+      x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
+      z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) return false;
     if (Math.abs(x) <= 30 && Math.abs(z) <= 1250) return false;
     if (this.activeMap === "ocean") return true;
     if (this.activeMap === "moon") return false;
@@ -229,7 +229,7 @@ export class MapEnvironmentController {
       this.collisionBox.copy(building).expandByScalar(radius);
       if (this.collisionBox.containsPoint(start)) return true;
       if (distance > 0 && this.collisionRay.intersectBox(this.collisionBox, this.collisionPoint) &&
-          this.collisionPoint.distanceToSquared(start) <= distance * distance) return true;
+        this.collisionPoint.distanceToSquared(start) <= distance * distance) return true;
     }
     return false;
   }
