@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick } from "../src/input";
 import {
-  BTN_AB_TOGGLE,
   BTN_FLARE_DROP,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
@@ -43,23 +42,6 @@ test("desktop browser shortcuts are suppressed except Ctrl+W", () => {
   expect(shortcut("KeyW", { ctrlKey: true })).toBe(false);
   expect(shortcut("KeyW", { ctrlKey: true, shiftKey: true })).toBe(true);
   expect(shortcut("ShiftLeft")).toBe(false);
-});
-
-test("desktop afterburner button requests a one-frame toggle", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: { addEventListener() {} },
-  });
-  try {
-    const stick = new KeyboardStick();
-    stick.requestAfterburnerToggle();
-    expect(stick.sample(0).buttons & BTN_AB_TOGGLE).toBe(BTN_AB_TOGGLE);
-    expect(stick.sample(0).buttons & BTN_AB_TOGGLE).toBe(0);
-  } finally {
-    if (saved) Object.defineProperty(globalThis, "window", saved);
-    else Reflect.deleteProperty(globalThis, "window");
-  }
 });
 
 test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {
@@ -311,7 +293,7 @@ test("M toggles mouse controls and left clicks do not change their state", () =>
   }
 });
 
-test("touch controls combine thumbstick axes, afterburner, and direct thrust input", () => {
+test("touch controls combine thumbstick axes and direct throttle input", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   const windowHandlers = new Map<string, (event: { code: string; preventDefault(): void }) => void>();
   type PointerInput = {
@@ -321,7 +303,6 @@ test("touch controls combine thumbstick axes, afterburner, and direct thrust inp
     preventDefault(): void;
   };
   const stickHandlers = new Map<string, (event: PointerInput) => void>();
-  const afterburnerHandlers = new Map<string, (event: PointerInput) => void>();
   const throttleHandlers = new Map<string, () => void>();
   const handle = { style: { transform: "" } };
   const touchStick = {
@@ -329,11 +310,6 @@ test("touch controls combine thumbstick axes, afterburner, and direct thrust inp
     setPointerCapture() {},
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 120, height: 120 }),
     querySelector: () => handle,
-  } as unknown as HTMLElement;
-  const afterburner = {
-    addEventListener: (name: string, handler: (event: PointerInput) => void) =>
-      afterburnerHandlers.set(name, handler),
-    setPointerCapture() {},
   } as unknown as HTMLElement;
   const throttle = {
     value: "73",
@@ -349,7 +325,6 @@ test("touch controls combine thumbstick axes, afterburner, and direct thrust inp
   try {
     const stick = new KeyboardStick(undefined, window, undefined, {
       stick: touchStick,
-      afterburner,
       throttle,
     });
     const pointer = (pointerId: number, clientX: number, clientY: number): PointerInput => ({
@@ -359,21 +334,19 @@ test("touch controls combine thumbstick axes, afterburner, and direct thrust inp
       preventDefault() {},
     });
     stickHandlers.get("pointerdown")?.(pointer(1, 120, 30));
-    afterburnerHandlers.get("pointerdown")?.(pointer(2, 0, 0));
     throttleHandlers.get("input")?.();
 
     const frame = stick.sample(1);
     expect(frame.pitch).toBeLessThan(0);
     expect(frame.roll).toBeGreaterThan(0);
-    expect(frame.buttons & BTN_AB_TOGGLE).toBe(BTN_AB_TOGGLE);
+    expect(frame.buttons).toBe(0);
     expect(frame.throttle).toBeCloseTo(0.73);
     throttle.value = "-45";
     throttleHandlers.get("input")?.();
     expect(stick.sample(1).throttle).toBeCloseTo(-0.45);
 
     stickHandlers.get("pointerup")?.(pointer(1, 120, 30));
-    afterburnerHandlers.get("pointerup")?.(pointer(2, 0, 0));
-    expect(stick.sample(1).buttons & BTN_AB_TOGGLE).toBe(0);
+    expect(stick.sample(1).buttons).toBe(0);
   } finally {
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");

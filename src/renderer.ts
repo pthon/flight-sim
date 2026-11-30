@@ -238,13 +238,12 @@ export class FlightRenderer {
     const y = renderSnap[1];
     const z = renderSnap[2];
     const throttleEff = renderSnap[15];
-    const afterburner = renderSnap[16] > 0.5;
     const frameDelta = Math.min(Math.max(deltaSeconds, 0), 0.05);
 
     this.tmpQuat.set(renderSnap[7], renderSnap[8], renderSnap[9], renderSnap[6]).normalize();
     this.rig.root.position.set(x, y, z);
     this.rig.root.quaternion.copy(this.tmpQuat);
-    this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
+    this.rig.updateVisuals(pitch, roll, yaw, throttleEff, frameDelta);
     if (combat) {
       this.combatVisuals.update(combat, this.camera, frameDelta);
       this.rig.setMissilesRemaining(combat.ammo);

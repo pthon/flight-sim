@@ -10,7 +10,7 @@ export class SnapshotInterpolator {
     const t = Math.max(0, Math.min(1, alpha));
     for (let i = 0; i < SNAPSHOT_LEN; i++) {
       if (i >= 6 && i <= 9) continue;
-      if (i === 16 || i === 17) {
+      if (i === 16) {
         this.snapshot[i] = t < 0.5 ? previous[i] : current[i];
       } else {
         this.snapshot[i] = previous[i] + (current[i] - previous[i]) * t;

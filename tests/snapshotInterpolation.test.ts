@@ -25,12 +25,12 @@ test("snapshot interpolation clamps its blend and selects discrete state cleanly
   current[0] = 8;
   previous[6] = 1;
   current[6] = 1;
-  current[16] = 1;
+  current[16] = 2.25;
 
   const interpolator = new SnapshotInterpolator();
   expect(interpolator.interpolate(previous, current, 0.25)[16]).toBe(0);
   const result = interpolator.interpolate(previous, current, 2);
 
   expect(result[0]).toBe(8);
-  expect(result[16]).toBe(1);
+  expect(result[16]).toBe(2.25);
 });

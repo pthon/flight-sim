@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BTN_AB_TOGGLE, BTN_THROTTLE_UP, FlightSim, THROTTLE_MIL_DETENT } from "../src/sim";
+import { BTN_THROTTLE_UP, FlightSim, THROTTLE_MIL_DETENT } from "../src/sim";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
@@ -9,8 +9,7 @@ async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   let maxAoA = 0;
 
   for (let i = 0; i < durationSeconds * 120; i++) {
-    const buttons =
-      (afterburner && i === 0 ? BTN_AB_TOGGLE : 0) | (i < 240 ? BTN_THROTTLE_UP : 0);
+    const buttons = afterburner && i < 240 ? BTN_THROTTLE_UP : 0;
     sim.step(1 / 120, buttons, { pitch: 1, roll: 0, yaw: 0 });
 
     const snapshot = sim.snapshot;
@@ -57,6 +56,7 @@ test("start modes initialize altitude, speed, and throttle", async () => {
   expect(ground[10]).toBe(0);
   expect(ground[14]).toBe(0);
   expect(ground[15]).toBe(0);
+  expect(ground[16]).toBe(physics.maxMach);
 });
 
 test("setAircraft applies the selected start mode on reset", async () => {
@@ -117,7 +117,6 @@ test("afterburner thrust stages above military power and greatly increases fuel 
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   const sim = new FlightSim(config.physics, "fl100");
   const derivative = new Float64Array(13);
-  sim["afterburner"] = true;
   const forwardAcceleration = (throttle: number) => {
     sim["throttleEff"] = throttle;
     sim["evalDeriv"](sim["s0"], 0, 0, 0, derivative);
@@ -133,14 +132,8 @@ test("afterburner thrust stages above military power and greatly increases fuel 
   const drySim = new FlightSim(config.physics, "fl100");
   const initialFuel = afterburnerSim.remainingFuelKg;
   for (let i = 0; i < 240; i++) {
-    afterburnerSim.step(
-      1 / 120,
-      i === 0 ? BTN_AB_TOGGLE : 0,
-      { pitch: 0, roll: 0, yaw: 0 },
-      0,
-      1
-    );
-    drySim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+    afterburnerSim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+    drySim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, THROTTLE_MIL_DETENT);
   }
   const afterburnerFuelUsed = initialFuel - afterburnerSim.remainingFuelKg;
   const dryFuelUsed = config.physics.fuelFlowKgPerHour.military * 2 / 3600;

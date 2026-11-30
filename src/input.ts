@@ -1,5 +1,4 @@
 import {
-  BTN_AB_TOGGLE,
   BTN_FLARE_DROP,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
@@ -23,7 +22,6 @@ export interface ControlFrame extends NormalizedFlightControls {
 
 export interface TouchControls {
   stick: HTMLElement;
-  afterburner: HTMLElement;
   throttle: HTMLInputElement;
 }
 
@@ -84,7 +82,6 @@ export class KeyboardStick {
   private pitch = 0;
   private roll = 0;
   private yaw = 0;
-  private abLatched = false;
   private freeViewYaw = 0;
   private freeViewPitch = 0;
   private mouseDeltaX = 0;
@@ -93,8 +90,6 @@ export class KeyboardStick {
   private mouseControlEnabled = false;
   private touchPitch = 0;
   private touchRoll = 0;
-  private touchAfterburner = false;
-  private afterburnerToggleRequested = false;
   private touchThrottle: number | undefined;
   private onMouseControlChange: (enabled: boolean) => void;
 
@@ -121,9 +116,6 @@ export class KeyboardStick {
       this.keys.add(e.code);
       if (e.code === "Space" && !e.repeat) this.resetFreeView();
       if (e.code === "KeyM" && !e.repeat) this.toggleMouseControl();
-      if (e.code === "KeyB" && !this.abLatched) {
-        this.abLatched = true;
-      }
       if (e.code === "KeyR" && onReset) {
         onReset();
       }
@@ -134,10 +126,6 @@ export class KeyboardStick {
       if (e.code === "Space") {
         e.preventDefault();
         this.resetFreeView();
-      }
-      if (e.code === "KeyB") {
-        this.abLatched = false;
-        this.afterburnerToggleRequested = false;
       }
     });
 
@@ -163,7 +151,6 @@ export class KeyboardStick {
       this.pitch = 0;
       this.roll = 0;
       this.yaw = 0;
-      this.abLatched = false;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
       this.mouseFireRequested = false;
@@ -210,18 +197,6 @@ export class KeyboardStick {
       touchControls.stick.addEventListener("pointercancel", releaseStick);
       touchControls.stick.addEventListener("lostpointercapture", releaseStick);
 
-      touchControls.afterburner.addEventListener("pointerdown", (event) => {
-        this.touchAfterburner = true;
-        touchControls.afterburner.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      });
-      const releaseAfterburner = () => {
-        this.touchAfterburner = false;
-      };
-      touchControls.afterburner.addEventListener("pointerup", releaseAfterburner);
-      touchControls.afterburner.addEventListener("pointercancel", releaseAfterburner);
-      touchControls.afterburner.addEventListener("lostpointercapture", releaseAfterburner);
-
       touchControls.throttle.addEventListener("input", () => {
         this.touchThrottle = Number(touchControls.throttle.value) / 100;
       });
@@ -233,10 +208,6 @@ export class KeyboardStick {
 
   public setTouchThrottle(value: number): void {
     this.touchThrottle = Math.max(-1, Math.min(1, value));
-  }
-
-  public requestAfterburnerToggle(): void {
-    this.afterburnerToggleRequested = true;
   }
 
   private get freeViewActive(): boolean {
@@ -293,10 +264,6 @@ export class KeyboardStick {
     let buttons = 0;
     if (thrUp) buttons |= BTN_THROTTLE_UP;
     if (thrDn) buttons |= BTN_THROTTLE_DN;
-    if (this.abLatched || this.touchAfterburner || this.afterburnerToggleRequested) {
-      buttons |= BTN_AB_TOGGLE;
-    }
-    this.afterburnerToggleRequested = false;
     if (this.keys.has("KeyT")) buttons |= BTN_LOCK_CYCLE;
     if (this.keys.has("KeyF")) buttons |= BTN_MISSILE_FIRE;
     if (this.keys.has("KeyG")) buttons |= BTN_FLARE_DROP;

@@ -45,7 +45,7 @@ test("stall warning blinks red only while stalled", () => {
   try {
     const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
     const hud = new FighterHud(canvas);
-    const snapshot = new Float64Array(18);
+    const snapshot = new Float64Array(17);
     hud.draw(snapshot, true, 0);
     expect(labels.filter((label) => label.text === "STALL")).toEqual([
       { text: "STALL", color: "#ff3030", x: 400, align: "center" },

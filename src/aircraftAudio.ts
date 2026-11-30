@@ -5,7 +5,8 @@ export class AircraftAudio {
   private readonly idle: HTMLAudioElement;
   private enabled = true;
   private playbackUnlocked = false;
-  private pendingStart = true;
+  private pendingStart = false;
+  private engineStartRequested = false;
   private activePreset: AircraftPresetId = "f22";
   private mix = 8;
 
@@ -24,7 +25,7 @@ export class AircraftAudio {
     this.setMix(this.mix);
 
     this.startup.addEventListener("ended", () => {
-      if (!this.enabled || this.activePreset !== "f22") return;
+      if (!this.enabled || !this.engineStartRequested || this.activePreset !== "f22") return;
       void this.idle
         .play()
         .catch((error: unknown) => this.onError(this.createPlaybackError(error)));
@@ -46,13 +47,26 @@ export class AircraftAudio {
   }
 
   public async setAircraft(preset: AircraftPresetId): Promise<void> {
+    if (this.activePreset !== preset) this.resetEngine();
     this.activePreset = preset;
     if (preset !== "f22" || !this.enabled) {
       this.stopTracks();
       return;
     }
 
-    await this.startOrDefer();
+    if (this.engineStartRequested) await this.startOrDefer();
+  }
+
+  public async startEngine(): Promise<void> {
+    if (this.activePreset !== "f22" || this.engineStartRequested) return;
+    this.engineStartRequested = true;
+    if (this.enabled) await this.startOrDefer();
+  }
+
+  public resetEngine(): void {
+    this.engineStartRequested = false;
+    this.pendingStart = false;
+    this.stopTracks();
   }
 
   public async setEnabled(enabled: boolean): Promise<boolean> {
@@ -66,7 +80,7 @@ export class AircraftAudio {
     }
 
     this.enabled = true;
-    if (this.activePreset === "f22") {
+    if (this.activePreset === "f22" && this.engineStartRequested) {
       await this.startOrDefer();
     }
     return this.enabled;
@@ -77,7 +91,11 @@ export class AircraftAudio {
     window.removeEventListener("click", this.unlockPlayback);
     window.removeEventListener("keydown", this.unlockPlayback);
 
-    const shouldStart = this.pendingStart && this.enabled && this.activePreset === "f22";
+    const shouldStart =
+      this.pendingStart &&
+      this.engineStartRequested &&
+      this.enabled &&
+      this.activePreset === "f22";
     this.pendingStart = false;
     if (shouldStart) {
       void this.playStartup().catch((error: unknown) => {
@@ -87,6 +105,7 @@ export class AircraftAudio {
   };
 
   private async startOrDefer(): Promise<void> {
+    if (!this.engineStartRequested || !this.enabled || this.activePreset !== "f22") return;
     try {
       await this.playStartup();
       this.pendingStart = false;

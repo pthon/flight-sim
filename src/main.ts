@@ -53,8 +53,6 @@ const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as 
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
 const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
-const afterburnerBtn = document.getElementById("afterburner-btn") as HTMLButtonElement;
-const desktopAfterburnerBtn = document.getElementById("desktop-afterburner-btn") as HTMLButtonElement;
 const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
@@ -225,6 +223,7 @@ async function start(): Promise<void> {
   function resetFlight(): void {
     if (!validateSelection()) return;
     explosionAudio.stop();
+    aircraftAudio.resetEngine();
     const aircraft = configs[currentPreset()];
     const loadout = getCombatLoadout(aircraft);
     sim.setAircraft(
@@ -279,23 +278,9 @@ async function start(): Promise<void> {
     },
     {
       stick: touchStickEl,
-      afterburner: afterburnerBtn,
       throttle: touchThrottleEl,
     }
   );
-  function updateAfterburnerButtons(): void {
-    const available = configs[currentPreset()].physics.abThrustN > 0;
-    const armed = sim.snapshot[16] > 0.5;
-    desktopAfterburnerBtn.disabled = !available;
-    desktopAfterburnerBtn.textContent = available
-      ? `Afterburner: ${armed ? "Armed" : "Off"}`
-      : "Afterburner: N/A";
-    desktopAfterburnerBtn.setAttribute("aria-pressed", String(armed));
-    afterburnerBtn.disabled = !available;
-    afterburnerBtn.setAttribute("aria-pressed", String(armed));
-  }
-  desktopAfterburnerBtn.addEventListener("click", () => stick.requestAfterburnerToggle());
-  updateAfterburnerButtons();
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
   if (isTouchDevice) {
     touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
@@ -508,7 +493,11 @@ async function start(): Promise<void> {
         previous.set(sim.snapshot);
         const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
+        const previousThrottle = sim.snapshot[14];
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
+        if (sim.snapshot[14] > previousThrottle) {
+          void aircraftAudio.startEngine().catch(showError);
+        }
         const combatButtons = ctrl.buttons | (pendingMouseFire ? BTN_MISSILE_FIRE : 0);
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
         const aircraft = configs[currentPreset()];
@@ -548,7 +537,6 @@ async function start(): Promise<void> {
     }
     if (crashed) pendingMouseFire = false;
 
-    updateAfterburnerButtons();
     const combatFrame = combat.getFrame(sim.snapshot);
     if (!crashed) {
       if (

@@ -49,6 +49,7 @@ export class AircraftRig {
   private plumeMaterial: THREE.Material | null = null;
   private plumeCoreMaterial: THREE.MeshBasicMaterial | null = null;
   private plumeTime = 0;
+  private hasAfterburner = false;
   private animatedAfterburner = false;
   private activePreset: AircraftPresetId | null = null;
   private targetMaxDimensionMeters = 18.9;
@@ -105,6 +106,7 @@ export class AircraftRig {
     this.plumeCoreGeometry = null;
     this.plumeMaterial = null;
     this.plumeCoreMaterial = null;
+    this.hasAfterburner = config.physics.abThrustN > 0;
     this.animatedAfterburner = config.id === "f22";
 
     if (config.exhaust.count === 0) return;
@@ -355,7 +357,6 @@ export class AircraftRig {
     rollInput: number,
     yawInput: number,
     throttleEff: number,
-    afterburner: boolean,
     deltaSeconds = 1 / 60
   ): void {
     const elevatorAngle = pitchInput * 0.35;
@@ -370,10 +371,11 @@ export class AircraftRig {
     if (this.rudL) this.rudL.rotation.y = rudderAngle;
     if (this.rudR) this.rudR.rotation.y = rudderAngle;
 
-    const showPlumes = afterburner && throttleEff > THROTTLE_MIL_DETENT;
+    const throttle = Math.max(0, Math.min(1, throttleEff));
+    const showPlumes = this.hasAfterburner && throttle > THROTTLE_MIL_DETENT;
     const afterburnerStage = Math.max(
       0,
-      Math.min(1, (throttleEff - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT))
+      Math.min(1, (throttle - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT))
     );
     this.plumeTime += deltaSeconds;
     for (let i = 0; i < this.plumes.length; i++) {

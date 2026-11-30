@@ -35,7 +35,7 @@ export class FighterHud {
     now: number,
     combat?: CombatFrame,
     resupply?: ResupplyHudData,
-    afterburnerAvailable = false
+    hasAfterburner = false
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -52,8 +52,7 @@ export class FighterHud {
     const mach = snap[11];
     const aoaDeg = snap[12];
     const gLoad = snap[13];
-    const afterburner = snap[16] > 0.5;
-    const maxMach = snap[17];
+    const maxMach = snap[16];
 
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = "#34d399";
@@ -89,7 +88,7 @@ export class FighterHud {
     ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, rightHudCy + 18);
     ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, rightHudCy + 36);
 
-    this.drawThrottle(snap[14], afterburner, afterburnerAvailable, w, h);
+    this.drawThrottle(snap[14], hasAfterburner, w, h);
 
     if (stalled && Math.floor(now / 500) % 2 === 0) {
       ctx.fillStyle = "#ff3030";
@@ -109,8 +108,7 @@ export class FighterHud {
 
   private drawThrottle(
     throttle: number,
-    afterburner: boolean,
-    afterburnerAvailable: boolean,
+    hasAfterburner: boolean,
     width: number,
     height: number
   ): void {
@@ -120,7 +118,7 @@ export class FighterHud {
     const x = (width - barWidth) / 2;
     const y = height - 43;
     const zeroX = x + barWidth / 2;
-    const detentX = afterburnerAvailable
+    const detentX = hasAfterburner
       ? x + barWidth * (1 + THROTTLE_MIL_DETENT) / 2
       : x + barWidth;
     const command = Math.max(-1, Math.min(1, throttle));
@@ -130,7 +128,7 @@ export class FighterHud {
     ctx.fillRect(x, y, barWidth / 2, barHeight);
     ctx.fillStyle = "rgba(52, 211, 153, 0.2)";
     ctx.fillRect(zeroX, y, detentX - zeroX, barHeight);
-    if (afterburnerAvailable) {
+    if (hasAfterburner) {
       ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
       ctx.fillRect(detentX, y, x + barWidth - detentX, barHeight);
     }
@@ -140,7 +138,7 @@ export class FighterHud {
       ctx.fillRect(markerX, y, zeroX - markerX, barHeight);
     } else {
       ctx.fillRect(zeroX, y, Math.max(0, Math.min(markerX, detentX) - zeroX), barHeight);
-      if (afterburnerAvailable && command > THROTTLE_MIL_DETENT && afterburner) {
+      if (hasAfterburner && command > THROTTLE_MIL_DETENT) {
         ctx.fillStyle = "#fbbf24";
         ctx.fillRect(detentX, y, markerX - detentX, barHeight);
       }
@@ -160,15 +158,8 @@ export class FighterHud {
     let label: string;
     if (command < 0) {
       label = `AIRBRAKE ${Math.round(-command * 100)}%`;
-    } else if (afterburnerAvailable && command > THROTTLE_MIL_DETENT) {
-      const stage = Math.round(
-        ((command - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT)) * 100
-      );
-      label = afterburner
-        ? `AFTERBURNER ${stage}%`
-        : `MILITARY 100% | AB OFF (${stage}% staged)`;
-    } else if (afterburnerAvailable) {
-      label = `MILITARY ${Math.round(command / THROTTLE_MIL_DETENT * 100)}%${afterburner ? " | AB ARMED" : ""}`;
+    } else if (hasAfterburner && command <= THROTTLE_MIL_DETENT) {
+      label = `MILITARY ${Math.round(command / THROTTLE_MIL_DETENT * 100)}%`;
     } else {
       label = `THROTTLE ${Math.round(command * 100)}%`;
     }
