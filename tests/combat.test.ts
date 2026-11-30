@@ -30,6 +30,12 @@ function takeoffAndSpawnFirstWave(combat: CombatSystem, snapshot: Float64Array):
   step(combat, snapshot, 0, 730);
 }
 
+function realisticCombat(random: () => number): CombatSystem {
+  const combat = new CombatSystem(random);
+  combat.setGuaranteedPlayerMissileHits(false);
+  return combat;
+}
+
 test("target lock acquires enemies in the forward cone and cycles on a press edge", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
@@ -78,11 +84,43 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   expect(hitConfirmed).toBe(true);
 });
 
+test("sustained target tracking raises shot hit chance to the mission cap", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 132);
+
+  expect(combat.getFrame(snapshot).lockHitChance).toBeCloseTo(0.65);
+  step(combat, snapshot, 0, 300);
+  expect(combat.getFrame(snapshot).lockProgress).toBe(1);
+  expect(combat.getFrame(snapshot).lockHitChance).toBeCloseTo(0.8);
+});
+
+test("the default missile assist guarantees a hit at expiry and can be toggled off", () => {
+  for (const [assistEnabled, expectedScore] of [[true, 1], [false, 0]] as const) {
+    const combat = new CombatSystem(() => 0.1);
+    if (!assistEnabled) combat.setGuaranteedPlayerMissileHits(false);
+    const snapshot = playerSnapshot();
+    combat.reset(snapshot);
+    takeoffAndSpawnFirstWave(combat, snapshot);
+    step(combat, snapshot, 0, 132);
+    step(combat, snapshot, BTN_MISSILE_FIRE);
+
+    const missile = combat["missiles"][0];
+    if (!missile) throw new Error("Expected the locked missile to launch");
+    missile.age = 100;
+    missile.guidanceLost = true;
+    step(combat, snapshot);
+    expect(combat.getFrame(snapshot).score).toBe(expectedScore);
+  }
+});
+
 test("a well-positioned locked shot hits in the balanced gameplay range", () => {
   let hits = 0;
   const scenarios = 21;
   for (let seed = 0; seed < scenarios; seed++) {
-    const combat = new CombatSystem(() => seed / (scenarios - 1));
+    const combat = realisticCombat(() => seed / (scenarios - 1));
     const snapshot = playerSnapshot();
     combat.reset(snapshot);
     takeoffAndSpawnFirstWave(combat, snapshot);
@@ -93,6 +131,23 @@ test("a well-positioned locked shot hits in the balanced gameplay range", () => 
   }
   expect(hits).toBeGreaterThanOrEqual(12);
   expect(hits).toBeLessThanOrEqual(15);
+});
+
+test("sustained lock tracking improves the hit rate for otherwise identical shots", () => {
+  let hits = 0;
+  const scenarios = 21;
+  for (let seed = 0; seed < scenarios; seed++) {
+    const combat = realisticCombat(() => seed / (scenarios - 1));
+    const snapshot = playerSnapshot();
+    combat.reset(snapshot);
+    takeoffAndSpawnFirstWave(combat, snapshot);
+    step(combat, snapshot, 0, 132);
+    step(combat, snapshot, 0, 300);
+    step(combat, snapshot, BTN_MISSILE_FIRE);
+    step(combat, snapshot, 0, 1_740);
+    if (combat.getFrame(snapshot).score > 0) hits++;
+  }
+  expect(hits).toBeGreaterThan(15);
 });
 
 test("multiple player missiles can remain airborne at once", () => {
@@ -303,5 +358,11 @@ test("enemy waves progress from one to two to three aircraft as each wave is cle
 
   for (const enemy of combat["enemies"]) enemy.health = 0;
   step(combat, snapshot, 0, 1_000);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+
+  combat.resupply();
+  step(combat, snapshot, 0, 599);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
 });

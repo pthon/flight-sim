@@ -14,13 +14,8 @@ import { FlightRenderer } from "./renderer";
 import type { ScenePresetId } from "./scenes";
 import type { CombatLoadout } from "./combat";
 import { BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
-import {
-  RESUPPLY_MAX_HEIGHT_AGL_M,
-  RESUPPLY_MAX_STALL_SPEED_RATIO,
-  RESUPPLY_MIN_HEIGHT_AGL_M,
-  RESUPPLY_RADIUS_M,
-  ResupplyPassDetector,
-} from "./resupply";
+import { ResupplyPassDetector } from "./resupply";
+import { DEFAULT_MISSION } from "./mission";
 import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
@@ -52,6 +47,7 @@ const mouseControlStatus = document.getElementById("mouse-control-enabled") as H
 const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLButtonElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
+const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
@@ -195,7 +191,9 @@ async function start(): Promise<void> {
   const initialAircraft = configs.f22;
   const initialLoadout = getCombatLoadout(initialAircraft);
   const sim = new FlightSim(initialAircraft.physics, currentStartMode());
-  const combat = new CombatSystem();
+  const mission = DEFAULT_MISSION;
+  const combat = new CombatSystem(Math.random, mission);
+  combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
@@ -238,7 +236,7 @@ async function start(): Promise<void> {
   combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
   const crashDetector = new CrashDetector();
-  const resupplyDetector = new ResupplyPassDetector();
+  const resupplyDetector = new ResupplyPassDetector(mission.resupply);
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
   previous.set(sim.snapshot);
@@ -353,6 +351,18 @@ async function start(): Promise<void> {
     updateEnemiesButton();
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     combatAudio.setIncoming(false);
+  });
+
+  function updateMissileAssistButton(): void {
+    missileAssistBtn.textContent =
+      `Missiles Always Hit: ${features.guaranteePlayerMissileHits ? "On" : "Off"}`;
+    missileAssistBtn.setAttribute("aria-pressed", String(features.guaranteePlayerMissileHits));
+  }
+  updateMissileAssistButton();
+  missileAssistBtn.addEventListener("click", () => {
+    features.guaranteePlayerMissileHits = !features.guaranteePlayerMissileHits;
+    combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
+    updateMissileAssistButton();
   });
 
   const fullscreenDocument = document as FullscreenDocument;
@@ -629,10 +639,10 @@ async function start(): Promise<void> {
           (missileCapacity > 0 && combatFrame.ammo / missileCapacity <= 0.25) ||
           (flareCapacity > 0 && combatFrame.flares / flareCapacity <= 0.25),
         siteName: currentMap() === "carrier" ? "carrier" : "runway",
-        maxSpeedKt: sim.currentStallSpeedMps * RESUPPLY_MAX_STALL_SPEED_RATIO * 1.94384,
-        minHeightAglM: RESUPPLY_MIN_HEIGHT_AGL_M,
-        maxHeightAglM: RESUPPLY_MAX_HEIGHT_AGL_M,
-        radiusM: RESUPPLY_RADIUS_M,
+        maxSpeedKt: sim.currentStallSpeedMps * mission.resupply.maxStallSpeedRatio * 1.94384,
+        minHeightAglM: mission.resupply.minHeightAglM,
+        maxHeightAglM: mission.resupply.maxHeightAglM,
+        radiusM: mission.resupply.radiusM,
       };
       hud.draw(
         sim.snapshot,

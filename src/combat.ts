@@ -3,16 +3,14 @@ import {
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
 } from "./sim";
+import { DEFAULT_MISSION } from "./mission";
+import type { MissionConfig } from "./mission";
 
-const LOCK_RANGE_M = 18_000;
-const LOCK_HALF_ANGLE_COS = Math.cos((30 * Math.PI) / 180);
-const LOCK_TIME_SEC = 1.1;
 const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
 const MAX_MISSILE_TURN_RATE = (45 * Math.PI) / 180;
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 16;
 const MISSILE_MAX_RANGE_M = 20_000;
-const ENEMY_EVASION_BREAK_CHANCE = 0.35;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
@@ -67,6 +65,7 @@ export interface CombatFrame {
   enemyExplosions: readonly CombatExplosion[];
   lockedTargetId: string | null;
   lockProgress: number;
+  lockHitChance: number;
   ammo: number;
   flares: number;
   playerHealth: number;
@@ -95,6 +94,7 @@ interface Missile extends CombatMissile {
   nearMissWarned: boolean;
   evasionChecked: boolean;
   guidanceLost: boolean;
+  guidanceRetentionChance: number;
 }
 
 interface Flare {
@@ -184,6 +184,7 @@ export class CombatSystem {
   private readonly flares: Flare[] = [];
   private readonly enemyExplosions: CombatExplosion[] = [];
   private readonly random: () => number;
+  private readonly mission: MissionConfig;
   private nextMissileId = 1;
   private nextFlareId = 1;
   private nextEnemyId = 1;
@@ -194,6 +195,7 @@ export class CombatSystem {
   private lockIndex = 0;
   private lockTargetId: string | null = null;
   private lockProgress = 0;
+  private lockTrackingTimeSec = 0;
   private ammo = INITIAL_AMMO;
   private flaresRemaining = INITIAL_FLARES;
   private initialAmmo = INITIAL_AMMO;
@@ -205,13 +207,17 @@ export class CombatSystem {
   private flareDropCount = 0;
   private nearMissCount = 0;
   private isArmed = true;
+  private guaranteePlayerMissileHits = true;
   private enemiesEnabled = true;
   private hasTakenOff = false;
   private wave = 0;
   private waveSpawnTimer: number | null = null;
+  private awaitingWaveResupply = false;
+  private waveResupplySatisfied = false;
 
-  constructor(random: () => number = Math.random) {
+  constructor(random: () => number = Math.random, mission: MissionConfig = DEFAULT_MISSION) {
     this.random = random;
+    this.mission = mission;
   }
 
   public reset(
@@ -241,6 +247,7 @@ export class CombatSystem {
     this.lockIndex = 0;
     this.lockTargetId = null;
     this.lockProgress = 0;
+    this.lockTrackingTimeSec = 0;
     this.initialAmmo = isArmed ? loadout.missileCount : 0;
     this.initialFlares = isArmed ? loadout.flareCount : 0;
     this.ammo = this.initialAmmo;
@@ -254,7 +261,11 @@ export class CombatSystem {
     this.isArmed = isArmed;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
-    this.waveSpawnTimer = this.enemiesEnabled && this.hasTakenOff ? 8 : null;
+    this.waveSpawnTimer = this.enemiesEnabled && this.hasTakenOff
+      ? this.mission.waves.initialAirborneSpawnDelaySec
+      : null;
+    this.awaitingWaveResupply = false;
+    this.waveResupplySatisfied = false;
   }
 
   public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
@@ -267,12 +278,21 @@ export class CombatSystem {
     this.lockIndex = 0;
     this.lockTargetId = null;
     this.lockProgress = 0;
+    this.lockTrackingTimeSec = 0;
     this.previousCycle = false;
     this.previousFire = false;
     this.previousFlare = false;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
-    this.waveSpawnTimer = enabled && this.hasTakenOff ? 6 : null;
+    this.waveSpawnTimer = enabled && this.hasTakenOff
+      ? this.mission.waves.spawnDelayAfterTakeoffSec
+      : null;
+    this.awaitingWaveResupply = false;
+    this.waveResupplySatisfied = false;
+  }
+
+  public setGuaranteedPlayerMissileHits(enabled: boolean): void {
+    this.guaranteePlayerMissileHits = enabled;
   }
 
   public resupply(): void {
@@ -281,6 +301,18 @@ export class CombatSystem {
     this.lockIndex = 0;
     this.lockTargetId = null;
     this.lockProgress = 0;
+    this.lockTrackingTimeSec = 0;
+    const reloadGateBeforeWave = this.mission.waves.reloadRequiredBeforeWave;
+    if (
+      this.awaitingWaveResupply ||
+      this.wave === reloadGateBeforeWave - 1
+    ) {
+      this.waveResupplySatisfied = true;
+      if (this.awaitingWaveResupply) {
+        this.awaitingWaveResupply = false;
+        this.waveSpawnTimer = this.mission.waves.delayAfterReloadSec;
+      }
+    }
   }
 
   public step(
@@ -343,6 +375,7 @@ export class CombatSystem {
       enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
+      lockHitChance: this.lockTargetId ? this.getLockHitChance() : 0,
       ammo: this.ammo,
       flares: this.flaresRemaining,
       playerHealth: this.playerHealth,
@@ -366,6 +399,7 @@ export class CombatSystem {
     if (candidates.length === 0) {
       this.lockTargetId = null;
       this.lockProgress = 0;
+      this.lockTrackingTimeSec = 0;
       this.lockIndex = 0;
       return;
     }
@@ -374,6 +408,7 @@ export class CombatSystem {
     this.lockIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % candidates.length;
     this.lockTargetId = candidates[this.lockIndex].id;
     this.lockProgress = 0;
+    this.lockTrackingTimeSec = 0;
   }
 
   private getLockCandidates(snapshot: Float64Array): Enemy[] {
@@ -385,8 +420,9 @@ export class CombatSystem {
         const dy = enemy.y - snapshot[1];
         const dz = enemy.z - snapshot[2];
         const distance = Math.hypot(dx, dy, dz);
-        return distance <= LOCK_RANGE_M &&
-          (forward.x * dx + forward.y * dy + forward.z * dz) / distance >= LOCK_HALF_ANGLE_COS;
+        return distance <= this.mission.lock.rangeM &&
+          (forward.x * dx + forward.y * dy + forward.z * dz) / distance >=
+            Math.cos((this.mission.lock.halfAngleDeg * Math.PI) / 180);
       })
       .sort((a, b) => {
         const da = Math.hypot(a.x - snapshot[0], a.y - snapshot[1], a.z - snapshot[2]);
@@ -401,15 +437,33 @@ export class CombatSystem {
     let target = candidates.find((enemy) => enemy.id === this.lockTargetId);
     if (!target) {
       this.lockProgress = Math.max(0, this.lockProgress - dt * 1.5);
+      this.lockTrackingTimeSec = 0;
       if (this.lockProgress === 0) {
         target = candidates[0];
         this.lockTargetId = target?.id ?? null;
       }
     }
     if (target) {
-      const progress = this.lockProgress + dt / LOCK_TIME_SEC;
+      const progress = this.lockProgress + dt / this.mission.lock.acquisitionTimeSec;
       this.lockProgress = progress >= 1 - 1e-9 ? 1 : progress;
+      this.lockTrackingTimeSec += dt;
     }
+  }
+
+  private getLockHitChance(): number {
+    const additionalLockTime = Math.max(
+      0,
+      this.lockTrackingTimeSec - this.mission.lock.acquisitionTimeSec
+    );
+    const timeToMaximumChance = Math.max(
+      0,
+      this.mission.lock.maximumHitChanceLockDurationSec - this.mission.lock.acquisitionTimeSec
+    );
+    const trackingProgress = timeToMaximumChance > 0
+      ? Math.min(1, additionalLockTime / timeToMaximumChance)
+      : 1;
+    return this.mission.lock.initialHitChance +
+      (this.mission.lock.maximumHitChance - this.mission.lock.initialHitChance) * trackingProgress;
   }
 
   private firePlayerMissile(snapshot: Float64Array): void {
@@ -436,6 +490,7 @@ export class CombatSystem {
       nearMissWarned: false,
       evasionChecked: false,
       guidanceLost: false,
+      guidanceRetentionChance: this.getLockHitChance(),
     });
     this.ammo--;
     this.missileLaunchCount++;
@@ -500,22 +555,33 @@ export class CombatSystem {
       const terrainHeight = groundHeight(snapshot[0], snapshot[2]);
       if (snapshot[1] > terrainHeight + 30 && snapshot[10] > 70) {
         this.hasTakenOff = true;
-        this.waveSpawnTimer = 6;
+        this.waveSpawnTimer = this.mission.waves.spawnDelayAfterTakeoffSec;
       }
     }
-    if (!this.hasTakenOff) return;
+    if (!this.hasTakenOff || this.awaitingWaveResupply) return;
 
     if (this.wave === 0) {
-      this.waveSpawnTimer = (this.waveSpawnTimer ?? 6) - dt;
+      this.waveSpawnTimer =
+        (this.waveSpawnTimer ?? this.mission.waves.initialAirborneSpawnDelaySec) - dt;
       if (this.waveSpawnTimer <= 0) this.spawnWave(1, snapshot, groundHeight);
       return;
     }
-    if (this.enemies.length > 0 || this.wave >= 3) {
+    if (this.enemies.length > 0 || this.wave >= this.mission.waves.enemyCounts.length) {
       this.waveSpawnTimer = null;
       return;
     }
-    this.waveSpawnTimer = (this.waveSpawnTimer ?? 8) - dt;
-    if (this.waveSpawnTimer <= 0) this.spawnWave(this.wave + 1, snapshot, groundHeight);
+    const nextWave = this.wave + 1;
+    const requiresReload = nextWave === this.mission.waves.reloadRequiredBeforeWave;
+    if (requiresReload && !this.waveResupplySatisfied) {
+      this.awaitingWaveResupply = true;
+      this.waveSpawnTimer = null;
+      return;
+    }
+    const spawnDelay = requiresReload
+      ? this.mission.waves.delayAfterReloadSec
+      : this.mission.waves.interWaveSpawnDelaySec;
+    this.waveSpawnTimer = (this.waveSpawnTimer ?? spawnDelay) - dt;
+    if (this.waveSpawnTimer <= 0) this.spawnWave(nextWave, snapshot, groundHeight);
   }
 
   private spawnWave(
@@ -525,10 +591,16 @@ export class CombatSystem {
   ): void {
     this.wave = wave;
     this.waveSpawnTimer = null;
+    if (wave === this.mission.waves.reloadRequiredBeforeWave) {
+      this.waveResupplySatisfied = false;
+    }
     const forward = playerForward(snapshot);
     const horizontalForward = normalized(forward.x, 0, forward.z);
     const horizontalRight = { x: -horizontalForward.z, y: 0, z: horizontalForward.x };
-    const enemyCount = wave;
+    const enemyCount = this.mission.waves.enemyCounts[wave - 1];
+    if (enemyCount === undefined) {
+      throw new RangeError(`Mission wave ${wave} is not configured`);
+    }
     for (let i = 0; i < enemyCount; i++) {
       const spawnAngle = (this.random() * 2 - 1) * ENEMY_SPAWN_HALF_ANGLE_RAD;
       const spawnForward = {
@@ -592,6 +664,7 @@ export class CombatSystem {
         nearMissWarned: false,
         evasionChecked: false,
         guidanceLost: false,
+        guidanceRetentionChance: 1,
       });
       this.missileLaunchCount++;
       enemy.fireCooldown = 7;
@@ -646,7 +719,8 @@ export class CombatSystem {
         actualTarget.state === "EVADE"
       ) {
         missile.evasionChecked = true;
-        missile.guidanceLost = this.random() < ENEMY_EVASION_BREAK_CHANCE;
+        missile.guidanceLost = !this.guaranteePlayerMissileHits &&
+          this.random() < 1 - missile.guidanceRetentionChance;
       }
 
       const dx = actualTarget.x - missile.x;
@@ -661,11 +735,16 @@ export class CombatSystem {
       );
       const speed = Math.min(900, Math.hypot(missile.vx, missile.vy, missile.vz) + 180 * dt);
       const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
-      const targetInSeekerView = !missile.guidanceLost &&
+      const assistedPlayerMissile = this.guaranteePlayerMissileHits && missile.team === "player";
+      const targetInSeekerView = assistedPlayerMissile || (!missile.guidanceLost &&
         currentDirection.x * dx + currentDirection.y * dy + currentDirection.z * dz >=
-          distance * MISSILE_SEEKER_HALF_ANGLE_COS;
+          distance * MISSILE_SEEKER_HALF_ANGLE_COS);
       const direction = targetInSeekerView
-        ? steerDirection(currentDirection, desired, MAX_MISSILE_TURN_RATE * dt)
+        ? steerDirection(
+            currentDirection,
+            desired,
+            (assistedPlayerMissile ? Math.PI : MAX_MISSILE_TURN_RATE) * dt
+          )
         : currentDirection;
       missile.vx = direction.x * speed;
       missile.vy = direction.y * speed;
@@ -710,7 +789,9 @@ export class CombatSystem {
         missile.nearMissWarned = true;
         this.nearMissCount++;
       }
-      if (hitDistance <= MISSILE_HIT_RADIUS_M) {
+      const guaranteedPlayerHit = assistedPlayerMissile &&
+        (missile.age >= MISSILE_TTL_SEC || missile.distanceTravelled >= MISSILE_MAX_RANGE_M);
+      if (hitDistance <= MISSILE_HIT_RADIUS_M || guaranteedPlayerHit) {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
           if (enemy && enemy.health > 0) {

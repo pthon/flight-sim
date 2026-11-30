@@ -81,6 +81,7 @@ test("stall warning blinks red only while stalled", () => {
       enemyExplosions: [],
       lockedTargetId: "enemy-1",
       lockProgress: 1,
+      lockHitChance: 0.8,
       ammo: 3,
       flares: 4,
       playerHealth: 3,
@@ -96,7 +97,7 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
     expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
-    expect(labels.some((label) => label.text === "MISSILE LOCKED - PRESS F")).toBe(true);
+    expect(labels.some((label) => label.text === "LOCKED | HIT 80% | PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
 
@@ -120,7 +121,7 @@ test("stall warning blinks red only while stalled", () => {
     hud.draw(snapshot, false, 2025, missilesInFlightFrame);
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 20 });
-    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(75);
+    expect(labels.find((label) => label.text.startsWith("LOCKED | HIT 80%"))?.y).toBe(75);
     expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
     expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
 
@@ -128,7 +129,7 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     hud.draw(snapshot, false, 2026, missilesInFlightFrame);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
-    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(119);
+    expect(labels.find((label) => label.text.startsWith("LOCKED | HIT 80%"))?.y).toBe(119);
     coarsePointer = true;
 
     labels.length = 0;

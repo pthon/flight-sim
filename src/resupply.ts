@@ -1,12 +1,13 @@
 import type { MapStartPosition } from "./maps";
+import { DEFAULT_MISSION } from "./mission";
+import type { MissionConfig } from "./mission";
 
-export const RESUPPLY_MIN_HEIGHT_AGL_M = 5;
-export const RESUPPLY_MAX_HEIGHT_AGL_M = 250;
-export const RESUPPLY_RADIUS_M = 250;
-export const RESUPPLY_MAX_STALL_SPEED_RATIO = 1.75;
+export type ResupplyMissionConfig = MissionConfig["resupply"];
 
 export class ResupplyPassDetector {
   private hasDepartedStartPoint = false;
+
+  constructor(private readonly config: ResupplyMissionConfig = DEFAULT_MISSION.resupply) {}
 
   public reset(): void {
     this.hasDepartedStartPoint = false;
@@ -22,7 +23,7 @@ export class ResupplyPassDetector {
       snapshot[0] - startPosition.x,
       snapshot[2] - startPosition.z
     );
-    if (distance > RESUPPLY_RADIUS_M) {
+    if (distance > this.config.radiusM) {
       this.hasDepartedStartPoint = true;
       return false;
     }
@@ -30,9 +31,9 @@ export class ResupplyPassDetector {
 
     const heightAgl = snapshot[1] - groundHeightAt(snapshot[0], snapshot[2]);
     const isSlowLowPass =
-      heightAgl >= RESUPPLY_MIN_HEIGHT_AGL_M &&
-      heightAgl <= RESUPPLY_MAX_HEIGHT_AGL_M &&
-      snapshot[10] <= stallSpeedMps * RESUPPLY_MAX_STALL_SPEED_RATIO;
+      heightAgl >= this.config.minHeightAglM &&
+      heightAgl <= this.config.maxHeightAglM &&
+      snapshot[10] <= stallSpeedMps * this.config.maxStallSpeedRatio;
     if (!isSlowLowPass) return false;
 
     this.hasDepartedStartPoint = false;

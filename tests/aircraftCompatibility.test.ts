@@ -13,6 +13,7 @@ const f22 = {
 const compatibilityEnabled = {
   enforceLaunchCompatibility: true,
   enableEnemies: true,
+  guaranteePlayerMissileHits: true,
 };
 
 test("runway-only aircraft can ground-start on a runway map", () => {

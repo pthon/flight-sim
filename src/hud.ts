@@ -343,7 +343,9 @@ export class FighterHud {
       ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
       ctx.fillText(
-        locked ? "MISSILE LOCKED - PRESS F" : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
+        locked
+          ? `LOCKED | HIT ${Math.round(combat.lockHitChance * 100)}% | PRESS F`
+          : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
         width / 2,
         lockStatusY
       );
