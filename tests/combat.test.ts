@@ -132,6 +132,34 @@ test("a close enemy missile miss emits one near-miss event without damaging the 
   expect(shiftedPlayer).toBe(true);
   expect(frame.nearMissCount).toBe(1);
   expect(frame.playerHealth).toBe(3);
+  const incomingMissile = frame.missiles.find(
+    (missile) => missile.team === "enemy" && missile.targetId === "player"
+  );
+  expect(incomingMissile).toBeDefined();
+  if (!incomingMissile) throw new Error("Near-miss warning should occur before missile impact");
+  const relativePosition = [
+    snapshot[0] - incomingMissile.x,
+    snapshot[1] - incomingMissile.y,
+    snapshot[2] - incomingMissile.z,
+  ];
+  const relativeVelocity = [
+    snapshot[3] - incomingMissile.vx,
+    snapshot[4] - incomingMissile.vy,
+    snapshot[5] - incomingMissile.vz,
+  ];
+  const speedSquared = relativeVelocity.reduce((sum, component) => sum + component ** 2, 0);
+  const timeToClosestApproach = -relativePosition.reduce(
+    (sum, component, index) => sum + component * relativeVelocity[index],
+    0
+  ) / speedSquared;
+  const closestApproachDistance = Math.hypot(
+    ...relativePosition.map((component, index) =>
+      component + relativeVelocity[index] * timeToClosestApproach
+    )
+  );
+  expect(timeToClosestApproach).toBeGreaterThanOrEqual(0);
+  expect(timeToClosestApproach).toBeLessThanOrEqual(1);
+  expect(closestApproachDistance).toBeLessThanOrEqual(250);
 });
 
 test("a flare diverts an approaching enemy missile", () => {

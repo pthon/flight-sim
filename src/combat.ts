@@ -12,6 +12,7 @@ const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 18;
 const MISSILE_MAX_RANGE_M = 24_000;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
+const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
 const INITIAL_FLARES = 5;
 const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
@@ -82,7 +83,7 @@ interface Missile extends CombatMissile {
   age: number;
   distanceTravelled: number;
   decoyed: boolean;
-  nearMissed: boolean;
+  nearMissWarned: boolean;
 }
 
 interface Flare {
@@ -378,7 +379,7 @@ export class CombatSystem {
       age: 0,
       distanceTravelled: 0,
       decoyed: false,
-      nearMissed: false,
+      nearMissWarned: false,
     });
     this.ammo--;
     this.missileLaunchCount++;
@@ -529,7 +530,7 @@ export class CombatSystem {
         age: 0,
         distanceTravelled: 0,
         decoyed: false,
-        nearMissed: false,
+        nearMissWarned: false,
       });
       this.missileLaunchCount++;
       enemy.fireCooldown = 7;
@@ -608,15 +609,33 @@ export class CombatSystem {
         actualTarget.y - missile.y,
         actualTarget.z - missile.z
       );
+      const relativeX = actualTarget.x - missile.x;
+      const relativeY = actualTarget.y - missile.y;
+      const relativeZ = actualTarget.z - missile.z;
+      const relativeVelocityX = ("vx" in actualTarget ? actualTarget.vx : 0) - missile.vx;
+      const relativeVelocityY = ("vy" in actualTarget ? actualTarget.vy : 0) - missile.vy;
+      const relativeVelocityZ = ("vz" in actualTarget ? actualTarget.vz : 0) - missile.vz;
+      const relativeSpeedSquared = relativeVelocityX ** 2 + relativeVelocityY ** 2 + relativeVelocityZ ** 2;
+      const timeToClosestApproach = relativeSpeedSquared > 0
+        ? -(relativeX * relativeVelocityX + relativeY * relativeVelocityY +
+          relativeZ * relativeVelocityZ) / relativeSpeedSquared
+        : -1;
+      const closestApproachDistance = timeToClosestApproach >= 0
+        ? Math.hypot(
+            relativeX + relativeVelocityX * timeToClosestApproach,
+            relativeY + relativeVelocityY * timeToClosestApproach,
+            relativeZ + relativeVelocityZ * timeToClosestApproach
+          )
+        : hitDistance;
       if (
         missile.team === "enemy" &&
         missile.targetId === "player" &&
-        !missile.nearMissed &&
-        distance < MISSILE_NEAR_MISS_RANGE_M &&
-        hitDistance > distance &&
-        hitDistance > MISSILE_HIT_RADIUS_M
+        !missile.nearMissWarned &&
+        timeToClosestApproach >= 0 &&
+        timeToClosestApproach <= MISSILE_NEAR_MISS_WARNING_SEC &&
+        closestApproachDistance <= MISSILE_NEAR_MISS_RANGE_M
       ) {
-        missile.nearMissed = true;
+        missile.nearMissWarned = true;
         this.nearMissCount++;
       }
       if (hitDistance <= MISSILE_HIT_RADIUS_M) {

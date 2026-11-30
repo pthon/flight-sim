@@ -115,11 +115,11 @@ export class AircraftRig {
     );
     this.plumeMaterial = this.animatedAfterburner
       ? new THREE.ShaderMaterial({
-          uniforms: {
-            uTime: { value: 0 },
-            uOpacity: { value: 0.48 },
-          },
-          vertexShader: `
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 0.48 },
+        },
+        vertexShader: `
             varying vec2 vUv;
             varying vec3 vViewNormal;
             varying vec3 vViewPosition;
@@ -131,7 +131,7 @@ export class AircraftRig {
               gl_Position = projectionMatrix * viewPosition;
             }
           `,
-          fragmentShader: `
+        fragmentShader: `
             uniform float uTime;
             uniform float uOpacity;
             varying vec2 vUv;
@@ -155,18 +155,18 @@ export class AircraftRig {
               #include <colorspace_fragment>
             }
           `,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        })
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
       : new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.85,
-        });
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+      });
     if (this.animatedAfterburner) {
-          this.plumeCoreGeometry = createFlameGeometry(0.22, 3.6, true);
+      this.plumeCoreGeometry = createFlameGeometry(0.22, 3.6, true);
       this.plumeCoreMaterial = new THREE.MeshBasicMaterial({
         color: 0xffe4ac,
         transparent: true,
@@ -280,7 +280,7 @@ export class AircraftRig {
       body.position.sub(center);
 
       const mount = new THREE.Group();
-      const mountHeight = config.id === "f22" ? -1.4 : -1.9;
+      const mountHeight = config.id === "f22" ? -1.0 : -1.9;
       mount.position.set(side * (2.8 + row * 1.5), mountHeight, row * 1.8);
       mount.rotation.x = Math.PI;
       mount.add(body);

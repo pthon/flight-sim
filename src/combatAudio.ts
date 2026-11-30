@@ -1,5 +1,5 @@
 export class CombatAudio {
-  private readonly incomingAlert: HTMLAudioElement;
+  private readonly incomingWarning: HTMLAudioElement;
   private readonly lockAlert: HTMLAudioElement;
   private readonly missileLaunch: HTMLAudioElement;
   private readonly missileNearMiss: HTMLAudioElement;
@@ -17,8 +17,8 @@ export class CombatAudio {
       audio.preload = "auto";
       return audio;
     };
-    this.incomingAlert = createAudio("alert.mp3");
-    this.incomingAlert.loop = true;
+    this.incomingWarning = createAudio("warning-beeping-sound.mp3");
+    this.incomingWarning.loop = true;
     this.lockAlert = createAudio("alert.mp3");
     this.missileLaunch = createAudio("missile-launch-blast.mp3");
     this.missileNearMiss = createAudio("missile-near-miss-sound.mp3");
@@ -30,7 +30,7 @@ export class CombatAudio {
 
   public setMix(mix: number): void {
     const soundShare = (10 - Math.max(0, Math.min(10, mix))) / 10;
-    this.incomingAlert.volume = 0.65 * soundShare;
+    this.incomingWarning.volume = 0.65 * soundShare;
     this.lockAlert.volume = 0.65 * soundShare;
     this.missileLaunch.volume = 0.8 * soundShare;
     this.missileNearMiss.volume = 0.75 * soundShare;
@@ -74,7 +74,7 @@ export class CombatAudio {
 
   private get audioElements(): HTMLAudioElement[] {
     return [
-      this.incomingAlert,
+      this.incomingWarning,
       this.lockAlert,
       this.missileLaunch,
       this.missileNearMiss,
@@ -105,18 +105,18 @@ export class CombatAudio {
     const generation = ++this.generation;
     this.pendingStart = false;
     if (!this.enabled || !this.incoming) {
-      this.incomingAlert.pause();
-      this.incomingAlert.currentTime = 0;
+      this.incomingWarning.pause();
+      this.incomingWarning.currentTime = 0;
       return;
     }
 
-    void this.incomingAlert.play().catch((error: unknown) => {
+    void this.incomingWarning.play().catch((error: unknown) => {
       if (generation !== this.generation) return;
       if (!this.playbackUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
         this.pendingStart = true;
         return;
       }
-      this.onError(new Error("Incoming missile alert audio playback failed", { cause: error }));
+      this.onError(new Error("Incoming missile warning audio playback failed", { cause: error }));
     });
   }
 }

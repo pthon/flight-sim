@@ -4,6 +4,9 @@ import { Explosion } from "./explosion";
 
 interface MissileVisual {
   group: THREE.Group;
+  exhaustCore: THREE.Mesh;
+  exhaustGlow: THREE.Mesh;
+  exhaustPlume: THREE.Mesh;
   trail: THREE.Line;
   positions: THREE.Vector3[];
   buffer: Float32Array;
@@ -77,7 +80,9 @@ export class CombatVisuals {
   );
   private readonly missileBodyGeometry = new THREE.CylinderGeometry(0.13, 0.18, 2.4, 8);
   private readonly missileNoseGeometry = new THREE.ConeGeometry(0.18, 0.65, 8);
-  private readonly missileExhaustGeometry = new THREE.SphereGeometry(0.16, 6, 6);
+  private readonly missileExhaustCoreGeometry = new THREE.SphereGeometry(0.48, 8, 6);
+  private readonly missileExhaustGlowGeometry = new THREE.SphereGeometry(0.95, 8, 6);
+  private readonly missileExhaustPlumeGeometry = new THREE.ConeGeometry(0.42, 1.8, 8);
   private readonly missileMaterial = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
     metalness: 0.7,
@@ -85,9 +90,26 @@ export class CombatVisuals {
     emissive: 0x1e293b,
   });
   private readonly exhaustMaterial = new THREE.MeshBasicMaterial({
-    color: 0xff9f43,
+    color: 0xffc857,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private readonly exhaustGlowMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff6726,
     transparent: true,
     opacity: 0.7,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private readonly exhaustPlumeMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff9b32,
+    transparent: true,
+    opacity: 0.85,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
   });
   private readonly flareCoreGeometry = new THREE.SphereGeometry(0.55, 8, 8);
   private readonly flareCoreMaterial = new THREE.MeshBasicMaterial({
@@ -172,9 +194,14 @@ export class CombatVisuals {
         body.rotation.x = -Math.PI / 2;
         nose.rotation.x = -Math.PI / 2;
         nose.position.z = -1.5;
-        const exhaust = new THREE.Mesh(this.missileExhaustGeometry, this.exhaustMaterial);
-        exhaust.position.z = 1.25;
-        group.add(body, nose, exhaust);
+        const exhaustCore = new THREE.Mesh(this.missileExhaustCoreGeometry, this.exhaustMaterial);
+        exhaustCore.position.z = 1.3;
+        const exhaustGlow = new THREE.Mesh(this.missileExhaustGlowGeometry, this.exhaustGlowMaterial);
+        exhaustGlow.position.z = 1.4;
+        const exhaustPlume = new THREE.Mesh(this.missileExhaustPlumeGeometry, this.exhaustPlumeMaterial);
+        exhaustPlume.rotation.x = -Math.PI / 2;
+        exhaustPlume.position.z = 2.15;
+        group.add(body, nose, exhaustPlume, exhaustGlow, exhaustCore);
         const buffer = new Float32Array(20 * 3);
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.BufferAttribute(buffer, 3));
@@ -184,13 +211,17 @@ export class CombatVisuals {
           opacity: 0.5,
         });
         const trail = new THREE.Line(geometry, material);
-        visual = { group, trail, positions: [], buffer };
+        visual = { group, exhaustCore, exhaustGlow, exhaustPlume, trail, positions: [], buffer };
         this.missileVisuals.set(missile.id, visual);
         this.group.add(group, trail);
       }
       visual.group.position.set(missile.x, missile.y, missile.z);
       const direction = new THREE.Vector3(missile.vx, missile.vy, missile.vz).normalize();
       visual.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), direction);
+      const exhaustPulse = 0.9 + Math.sin(performance.now() * 0.035) * 0.18;
+      visual.exhaustCore.scale.setScalar(exhaustPulse);
+      visual.exhaustGlow.scale.setScalar(0.95 + exhaustPulse * 0.2);
+      visual.exhaustPlume.scale.set(1, exhaustPulse, 1);
       visual.positions.push(new THREE.Vector3(missile.x, missile.y, missile.z));
       if (visual.positions.length > visual.buffer.length / 3) visual.positions.shift();
       const offset = (visual.buffer.length / 3 - visual.positions.length) * 3;

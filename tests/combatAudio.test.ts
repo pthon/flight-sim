@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { CombatAudio } from "../src/combatAudio";
 
-test("combat alerts, launches, near misses, and flares use their dedicated audio cues", () => {
+test("incoming missiles use the warning while locks, launches, near misses, and flares use their cues", () => {
   const saved = ["window", "document", "Audio"].map(
     (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const
   );
@@ -34,7 +34,7 @@ test("combat alerts, launches, near misses, and flares use their dedicated audio
   try {
     const sound = new CombatAudio((error) => errors.push(error));
     const [incoming, lock, launch, nearMiss, flare] = FakeAudio.tracks;
-    expect(incoming.url).toEndWith("audio/alert.mp3");
+    expect(incoming.url).toEndWith("audio/warning-beeping-sound.mp3");
     expect(incoming.loop).toBe(true);
     expect(lock.url).toEndWith("audio/alert.mp3");
     expect(launch.url).toEndWith("audio/missile-launch-blast.mp3");
