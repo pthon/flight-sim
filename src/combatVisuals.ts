@@ -8,7 +8,7 @@ interface MissileVisual {
   buffer: Float32Array;
 }
 
-function createEnemyJet(): THREE.Group {
+function createFallbackEnemyJet(): THREE.Group {
   const jet = new THREE.Group();
   const bodyMaterial = new THREE.MeshStandardMaterial({
     color: 0xc0392b,
@@ -40,6 +40,26 @@ export class CombatVisuals {
 
   private readonly enemyVisuals = new Map<string, THREE.Group>();
   private readonly missileVisuals = new Map<string, MissileVisual>();
+  private enemyModelTemplate: THREE.Group | null = null;
+  private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
+    color: 0x34d399,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  private readonly lockMarker = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-0.45, -1, 0),
+      new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-1, -0.45, 0),
+      new THREE.Vector3(1, -1, 0), new THREE.Vector3(0.45, -1, 0),
+      new THREE.Vector3(1, -1, 0), new THREE.Vector3(1, -0.45, 0),
+      new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-0.45, 1, 0),
+      new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-1, 0.45, 0),
+      new THREE.Vector3(1, 1, 0), new THREE.Vector3(0.45, 1, 0),
+      new THREE.Vector3(1, 1, 0), new THREE.Vector3(1, 0.45, 0),
+    ]),
+    this.lockMarkerMaterial
+  );
   private readonly missileBodyGeometry = new THREE.CylinderGeometry(0.13, 0.18, 2.4, 8);
   private readonly missileNoseGeometry = new THREE.ConeGeometry(0.18, 0.65, 8);
   private readonly missileExhaustGeometry = new THREE.SphereGeometry(0.16, 6, 6);
@@ -55,14 +75,46 @@ export class CombatVisuals {
     opacity: 0.7,
   });
 
-  public update(combat: CombatFrame): void {
+  public setEnemyModel(model: THREE.Group): void {
+    this.enemyModelTemplate = model;
+  }
+
+  constructor() {
+    this.lockMarker.visible = false;
+    this.lockMarker.renderOrder = 10;
+    this.group.add(this.lockMarker);
+  }
+
+  private createEnemyJet(): THREE.Group {
+    const jet = this.enemyModelTemplate?.clone(true) ?? createFallbackEnemyJet();
+    const red = new THREE.Color(0x9f2525);
+    jet.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      const materials = sourceMaterials.map((source) => {
+        const material = source.clone();
+        if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
+          material.color.lerp(red, 0.28);
+        }
+        if (material instanceof THREE.MeshStandardMaterial) {
+          material.emissive.setHex(0x2a0505);
+          material.emissiveIntensity = 0.35;
+        }
+        return material;
+      });
+      object.material = Array.isArray(object.material) ? materials : materials[0];
+    });
+    return jet;
+  }
+
+  public update(combat: CombatFrame, camera: THREE.Camera): void {
     const activeEnemies = new Set(combat.enemies.map((enemy) => enemy.id));
     for (const [id, visual] of this.enemyVisuals) {
       if (activeEnemies.has(id)) continue;
       this.group.remove(visual);
       visual.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
-        object.geometry.dispose();
+        if (!this.enemyModelTemplate) object.geometry.dispose();
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         for (const material of materials) material.dispose();
       });
@@ -71,7 +123,7 @@ export class CombatVisuals {
     for (const enemy of combat.enemies) {
       let visual = this.enemyVisuals.get(enemy.id);
       if (!visual) {
-        visual = createEnemyJet();
+        visual = this.createEnemyJet();
         this.enemyVisuals.set(enemy.id, visual);
         this.group.add(visual);
       }
@@ -131,6 +183,18 @@ export class CombatVisuals {
       const positionAttribute = visual.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
       positionAttribute.needsUpdate = true;
       visual.trail.geometry.setDrawRange(offset / 3, visual.positions.length);
+    }
+
+    const lockedTarget = combat.enemies.find((enemy) => enemy.id === combat.lockedTargetId);
+    this.lockMarker.visible = Boolean(lockedTarget);
+    if (lockedTarget) {
+      this.lockMarker.position.set(lockedTarget.x, lockedTarget.y, lockedTarget.z);
+      this.lockMarker.quaternion.copy(camera.quaternion);
+      const targetPosition = new THREE.Vector3(lockedTarget.x, lockedTarget.y, lockedTarget.z);
+      const markerSize = THREE.MathUtils.clamp(camera.position.distanceTo(targetPosition) * 0.02, 16, 300);
+      this.lockMarker.scale.set(markerSize, markerSize, 1);
+      this.lockMarkerMaterial.color.setHex(combat.lockProgress >= 1 ? 0xfde047 : 0x34d399);
+      this.lockMarkerMaterial.opacity = combat.lockProgress >= 1 ? 1 : 0.65 + Math.sin(performance.now() / 120) * 0.25;
     }
   }
 }

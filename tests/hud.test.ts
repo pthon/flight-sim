@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { CombatFrame } from "../src/combat";
 import { FighterHud } from "../src/hud";
 
 test("stall warning blinks red only while stalled", () => {
@@ -61,7 +62,7 @@ test("stall warning blinks red only while stalled", () => {
     expect(rectangles[1].y).toBe(35);
 
     labels.length = 0;
-    hud.draw(snapshot, false, 2000, {
+    const combatFrame: CombatFrame = {
       enemies: [{
         id: "enemy-1", x: 0, y: 0, z: -5000, heading: 0, state: "ENGAGE", health: 1,
       }],
@@ -77,10 +78,21 @@ test("stall warning blinks red only while stalled", () => {
       score: 0,
       nearestThreatDistM: 1000,
       incomingBearingRad: 0,
-    });
+    };
+    hud.draw(snapshot, false, 2000, combatFrame);
     expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
     expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
+    expect(labels.some((label) => label.text === "MISSILE LOCKED - PRESS F")).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2100, {
+      ...combatFrame,
+      lockProgress: 0.5,
+      nearestThreatDistM: null,
+      incomingBearingRad: null,
+    });
+    expect(labels.some((label) => label.text === "ACQUIRING LOCK 50%")).toBe(true);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");

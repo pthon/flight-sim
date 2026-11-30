@@ -8,8 +8,6 @@ import {
 
 function playerSnapshot(): Float64Array {
   const snapshot = new Float64Array(18);
-  snapshot[1] = 2_000;
-  snapshot[5] = -250;
   snapshot[6] = 1;
   return snapshot;
 }
@@ -25,10 +23,18 @@ function step(
   }
 }
 
+function takeoffAndSpawnFirstWave(combat: CombatSystem, snapshot: Float64Array): void {
+  snapshot[1] = 100;
+  snapshot[5] = -250;
+  snapshot[10] = 250;
+  step(combat, snapshot, 0, 730);
+}
+
 test("target lock acquires enemies in the forward cone and cycles on a press edge", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
   step(combat, snapshot, 0, 132);
   const firstTarget = combat.getFrame(snapshot).lockedTargetId;
   expect(firstTarget).not.toBeNull();
@@ -36,7 +42,7 @@ test("target lock acquires enemies in the forward cone and cycles on a press edg
 
   step(combat, snapshot, BTN_LOCK_CYCLE);
   const nextTarget = combat.getFrame(snapshot).lockedTargetId;
-  expect(nextTarget).not.toBe(firstTarget);
+  expect(nextTarget).toBe(firstTarget);
   step(combat, snapshot, BTN_LOCK_CYCLE, 10);
   expect(combat.getFrame(snapshot).lockedTargetId).toBe(nextTarget);
 
@@ -51,6 +57,7 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
   step(combat, snapshot, 0, 132);
   step(combat, snapshot, BTN_MISSILE_FIRE);
   expect(combat.getFrame(snapshot).ammo).toBe(3);
@@ -65,7 +72,8 @@ test("enemy fighters fire guided missiles that trigger the incoming threat state
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
-  step(combat, snapshot, 0, 240);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 1_250);
   const frame = combat.getFrame(snapshot);
   expect(frame.missiles.some((missile) => missile.team === "enemy" && missile.targetId === "player")).toBe(true);
   expect(frame.nearestThreatDistM).not.toBeNull();
@@ -76,7 +84,8 @@ test("a flare diverts an approaching enemy missile", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
-  step(combat, snapshot, 0, 240);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 1_250);
   step(combat, snapshot, BTN_FLARE_DROP);
   expect(combat.getFrame(snapshot).flares).toBe(4);
 
@@ -94,9 +103,60 @@ test("unarmed aircraft cannot lock or fire and flares consume one countermeasure
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot, false);
-  step(combat, snapshot, 0, 180);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, BTN_LOCK_CYCLE);
   expect(combat.getFrame(snapshot).lockedTargetId).toBeNull();
   step(combat, snapshot, BTN_MISSILE_FIRE | BTN_FLARE_DROP);
   expect(combat.getFrame(snapshot).ammo).toBe(0);
   expect(combat.getFrame(snapshot).flares).toBe(0);
+});
+
+test("the first wave waits for takeoff and contains one enemy", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  step(combat, snapshot, 0, 600);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+
+  snapshot[1] = 100;
+  snapshot[5] = -250;
+  snapshot[10] = 250;
+  step(combat, snapshot, 0, 600);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 130);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
+});
+
+test("enemy waves progress from one to two to three aircraft as enemies are shot down", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 132);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
+  step(combat, snapshot, 0, 1_740);
+  expect(combat.getFrame(snapshot).score).toBe(1);
+
+  step(combat, snapshot, 0, 1_000);
+  const enemies = combat.getFrame(snapshot).enemies;
+  expect(enemies).toHaveLength(2);
+  const selected = combat.getFrame(snapshot).lockedTargetId;
+  step(combat, snapshot, BTN_LOCK_CYCLE);
+  expect(combat.getFrame(snapshot).lockedTargetId).not.toBe(selected);
+  step(combat, snapshot, 0, 132);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
+  step(combat, snapshot, 0, 1_740);
+  expect(combat.getFrame(snapshot).score).toBe(2);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
+
+  step(combat, snapshot, 0, 220);
+  step(combat, snapshot, 0, 132);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
+  step(combat, snapshot, 0, 1_740);
+  expect(combat.getFrame(snapshot).score).toBe(3);
+  step(combat, snapshot, 0, 1_000);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
 });

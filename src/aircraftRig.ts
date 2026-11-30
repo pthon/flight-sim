@@ -209,6 +209,10 @@ export class AircraftRig {
     return pending;
   }
 
+  public async cloneModel(config: AircraftConfig): Promise<THREE.Group> {
+    return (await this.loadModel(config)).clone(true);
+  }
+
   private normalizeModel(raw: THREE.Group, config: AircraftConfig): THREE.Group {
     const wrapper = new THREE.Group();
     const model = raw.clone(true);
@@ -277,6 +281,7 @@ export class AircraftRig {
 
       const mount = new THREE.Group();
       mount.position.set(side * (2.8 + row * 1.5), -0.55, row * 1.8);
+      mount.rotation.x = Math.PI;
       mount.add(body);
       rack.add(mount);
     }

@@ -11,7 +11,6 @@ const MAX_MISSILE_TURN_RATE = (80 * Math.PI) / 180;
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 18;
 const MISSILE_MAX_RANGE_M = 24_000;
-const MAX_ENEMIES = 3;
 const INITIAL_AMMO = 4;
 const INITIAL_FLARES = 5;
 
@@ -52,7 +51,6 @@ export interface CombatFrame {
 
 interface Enemy extends CombatContact {
   fireCooldown: number;
-  respawnTimer: number;
 }
 
 interface Missile extends CombatMissile {
@@ -148,6 +146,7 @@ export class CombatSystem {
   private readonly flares: Flare[] = [];
   private nextMissileId = 1;
   private nextFlareId = 1;
+  private nextEnemyId = 1;
   private previousCycle = false;
   private previousFire = false;
   private previousFlare = false;
@@ -159,6 +158,9 @@ export class CombatSystem {
   private playerHealth = 3;
   private score = 0;
   private isArmed = true;
+  private hasTakenOff = false;
+  private wave = 0;
+  private waveSpawnTimer: number | null = null;
 
   public reset(snapshot: Float64Array, isArmed = true): void {
     this.enemies.length = 0;
@@ -166,6 +168,7 @@ export class CombatSystem {
     this.flares.length = 0;
     this.nextMissileId = 1;
     this.nextFlareId = 1;
+    this.nextEnemyId = 1;
     this.previousCycle = false;
     this.previousFire = false;
     this.previousFlare = false;
@@ -177,26 +180,9 @@ export class CombatSystem {
     this.playerHealth = 3;
     this.score = 0;
     this.isArmed = isArmed;
-
-    const forward = playerForward(snapshot);
-    const right = rotateByQuaternion(1, 0, 0, snapshot);
-    for (let i = 0; i < MAX_ENEMIES; i++) {
-      const offset = (i - 1) * 1_500;
-      const x = snapshot[0] + forward.x * 8_500 + right.x * offset;
-      const y = Math.max(snapshot[1] + 1_000 + i * 250, 1_200);
-      const z = snapshot[2] + forward.z * 8_500 + right.z * offset;
-      this.enemies.push({
-        id: `enemy-${i + 1}`,
-        x,
-        y,
-        z,
-        heading: headingOf(snapshot[0] - x, snapshot[2] - z),
-        state: "PATROL",
-        health: 1,
-        fireCooldown: 1.5 + i * 1.25,
-        respawnTimer: 0,
-      });
-    }
+    this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
+    this.wave = 0;
+    this.waveSpawnTimer = this.hasTakenOff ? 8 : null;
   }
 
   public step(
@@ -223,6 +209,8 @@ export class CombatSystem {
     this.fireEnemyMissiles(snapshot);
     this.updateFlares(h);
     this.updateMissiles(h, snapshot);
+    this.removeDestroyedEnemies();
+    this.updateWave(h, snapshot, groundHeight);
   }
 
   public getFrame(snapshot: Float64Array): CombatFrame {
@@ -276,6 +264,7 @@ export class CombatSystem {
       return;
     }
     const currentIndex = candidates.findIndex((enemy) => enemy.id === this.lockTargetId);
+    if (candidates.length === 1 && currentIndex === 0) return;
     this.lockIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % candidates.length;
     this.lockTargetId = candidates[this.lockIndex].id;
     this.lockProgress = 0;
@@ -364,11 +353,7 @@ export class CombatSystem {
     groundHeight: (x: number, z: number) => number
   ): void {
     for (const enemy of this.enemies) {
-      if (enemy.health <= 0) {
-        enemy.respawnTimer -= dt;
-        if (enemy.respawnTimer <= 0) this.respawnEnemy(enemy, snapshot);
-        continue;
-      }
+      if (enemy.health <= 0) continue;
 
       enemy.fireCooldown -= dt;
       const dx = snapshot[0] - enemy.x;
@@ -390,6 +375,70 @@ export class CombatSystem {
       enemy.z += -Math.cos(enemy.heading) * speed * dt;
       enemy.y += Math.max(-35, Math.min(35, snapshot[1] - enemy.y)) * dt;
       enemy.y = Math.max(enemy.y, groundHeight(enemy.x, enemy.z) + 120);
+    }
+  }
+
+  private updateWave(
+    dt: number,
+    snapshot: Float64Array,
+    groundHeight: (x: number, z: number) => number
+  ): void {
+    if (!this.hasTakenOff) {
+      const terrainHeight = groundHeight(snapshot[0], snapshot[2]);
+      if (snapshot[1] > terrainHeight + 30 && snapshot[10] > 70) {
+        this.hasTakenOff = true;
+        this.waveSpawnTimer = 6;
+      }
+    }
+    if (!this.hasTakenOff) return;
+
+    if (this.wave === 0) {
+      this.waveSpawnTimer = (this.waveSpawnTimer ?? 6) - dt;
+      if (this.waveSpawnTimer <= 0) this.spawnWave(1, snapshot, groundHeight);
+      return;
+    }
+    if (this.enemies.length > 0 || this.wave >= 3) {
+      this.waveSpawnTimer = null;
+      return;
+    }
+    this.waveSpawnTimer = (this.waveSpawnTimer ?? 8) - dt;
+    if (this.waveSpawnTimer <= 0) this.spawnWave(this.wave + 1, snapshot, groundHeight);
+  }
+
+  private spawnWave(
+    wave: number,
+    snapshot: Float64Array,
+    groundHeight: (x: number, z: number) => number
+  ): void {
+    this.wave = wave;
+    this.waveSpawnTimer = null;
+    const forward = playerForward(snapshot);
+    const right = rotateByQuaternion(1, 0, 0, snapshot);
+    const enemyCount = wave;
+    for (let i = 0; i < enemyCount; i++) {
+      const offset = (i - (enemyCount - 1) / 2) * 1_800;
+      const x = snapshot[0] + forward.x * 12_000 + right.x * offset;
+      const z = snapshot[2] + forward.z * 12_000 + right.z * offset;
+      const y = Math.max(
+        snapshot[1] + 1_000 + (i - (enemyCount - 1) / 2) * 250,
+        groundHeight(x, z) + 1_200
+      );
+      this.enemies.push({
+        id: `enemy-${this.nextEnemyId++}`,
+        x,
+        y,
+        z,
+        heading: headingOf(snapshot[0] - x, snapshot[2] - z),
+        state: "PATROL",
+        health: 1,
+        fireCooldown: 10,
+      });
+    }
+  }
+
+  private removeDestroyedEnemies(): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (this.enemies[i].health <= 0) this.enemies.splice(i, 1);
     }
   }
 
@@ -494,7 +543,6 @@ export class CombatSystem {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
           if (enemy && enemy.health > 0) {
             enemy.health = 0;
-            enemy.respawnTimer = 8;
             this.score++;
           }
         } else if (missile.targetId === "player") {
@@ -507,18 +555,4 @@ export class CombatSystem {
     }
   }
 
-  private respawnEnemy(enemy: Enemy, snapshot: Float64Array): void {
-    const forward = rotateByQuaternion(0, 0, -1, snapshot);
-    const right = rotateByQuaternion(1, 0, 0, snapshot);
-    const index = Number(enemy.id.slice(-1)) - 1;
-    const offset = (index - 1) * 1_500;
-    enemy.x = snapshot[0] + forward.x * 14_000 + right.x * offset;
-    enemy.y = Math.max(snapshot[1] + 1_500, 1_700);
-    enemy.z = snapshot[2] + forward.z * 14_000 + right.z * offset;
-    enemy.heading = headingOf(snapshot[0] - enemy.x, snapshot[2] - enemy.z);
-    enemy.health = 1;
-    enemy.fireCooldown = 3;
-    enemy.state = "PATROL";
-    enemy.respawnTimer = 0;
-  }
 }

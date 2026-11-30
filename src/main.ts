@@ -125,6 +125,7 @@ async function start(): Promise<void> {
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
+  await renderer.loadCombatAircraft();
   sim.setAircraft(configs.f22.physics, currentStartMode(), renderer.startPosition);
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);

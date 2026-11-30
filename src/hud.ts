@@ -177,6 +177,23 @@ export class FighterHud {
       ctx.textAlign = "start";
     }
 
+    if (combat.lockedTargetId) {
+      const locked = combat.lockProgress >= 1;
+      ctx.fillStyle = locked ? "#fde047" : "#6ee7b7";
+      ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        locked ? "MISSILE LOCKED - PRESS F" : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
+        width / 2,
+        67
+      );
+      ctx.fillStyle = "rgba(10, 20, 32, 0.9)";
+      ctx.fillRect(width / 2 - 86, 74, 172, 5);
+      ctx.fillStyle = locked ? "#fde047" : "#34d399";
+      ctx.fillRect(width / 2 - 86, 74, 172 * combat.lockProgress, 5);
+      ctx.textAlign = "start";
+    }
+
     ctx.fillStyle = "#a7f3d0";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";

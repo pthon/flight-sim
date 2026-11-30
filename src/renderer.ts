@@ -173,6 +173,10 @@ export class FlightRenderer {
     await this.rig.setPreset(this.configs[preset]);
   }
 
+  public async loadCombatAircraft(): Promise<void> {
+    this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35a));
+  }
+
   public get collisionWorld(): CollisionWorld {
     return this.mapCtrl;
   }
@@ -242,7 +246,7 @@ export class FlightRenderer {
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
     if (combat) {
-      this.combatVisuals.update(combat);
+      this.combatVisuals.update(combat, this.camera);
       this.rig.setMissilesRemaining(combat.ammo);
     }
 
