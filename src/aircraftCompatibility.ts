@@ -1,4 +1,5 @@
 import type { AircraftConfig, LaunchSiteId } from "./aircraftConfig";
+import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
 import type { MapPresetId } from "./maps";
 import type { StartMode } from "./sim";
 
@@ -9,9 +10,10 @@ function launchSiteForMap(map: MapPresetId): LaunchSiteId {
 export function getStartCompatibilityError(
   aircraft: Pick<AircraftConfig, "displayName" | "gameplay">,
   map: MapPresetId,
-  startMode: StartMode
+  startMode: StartMode,
+  features: Readonly<SimulationFeatures> = SIMULATION_FEATURES
 ): string | null {
-  if (startMode !== "ground") return null;
+  if (!features.enforceLaunchCompatibility || startMode !== "ground") return null;
 
   const launchSite = launchSiteForMap(map);
   if (aircraft.gameplay.launchSites.includes(launchSite)) return null;

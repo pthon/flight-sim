@@ -3,7 +3,7 @@
   "displayName": "F-35A Lightning II",
   "gameplay": {
     "role": "fighter",
-    "launchSites": ["runway"]
+    "launchSites": ["runway", "carrier"]
   },
   "modelFile": "F35A Lightning II CAS/f-35a_lightning_ii_cas_2__usaf_warno_mod.glb",
   "targetMaxDimensionMeters": 15.7,

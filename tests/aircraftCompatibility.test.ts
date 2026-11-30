@@ -14,17 +14,25 @@ test("runway-only aircraft can ground-start on a runway map", () => {
   expect(getStartCompatibilityError(f22, "ocean", "ground")).toBeNull();
 });
 
-test("runway-only aircraft cannot ground-start from a carrier", () => {
+test("runway-only aircraft cannot ground-start from a carrier when compatibility is enforced", () => {
   expect(getStartCompatibilityError(f22, "carrier", "ground")).toContain(
     "cannot start from an aircraft carrier"
   );
+});
+
+test("launch compatibility can be disabled for physical-behavior experiments", () => {
+  expect(
+    getStartCompatibilityError(f22, "carrier", "ground", {
+      enforceLaunchCompatibility: false,
+    })
+  ).toBeNull();
 });
 
 test("airborne starts do not require a supported launch site", () => {
   expect(getStartCompatibilityError(f22, "carrier", "fl100")).toBeNull();
 });
 
-test("carrier-capable aircraft can ground-start from a carrier", () => {
+test("aircraft configured for carrier launch can ground-start from a carrier", () => {
   const carrierAircraft = {
     ...f22,
     gameplay: {

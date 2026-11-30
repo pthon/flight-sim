@@ -1,6 +1,7 @@
 import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
+import { SIMULATION_FEATURES } from "./features";
 import { AircraftAudio } from "./aircraftAudio";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
@@ -128,7 +129,8 @@ async function start(): Promise<void> {
     const error = getStartCompatibilityError(
       configs[currentPreset()],
       currentMap(),
-      currentStartMode()
+      currentStartMode(),
+      SIMULATION_FEATURES
     );
     if (!error) return true;
 

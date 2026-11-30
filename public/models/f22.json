@@ -3,7 +3,7 @@
   "displayName": "F-22 Raptor",
   "gameplay": {
     "role": "fighter",
-    "launchSites": ["runway"]
+    "launchSites": ["runway", "carrier"]
   },
   "modelFile": "f22-raptor.glb",
   "targetMaxDimensionMeters": 18.9,
