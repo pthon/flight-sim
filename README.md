@@ -38,7 +38,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - **Q / E** or **Page Up / Page Down**: yaw
 - **Shift / Ctrl**: increase / decrease throttle
 - **B**: toggle afterburner (F-22 preset)
-- **T / F / G**: cycle target, fire a missile at a locked target, and release a flare (F-22 and F-35A)
+- **T / F / G**: cycle target, fire a missile at a locked target, and release a flare (F-22 and F-35A). Left-click also fires.
 - **Mobile landscape**: use the left thumbstick for pitch and roll, the **AF** button for afterburner, and the thrust slider for engine power. The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.
 - **R**: reset the selected aircraft
 - **Hold Space and move the mouse**: orbit the camera. Release Space to return to the selected rear or front view. Flight controls remain active during free view.
@@ -50,7 +50,7 @@ Use the aircraft selector to switch between presets. This is an early prototype:
 
 Runway and terrain landings are safe with descent speed at or below 5 m/s, pitch within 20°, and bank within 15°. Harder or more tilted touchdowns, water impacts, and building strikes cause a crash and explosion. The aircraft stops after a crash; click or tap the crash screen, press **R**, or use **Reset** to fly again. Collision detection approximates the aircraft with a ground clearance and a building collision radius.
 
-The HUD shows a heading-up radar with enemy aircraft and target-lock progress, plus a bracket around the selected target and an acquisition/locked cue. The F-22 and F-35A carry four AIM-120 missiles and five flares; acquire a target within the forward 30° seeker cone and 18 km, then press **F** to fire. A single F-35 enemy appears after takeoff; destroying it advances the encounter to waves of two and then three F-35s. Enemy fighters can launch guided missiles; the radar, **MISSILE INCOMING** banner, and warning tone indicate an active threat. A missile hit damages the player, and three hits cause a crash. Aircraft without a missile loadout still face enemy fighters but cannot lock or fire weapons.
+The HUD shows a heading-up radar with enemy aircraft and target-lock progress, plus a bracket around the selected target and an acquisition/locked cue. It also tracks kills and briefly flashes **HIT CONFIRMED** after a successful shot. The F-22 and F-35A carry four AIM-120 missiles and five visible flares; acquire a target within the forward 30° seeker cone and 18 km, then press **F** or left-click to fire. A single F-35 enemy appears after takeoff; destroying it advances the encounter to waves of two and then three F-35s. Enemy fighters can launch guided missiles; the radar, **MISSILE INCOMING** banner, and warning tone indicate an active threat. A missile hit damages the player, and three hits cause a crash. Aircraft without a missile loadout still face enemy fighters but cannot lock or fire weapons.
 
 The HUD flashes a red **STALL** warning and the alarm sounds continuously when the aircraft exceeds its critical angle of attack. Aircraft physics configurations may optionally specify `stallAoADeg`, `clMax`, and `aspectRatio`; otherwise approximate defaults are used.
 

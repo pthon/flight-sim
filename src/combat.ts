@@ -36,15 +36,25 @@ export interface CombatMissile {
   vz: number;
 }
 
+export interface CombatFlare {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+}
+
 export interface CombatFrame {
   enemies: readonly CombatContact[];
   missiles: readonly CombatMissile[];
+  flareEffects: readonly CombatFlare[];
   lockedTargetId: string | null;
   lockProgress: number;
   ammo: number;
   flares: number;
   playerHealth: number;
   score: number;
+  hitConfirmedRemainingSec: number;
   nearestThreatDistM: number | null;
   incomingBearingRad: number | null;
 }
@@ -157,6 +167,7 @@ export class CombatSystem {
   private flaresRemaining = INITIAL_FLARES;
   private playerHealth = 3;
   private score = 0;
+  private hitConfirmedRemainingSec = 0;
   private isArmed = true;
   private hasTakenOff = false;
   private wave = 0;
@@ -179,6 +190,7 @@ export class CombatSystem {
     this.flaresRemaining = isArmed ? INITIAL_FLARES : 0;
     this.playerHealth = 3;
     this.score = 0;
+    this.hitConfirmedRemainingSec = 0;
     this.isArmed = isArmed;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
@@ -193,6 +205,7 @@ export class CombatSystem {
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
+    this.hitConfirmedRemainingSec = Math.max(0, this.hitConfirmedRemainingSec - h);
 
     const cycle = (buttons & BTN_LOCK_CYCLE) !== 0;
     const fire = (buttons & BTN_MISSILE_FIRE) !== 0;
@@ -239,12 +252,14 @@ export class CombatSystem {
       missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz }) => ({
         id, team, targetId, x, y, z, vx, vy, vz,
       })),
+      flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
       ammo: this.ammo,
       flares: this.flaresRemaining,
       playerHealth: this.playerHealth,
       score: this.score,
+      hitConfirmedRemainingSec: this.hitConfirmedRemainingSec,
       nearestThreatDistM,
       incomingBearingRad,
     };
@@ -544,6 +559,7 @@ export class CombatSystem {
           if (enemy && enemy.health > 0) {
             enemy.health = 0;
             this.score++;
+            this.hitConfirmedRemainingSec = 2.5;
           }
         } else if (missile.targetId === "player") {
           this.playerHealth = Math.max(0, this.playerHealth - 1);

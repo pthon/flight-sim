@@ -13,6 +13,7 @@ export interface ControlFrame extends NormalizedFlightControls {
   buttons: number;
   throttle: number | undefined;
   mouseControlEnabled: boolean;
+  mouseFireRequested: boolean;
   freeView: {
     active: boolean;
     yaw: number;
@@ -55,6 +56,7 @@ export class KeyboardStick {
   private freeViewPitch = 0;
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
+  private mouseFireRequested = false;
   private mouseControlEnabled = false;
   private touchPitch = 0;
   private touchRoll = 0;
@@ -112,6 +114,9 @@ export class KeyboardStick {
         this.mouseDeltaY += e.movementY;
       }
     });
+    mouseTarget.addEventListener("mousedown", (event) => {
+      if ((event as MouseEvent).button === 0) this.mouseFireRequested = true;
+    });
 
     window.addEventListener("blur", () => {
       this.keys.clear();
@@ -121,6 +126,7 @@ export class KeyboardStick {
       this.abLatched = false;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
+      this.mouseFireRequested = false;
       this.resetFreeView();
     });
 
@@ -208,6 +214,8 @@ export class KeyboardStick {
   }
 
   public sample(dt: number): ControlFrame {
+    const mouseFireRequested = this.mouseFireRequested;
+    this.mouseFireRequested = false;
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const rollR = this.keys.has("KeyD") || this.keys.has("ArrowRight");
     const thrUp = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
@@ -250,6 +258,7 @@ export class KeyboardStick {
       buttons,
       throttle: this.touchThrottle,
       mouseControlEnabled: this.mouseControlEnabled,
+      mouseFireRequested,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,

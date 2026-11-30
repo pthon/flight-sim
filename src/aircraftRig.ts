@@ -280,7 +280,7 @@ export class AircraftRig {
       body.position.sub(center);
 
       const mount = new THREE.Group();
-      mount.position.set(side * (2.8 + row * 1.5), -0.55, row * 1.8);
+      mount.position.set(side * (2.8 + row * 1.5), -1.9, row * 1.8);
       mount.rotation.x = Math.PI;
       mount.add(body);
       rack.add(mount);

@@ -51,6 +51,41 @@ test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {
   }
 });
 
+test("left-click missile fire is queued as a one-shot request", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  type InputEvent = {
+    code: string;
+    movementX: number;
+    movementY: number;
+    button: number;
+    preventDefault(): void;
+  };
+  const handlers = new Map<string, (event: InputEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      addEventListener: (name: string, handler: (event: InputEvent) => void) => handlers.set(name, handler),
+    },
+  });
+  const emitMouseDown = (button: number) =>
+    handlers.get("mousedown")?.({
+      code: "", movementX: 0, movementY: 0, button, preventDefault() {},
+    });
+  try {
+    const stick = new KeyboardStick();
+    emitMouseDown(0);
+    const click = stick.sample(1);
+    expect(click.mouseFireRequested).toBe(true);
+    expect(click.buttons & BTN_MISSILE_FIRE).toBe(0);
+    expect(stick.sample(1).mouseFireRequested).toBe(false);
+    emitMouseDown(2);
+    expect(stick.sample(1).mouseFireRequested).toBe(false);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("WASD and arrows control the aircraft, not the camera, while Space is held", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   const handlers = new Map<string, (event: { code: string; preventDefault(): void }) => void>();

@@ -194,12 +194,27 @@ export class FighterHud {
       ctx.textAlign = "start";
     }
 
+    if (combat.hitConfirmedRemainingSec > 0) {
+      const pulse = (Math.sin(now / 70) + 1) / 2;
+      const bannerWidth = 224 + pulse * 24;
+      ctx.fillStyle = "rgba(35, 28, 4, 0.9)";
+      ctx.strokeStyle = pulse > 0.5 ? "#fde047" : "#fbbf24";
+      ctx.lineWidth = 2;
+      ctx.fillRect(width / 2 - bannerWidth / 2, height / 2 + 88, bannerWidth, 46);
+      ctx.strokeRect(width / 2 - bannerWidth / 2, height / 2 + 88, bannerWidth, 46);
+      ctx.fillStyle = "#fde047";
+      ctx.font = "bold 18px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("HIT CONFIRMED", width / 2, height / 2 + 117);
+      ctx.textAlign = "start";
+    }
+
     ctx.fillStyle = "#a7f3d0";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";
     ctx.fillText("RADAR 15 KM", cx, cy + radius + 13);
     ctx.fillText(
-      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}  FLR ${combat.flares}  HULL ${combat.playerHealth}  K ${combat.score}`,
+      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
       width / 2,
       height - 20
     );

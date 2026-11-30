@@ -70,12 +70,14 @@ test("stall warning blinks red only while stalled", () => {
         id: "missile-1", team: "enemy", targetId: "player",
         x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: 700,
       }],
+      flareEffects: [],
       lockedTargetId: "enemy-1",
       lockProgress: 1,
       ammo: 3,
       flares: 4,
       playerHealth: 3,
       score: 0,
+      hitConfirmedRemainingSec: 1.8,
       nearestThreatDistM: 1000,
       incomingBearingRad: 0,
     };
@@ -84,6 +86,8 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
     expect(labels.some((label) => label.text === "MISSILE LOCKED - PRESS F")).toBe(true);
+    expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
+    expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
 
     labels.length = 0;
     hud.draw(snapshot, false, 2100, {

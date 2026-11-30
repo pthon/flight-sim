@@ -10,7 +10,7 @@ import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
 import type { ScenePresetId } from "./scenes";
-import { FlightSim, type StartMode } from "./sim";
+import { BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 
@@ -365,6 +365,7 @@ async function start(): Promise<void> {
   const fixedDt = 1 / 120;
   let accumulator = 0;
   let lastTime = performance.now();
+  let pendingMouseFire = false;
 
   function frame(now: number): void {
     const rawDt = Math.min((now - lastTime) / 1000, 0.1);
@@ -372,13 +373,16 @@ async function start(): Promise<void> {
     accumulator += rawDt;
 
     const ctrl = stick.sample(rawDt);
+    pendingMouseFire ||= ctrl.mouseFireRequested;
     while (accumulator >= fixedDt) {
       if (!crashed) {
         previous.set(sim.snapshot);
         const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
-        combat.step(fixedDt, sim.snapshot, ctrl.buttons, (x, z) => world.groundHeight(x, z));
+        const combatButtons = ctrl.buttons | (pendingMouseFire ? BTN_MISSILE_FIRE : 0);
+        combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
+        pendingMouseFire = false;
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact
@@ -393,6 +397,7 @@ async function start(): Promise<void> {
       }
       accumulator -= fixedDt;
     }
+    if (crashed) pendingMouseFire = false;
 
     const combatFrame = combat.getFrame(sim.snapshot);
     combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);

@@ -64,8 +64,17 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   expect(combat.getFrame(snapshot).missiles.filter((missile) => missile.team === "player")).toHaveLength(1);
   step(combat, snapshot, BTN_MISSILE_FIRE, 240);
   expect(combat.getFrame(snapshot).ammo).toBe(3);
-  step(combat, snapshot, 0, 1_740);
+  let hitConfirmed = false;
+  for (let i = 0; i < 1_740; i++) {
+    step(combat, snapshot);
+    const frame = combat.getFrame(snapshot);
+    if (frame.score > 0) {
+      hitConfirmed = frame.hitConfirmedRemainingSec > 0;
+      break;
+    }
+  }
   expect(combat.getFrame(snapshot).score).toBe(1);
+  expect(hitConfirmed).toBe(true);
 });
 
 test("enemy fighters fire guided missiles that trigger the incoming threat state", () => {
@@ -88,6 +97,7 @@ test("a flare diverts an approaching enemy missile", () => {
   step(combat, snapshot, 0, 1_250);
   step(combat, snapshot, BTN_FLARE_DROP);
   expect(combat.getFrame(snapshot).flares).toBe(4);
+  expect(combat.getFrame(snapshot).flareEffects).toHaveLength(1);
 
   let diverted = false;
   for (let i = 0; i < 1_500 && !diverted; i++) {

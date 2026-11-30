@@ -8,6 +8,14 @@ interface MissileVisual {
   buffer: Float32Array;
 }
 
+interface FlareVisual {
+  core: THREE.Mesh;
+  glow: THREE.Sprite;
+  trail: THREE.Line;
+  positions: THREE.Vector3[];
+  buffer: Float32Array;
+}
+
 function createFallbackEnemyJet(): THREE.Group {
   const jet = new THREE.Group();
   const bodyMaterial = new THREE.MeshStandardMaterial({
@@ -40,6 +48,7 @@ export class CombatVisuals {
 
   private readonly enemyVisuals = new Map<string, THREE.Group>();
   private readonly missileVisuals = new Map<string, MissileVisual>();
+  private readonly flareVisuals = new Map<string, FlareVisual>();
   private enemyModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
@@ -73,6 +82,11 @@ export class CombatVisuals {
     color: 0xff9f43,
     transparent: true,
     opacity: 0.7,
+  });
+  private readonly flareCoreGeometry = new THREE.SphereGeometry(0.55, 8, 8);
+  private readonly flareCoreMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffc64a,
+    toneMapped: false,
   });
 
   public setEnemyModel(model: THREE.Group): void {
@@ -179,6 +193,69 @@ export class CombatVisuals {
         visual.buffer[offset + i * 3] = position.x;
         visual.buffer[offset + i * 3 + 1] = position.y;
         visual.buffer[offset + i * 3 + 2] = position.z;
+      }
+      const positionAttribute = visual.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
+      positionAttribute.needsUpdate = true;
+      visual.trail.geometry.setDrawRange(offset / 3, visual.positions.length);
+    }
+
+    const activeFlares = new Set(combat.flareEffects.map((flare) => flare.id));
+    for (const [id, visual] of this.flareVisuals) {
+      if (activeFlares.has(id)) continue;
+      this.group.remove(visual.core, visual.glow, visual.trail);
+      visual.glow.material.dispose();
+      visual.trail.geometry.dispose();
+      const trailMaterials = Array.isArray(visual.trail.material)
+        ? visual.trail.material
+        : [visual.trail.material];
+      for (const material of trailMaterials) material.dispose();
+      this.flareVisuals.delete(id);
+    }
+    for (const flare of combat.flareEffects) {
+      let visual = this.flareVisuals.get(flare.id);
+      if (!visual) {
+        const core = new THREE.Mesh(this.flareCoreGeometry, this.flareCoreMaterial);
+        const glowMaterial = new THREE.SpriteMaterial({
+          color: 0xff7b22,
+          transparent: true,
+          opacity: 0.8,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const glow = new THREE.Sprite(glowMaterial);
+        const buffer = new Float32Array(20 * 3);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(buffer, 3));
+        const trail = new THREE.Line(
+          geometry,
+          new THREE.LineBasicMaterial({
+            color: 0xffa52f,
+            transparent: true,
+            opacity: 0.72,
+            depthWrite: false,
+          })
+        );
+        visual = { core, glow, trail, positions: [], buffer };
+        this.flareVisuals.set(flare.id, visual);
+        this.group.add(core, glow, trail);
+      }
+
+      const position = new THREE.Vector3(flare.x, flare.y, flare.z);
+      visual.core.position.copy(position);
+      visual.glow.position.copy(position);
+      const fade = Math.max(0.15, 1 - flare.age / 6);
+      visual.glow.material.opacity = 0.8 * fade;
+      visual.glow.scale.setScalar(4 + Math.sin(flare.age * 20) * 0.5);
+      visual.core.scale.setScalar(0.8 + fade * 0.4);
+      visual.positions.push(position.clone());
+      if (visual.positions.length > visual.buffer.length / 3) visual.positions.shift();
+      const offset = (visual.buffer.length / 3 - visual.positions.length) * 3;
+      for (let i = 0; i < visual.positions.length; i++) {
+        const point = visual.positions[i];
+        visual.buffer[offset + i * 3] = point.x;
+        visual.buffer[offset + i * 3 + 1] = point.y;
+        visual.buffer[offset + i * 3 + 2] = point.z;
       }
       const positionAttribute = visual.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
       positionAttribute.needsUpdate = true;
