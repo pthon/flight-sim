@@ -58,6 +58,7 @@ export class CombatVisuals {
   private readonly missileVisuals = new Map<string, MissileVisual>();
   private readonly flareVisuals = new Map<string, FlareVisual>();
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
+  private readonly enemyExplosionPool: Explosion[] = [];
   private enemyModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
@@ -125,6 +126,7 @@ export class CombatVisuals {
     this.lockMarker.visible = false;
     this.lockMarker.renderOrder = 10;
     this.group.add(this.lockMarker);
+    this.enemyExplosionPool.push(new Explosion());
   }
 
   private createEnemyJet(): THREE.Group {
@@ -303,13 +305,14 @@ export class CombatVisuals {
     for (const [id, visual] of this.enemyExplosionVisuals) {
       if (activeExplosions.has(id)) continue;
       this.group.remove(visual.effect.group);
-      visual.effect.dispose();
+      visual.effect.reset();
+      this.enemyExplosionPool.push(visual.effect);
       this.enemyExplosionVisuals.delete(id);
     }
     for (const explosion of combat.enemyExplosions) {
       let visual = this.enemyExplosionVisuals.get(explosion.id);
       if (!visual) {
-        const effect = new Explosion();
+        const effect = this.enemyExplosionPool.pop() ?? new Explosion();
         effect.start(explosion.x, explosion.y, explosion.z, 18.9);
         visual = { effect };
         this.enemyExplosionVisuals.set(explosion.id, visual);

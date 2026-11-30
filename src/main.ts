@@ -199,6 +199,7 @@ async function start(): Promise<void> {
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
   await renderer.loadCombatAircraft();
+  await renderer.prewarmCrashEffects();
   sim.setAircraft(
     initialAircraft.physics,
     currentStartMode(),

@@ -101,3 +101,10 @@ test("explosion expands, fades, and resets for subsequent crashes", () => {
   explosion.reset();
   expect(explosion.group.visible).toBe(false);
 });
+
+test("explosions share geometry to avoid repeated GPU uploads", () => {
+  const first = new Explosion();
+  const second = new Explosion();
+  expect((first.group.children[0] as THREE.Mesh).geometry)
+    .toBe((second.group.children[0] as THREE.Mesh).geometry);
+});

@@ -177,6 +177,31 @@ export class FlightRenderer {
     this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35a));
   }
 
+  public async prewarmCrashEffects(): Promise<void> {
+    const warmupScene = new THREE.Scene();
+    const warmupCamera = new THREE.PerspectiveCamera(65, 1, 0.1, 1000);
+    warmupCamera.position.z = 100;
+    warmupCamera.lookAt(0, 0, 0);
+    const renderTarget = new THREE.WebGLRenderTarget(1, 1);
+    const previousRenderTarget = this.renderer.getRenderTarget();
+    const parent = this.explosion.group.parent;
+
+    this.explosion.start(0, 0, 0, this.configs.f22.targetMaxDimensionMeters);
+    parent?.remove(this.explosion.group);
+    warmupScene.add(this.explosion.group);
+    try {
+      await this.renderer.compileAsync(warmupScene, warmupCamera);
+      this.renderer.setRenderTarget(renderTarget);
+      this.renderer.render(warmupScene, warmupCamera);
+    } finally {
+      this.renderer.setRenderTarget(previousRenderTarget);
+      warmupScene.remove(this.explosion.group);
+      parent?.add(this.explosion.group);
+      this.explosion.reset();
+      renderTarget.dispose();
+    }
+  }
+
   public get collisionWorld(): CollisionWorld {
     return this.mapCtrl;
   }
