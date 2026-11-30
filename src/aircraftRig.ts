@@ -33,6 +33,57 @@ function createFlameGeometry(
   return geometry;
 }
 
+function createRippleFlameMaterial(color: number, opacity: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(color) },
+      uOpacity: { value: opacity },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewPosition;
+      void main() {
+        vUv = uv;
+        vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+        vViewNormal = normalize(normalMatrix * normal);
+        vViewPosition = viewPosition.xyz;
+        gl_Position = projectionMatrix * viewPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewPosition;
+      void main() {
+        float phase = vUv.y * 34.0 - uTime * 8.0
+          + sin(vUv.x * 6.28318 + uTime * 1.7) * 1.3;
+        float ripple = 0.5 + 0.5 * cos(phase);
+        float diamond = smoothstep(0.2, 0.86, ripple);
+        float shimmer = 0.9 + 0.1 * sin(vUv.y * 100.0 - uTime * 18.0
+          + sin(vUv.x * 12.56636 + uTime * 2.4) * 1.5);
+        float facing = abs(dot(normalize(vViewNormal), normalize(-vViewPosition)));
+        float edgeFade = 0.2 + facing * 0.8;
+        float endFade = smoothstep(0.0, 0.07, vUv.y)
+          * (1.0 - smoothstep(0.9, 1.0, vUv.y));
+        float alpha = uOpacity * endFade * edgeFade * shimmer
+          * (0.25 + diamond * 0.75);
+        vec3 flameColor = uColor * (0.55 + diamond * 0.75);
+        gl_FragColor = vec4(flameColor, alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+}
+
 export class AircraftRig {
   public readonly root = new THREE.Group();
 
@@ -47,10 +98,11 @@ export class AircraftRig {
   private plumeGeometry: THREE.ConeGeometry | null = null;
   private plumeCoreGeometry: THREE.ConeGeometry | null = null;
   private plumeMaterial: THREE.Material | null = null;
-  private plumeCoreMaterial: THREE.MeshBasicMaterial | null = null;
+  private plumeCoreMaterial: THREE.Material | null = null;
   private plumeTime = 0;
   private hasAfterburner = false;
   private animatedAfterburner = false;
+  private f35Afterburner = false;
   private activePreset: AircraftPresetId | null = null;
   private targetMaxDimensionMeters = 18.9;
 
@@ -107,16 +159,19 @@ export class AircraftRig {
     this.plumeMaterial = null;
     this.plumeCoreMaterial = null;
     this.hasAfterburner = config.physics.abThrustN > 0;
-    this.animatedAfterburner = config.id === "f22";
+    this.f35Afterburner = config.id === "f35a";
+    this.animatedAfterburner = config.id === "f22" || this.f35Afterburner;
 
     if (config.exhaust.count === 0) return;
 
     this.plumeGeometry = createFlameGeometry(
-      this.animatedAfterburner ? 0.4 : 0.75,
-      this.animatedAfterburner ? 3.6 : 5.5,
+      this.f35Afterburner ? 0.72 : this.animatedAfterburner ? 0.4 : 0.75,
+      this.f35Afterburner ? 5.5 : this.animatedAfterburner ? 3.6 : 5.5,
       this.animatedAfterburner
     );
-    this.plumeMaterial = this.animatedAfterburner
+    this.plumeMaterial = this.f35Afterburner
+      ? createRippleFlameMaterial(0x4ab7ff, 0.58)
+      : this.animatedAfterburner
       ? new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
@@ -169,15 +224,21 @@ export class AircraftRig {
         opacity: 0.85,
       });
     if (this.animatedAfterburner) {
-      this.plumeCoreGeometry = createFlameGeometry(0.22, 3.6, true);
-      this.plumeCoreMaterial = new THREE.MeshBasicMaterial({
-        color: 0xffe4ac,
-        transparent: true,
-        opacity: 0.42,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      });
+      this.plumeCoreGeometry = createFlameGeometry(
+        this.f35Afterburner ? 0.24 : 0.22,
+        this.f35Afterburner ? 4.1 : 3.6,
+        true
+      );
+      this.plumeCoreMaterial = this.f35Afterburner
+        ? createRippleFlameMaterial(0xff5a12, 0.82)
+        : new THREE.MeshBasicMaterial({
+          color: 0xffe4ac,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        });
     }
 
     const firstX = -((config.exhaust.count - 1) * config.exhaust.spacingX) * 0.5;
@@ -372,50 +433,65 @@ export class AircraftRig {
     if (this.rudR) this.rudR.rotation.y = rudderAngle;
 
     const throttle = Math.max(0, Math.min(1, throttleEff));
-    const showPlumes = this.hasAfterburner && throttle > THROTTLE_MIL_DETENT;
     const afterburnerStage = Math.max(
       0,
       Math.min(1, (throttle - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT))
     );
+    const f35InnerStage = Math.min(1, throttle / 0.8);
+    const f35OuterStage = Math.max(0, Math.min(1, (throttle - 0.8) / 0.2));
+    const showPlumes = this.f35Afterburner
+      ? f35OuterStage > 0
+      : this.hasAfterburner && throttle > THROTTLE_MIL_DETENT;
     this.plumeTime += deltaSeconds;
     for (let i = 0; i < this.plumes.length; i++) {
       const plume = this.plumes[i];
       plume.visible = showPlumes;
       if (showPlumes) {
         const baseLength = this.animatedAfterburner
-          ? 0.85 + afterburnerStage * 0.25
+          ? this.f35Afterburner ? 1.1 : 0.85 + afterburnerStage * 0.25
           : 0.7 + afterburnerStage * 0.9;
         if (this.animatedAfterburner) {
           const flicker = Math.sin(this.plumeTime * 20 + i * 1.7);
           const flutter = Math.sin(this.plumeTime * 39 + i * 2.9);
           const width = 1 + flicker * 0.05 + flutter * 0.018;
-          plume.scale.set(width, width, baseLength * (1 + flicker * 0.06 + flutter * 0.025));
+          const scale = this.f35Afterburner ? f35OuterStage : 1;
+          plume.scale.set(
+            width * scale,
+            width * scale,
+            baseLength * scale * (1 + flicker * 0.06 + flutter * 0.025)
+          );
         } else {
           plume.scale.set(1, 1, baseLength);
         }
       }
       const core = this.plumeCores[i];
       if (core) {
-        core.visible = showPlumes;
-        if (showPlumes) {
+        core.visible = this.f35Afterburner || showPlumes;
+        if (core.visible) {
           const coreFlicker = Math.sin(this.plumeTime * 17 + i * 1.7 + 1.4);
           const coreFlutter = Math.sin(this.plumeTime * 33 + i * 2.9 + 2.2);
           const coreWidth = 1 + coreFlicker * 0.025 + coreFlutter * 0.008;
-          const baseLength = 0.85 + afterburnerStage * 0.25;
+          const baseLength = this.f35Afterburner ? 1.1 : 0.85 + afterburnerStage * 0.25;
+          const scale = this.f35Afterburner ? f35InnerStage : 1;
           core.scale.set(
-            coreWidth,
-            coreWidth,
-            baseLength * (1 + coreFlicker * 0.035 + coreFlutter * 0.015)
+            coreWidth * scale,
+            coreWidth * scale,
+            baseLength * scale * (1 + coreFlicker * 0.035 + coreFlutter * 0.015)
           );
         }
       }
     }
     if (this.plumeMaterial instanceof THREE.ShaderMaterial) {
       this.plumeMaterial.uniforms["uTime"].value = this.plumeTime;
-      this.plumeMaterial.uniforms["uOpacity"].value =
-        0.48 + Math.sin(this.plumeTime * 25) * 0.02;
+      this.plumeMaterial.uniforms["uOpacity"].value = this.f35Afterburner
+        ? 0.58 * f35OuterStage * (1 + Math.sin(this.plumeTime * 19 + 0.7) * 0.2)
+        : 0.48 + Math.sin(this.plumeTime * 25) * 0.02;
     }
-    if (this.plumeCoreMaterial) {
+    if (this.plumeCoreMaterial instanceof THREE.ShaderMaterial) {
+      this.plumeCoreMaterial.uniforms["uTime"].value = this.plumeTime;
+      this.plumeCoreMaterial.uniforms["uOpacity"].value =
+        0.82 * f35InnerStage * (1 + Math.sin(this.plumeTime * 15 + 2.3) * 0.12);
+    } else if (this.plumeCoreMaterial instanceof THREE.MeshBasicMaterial) {
       this.plumeCoreMaterial.opacity = 0.42 + Math.sin(this.plumeTime * 15 + 2.3) * 0.035;
     }
   }
