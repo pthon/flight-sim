@@ -87,6 +87,7 @@ export class KeyboardStick {
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private mouseFireRequested = false;
+  private touchFlareRequested = false;
   private mouseControlEnabled = false;
   private touchPitch = 0;
   private touchRoll = 0;
@@ -210,6 +211,10 @@ export class KeyboardStick {
     this.touchThrottle = Math.max(-1, Math.min(1, value));
   }
 
+  public requestFlareDrop(): void {
+    this.touchFlareRequested = true;
+  }
+
   private get freeViewActive(): boolean {
     return this.keys.has("Space");
   }
@@ -231,6 +236,8 @@ export class KeyboardStick {
   public sample(dt: number): ControlFrame {
     const mouseFireRequested = this.mouseFireRequested;
     this.mouseFireRequested = false;
+    const touchFlareRequested = this.touchFlareRequested;
+    this.touchFlareRequested = false;
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const rollR = this.keys.has("KeyD") || this.keys.has("ArrowRight");
     const thrUp = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
@@ -266,7 +273,7 @@ export class KeyboardStick {
     if (thrDn) buttons |= BTN_THROTTLE_DN;
     if (this.keys.has("KeyT")) buttons |= BTN_LOCK_CYCLE;
     if (this.keys.has("KeyF")) buttons |= BTN_MISSILE_FIRE;
-    if (this.keys.has("KeyG")) buttons |= BTN_FLARE_DROP;
+    if (this.keys.has("KeyG") || touchFlareRequested) buttons |= BTN_FLARE_DROP;
 
     return {
       buttons,

@@ -70,6 +70,23 @@ test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {
   }
 });
 
+test("touch flare requests drop one flare per tap", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener() {} },
+  });
+  try {
+    const stick = new KeyboardStick();
+    stick.requestFlareDrop();
+    expect(stick.sample(0).buttons & BTN_FLARE_DROP).toBe(BTN_FLARE_DROP);
+    expect(stick.sample(0).buttons & BTN_FLARE_DROP).toBe(0);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("left-click missile fire is queued as a one-shot request", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   type InputEvent = {

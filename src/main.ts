@@ -55,6 +55,7 @@ const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
+const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
 const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
@@ -504,6 +505,7 @@ async function start(): Promise<void> {
 
   audioBtn.addEventListener("click", toggleAudio);
   mobileAudioBtn.addEventListener("click", toggleAudio);
+  mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
 
   audioMixEl.addEventListener("input", () => {
     const mix = Number(audioMixEl.value);
