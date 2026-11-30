@@ -44,6 +44,9 @@ export class FighterHud {
     const mobileLandscape = w > h && window.matchMedia("(pointer: coarse)").matches;
     const leftHudCy = cy - (mobileLandscape ? Math.min(72, h * 0.2) : 0);
     const rightHudCy = cy - (mobileLandscape ? Math.min(120, h * 0.3) : 0);
+    const radarRadius = Math.min(64, Math.max(46, w * 0.075));
+    const radarLeft = w - 2 * radarRadius - 24;
+    const rightHudX = mobileLandscape ? radarLeft - 124 - 12 : w - 148;
     const ctx = this.ctx;
 
     const y = snap[1];
@@ -82,11 +85,11 @@ export class FighterHud {
 
     const altFt = y * 3.28084;
     const vsFpm = vy * 196.85;
-    ctx.strokeRect(w - 148, rightHudCy - 45, 124, 90);
-    ctx.fillText(`ALT ${altFt.toFixed(0).padStart(5, " ")} FT`, w - 140, rightHudCy - 22);
-    ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, w - 140, rightHudCy - 2);
-    ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, rightHudCy + 18);
-    ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, rightHudCy + 36);
+    ctx.strokeRect(rightHudX, rightHudCy - 45, 124, 90);
+    ctx.fillText(`ALT ${altFt.toFixed(0).padStart(5, " ")} FT`, rightHudX + 8, rightHudCy - 22);
+    ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, rightHudX + 8, rightHudCy - 2);
+    ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, rightHudX + 8, rightHudCy + 18);
+    ctx.fillText(`MAX M${maxMach.toFixed(2)}`, rightHudX + 8, rightHudCy + 36);
 
     this.drawThrottle(snap[14], hasAfterburner, w, h);
 
@@ -98,11 +101,12 @@ export class FighterHud {
       ctx.textAlign = "start";
     }
 
-    if (combat) {
-      this.drawCombat(snap, combat, now, w, h, Boolean(resupply));
-    }
+    const combatHudBottom = combat
+      ? this.drawCombat(snap, combat, now, w, h, mobileLandscape)
+      : 0;
     if (resupply?.hasLowConsumable) {
-      this.drawResupplyGuidance(resupply, w);
+      const guidanceY = mobileLandscape ? Math.max(160, combatHudBottom + 8) : 96;
+      this.drawResupplyGuidance(resupply, w, guidanceY);
     }
   }
 
@@ -170,34 +174,22 @@ export class FighterHud {
     ctx.textAlign = "start";
   }
 
-  private drawResupplyGuidance(resupply: ResupplyHudData, width: number): void {
+  private drawResupplyGuidance(resupply: ResupplyHudData, width: number, y: number): void {
     const ctx = this.ctx;
-    const y = 96;
     const bannerWidth = Math.min(540, width - 24);
-    const bannerHeight = 60;
+    const message =
+      `RETURN TO RELOAD: ${resupply.siteName.toUpperCase()} | SPD<=${resupply.maxSpeedKt.toFixed(0)}KT | ` +
+      `AGL ${resupply.minHeightAglM}-${resupply.maxHeightAglM}M | RANGE<=${resupply.radiusM}M FROM START`;
+    const fontSize = Math.max(5.5, Math.min(9, (bannerWidth - 16) / (message.length * 0.6)));
+    const bannerHeight = 24;
     ctx.fillStyle = "rgba(10, 20, 32, 0.94)";
     ctx.strokeStyle = "#fbbf24";
     ctx.fillRect((width - bannerWidth) / 2, y, bannerWidth, bannerHeight);
     ctx.strokeRect((width - bannerWidth) / 2, y, bannerWidth, bannerHeight);
     ctx.fillStyle = "#fde047";
-    ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.font = `bold ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textAlign = "center";
-    ctx.fillText(
-      `LOW STORES - RESUPPLY VIA SLOW PASS OVER ${resupply.siteName.toUpperCase()}`,
-      width / 2,
-      y + 16
-    );
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(
-      `SPD <= ${resupply.maxSpeedKt.toFixed(0)} KT | AGL ${resupply.minHeightAglM}-${resupply.maxHeightAglM} M`,
-      width / 2,
-      y + 35
-    );
-    ctx.fillText(
-      `RANGE <= ${resupply.radiusM} M FROM START`,
-      width / 2,
-      y + 52
-    );
+    ctx.fillText(message, width / 2, y + 16);
     ctx.textAlign = "start";
   }
 
@@ -207,8 +199,8 @@ export class FighterHud {
     now: number,
     width: number,
     height: number,
-    resupplyActive: boolean
-  ): void {
+    mobileLandscape: boolean
+  ): number {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
     const cx = width - radius - 24;
@@ -276,6 +268,8 @@ export class FighterHud {
       }
     }
 
+    const hasIncomingMissile =
+      combat.incomingBearingRad !== null && combat.nearestThreatDistM !== null;
     if (combat.incomingBearingRad !== null && combat.nearestThreatDistM !== null) {
       const x = cx + Math.sin(combat.incomingBearingRad) * (radius - 2);
       const y = cy - Math.cos(combat.incomingBearingRad) * (radius - 2);
@@ -299,8 +293,8 @@ export class FighterHud {
     }
 
     const friendlyMissiles = combat.missiles.filter((missile) => missile.team === "player");
-    const panelWidth = Math.min(280, width - 24);
-    const panelY = resupplyActive ? 164 : 52;
+    const panelWidth = Math.min(mobileLandscape ? 240 : 280, width - 24);
+    const panelY = mobileLandscape && !hasIncomingMissile ? 8 : 52;
     const panelHeight = 19 + friendlyMissiles.length * 15;
     if (friendlyMissiles.length > 0) {
       const panelX = (width - panelWidth) / 2;
@@ -344,7 +338,7 @@ export class FighterHud {
       const locked = combat.lockProgress >= 1;
       const lockStatusY = friendlyMissiles.length > 0
         ? panelY + panelHeight + 18
-        : 67;
+        : mobileLandscape ? (hasIncomingMissile ? 60 : 8) : 67;
       ctx.fillStyle = locked ? "#fde047" : "#6ee7b7";
       ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
@@ -358,6 +352,15 @@ export class FighterHud {
       ctx.fillStyle = locked ? "#fde047" : "#34d399";
       ctx.fillRect(width / 2 - 86, lockStatusY + 7, 172 * combat.lockProgress, 5);
       ctx.textAlign = "start";
+    }
+
+    let hudBottom = hasIncomingMissile ? 47 : 0;
+    if (friendlyMissiles.length > 0) hudBottom = Math.max(hudBottom, panelY + panelHeight);
+    if (combat.lockedTargetId) {
+      const lockStatusY = friendlyMissiles.length > 0
+        ? panelY + panelHeight + 18
+        : mobileLandscape ? (hasIncomingMissile ? 60 : 8) : 67;
+      hudBottom = Math.max(hudBottom, lockStatusY + 12);
     }
 
     if (combat.hitConfirmedRemainingSec > 0) {
@@ -385,5 +388,6 @@ export class FighterHud {
       height - 20
     );
     ctx.textAlign = "start";
+    return hudBottom;
   }
 }

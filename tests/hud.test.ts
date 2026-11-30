@@ -66,6 +66,7 @@ test("stall warning blinks red only while stalled", () => {
     hud.draw(snapshot, false, 1500);
     expect(rectangles[0].y).toBe(73);
     expect(rectangles[1].y).toBe(35);
+    expect(rectangles[1].x).toBe(520);
 
     labels.length = 0;
     const combatFrame: CombatFrame = {
@@ -102,6 +103,8 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     const missilesInFlightFrame: CombatFrame = {
       ...combatFrame,
+      nearestThreatDistM: null,
+      incomingBearingRad: null,
       missiles: [
         ...combatFrame.missiles,
         {
@@ -116,8 +119,8 @@ test("stall warning blinks red only while stalled", () => {
     };
     hud.draw(snapshot, false, 2025, missilesInFlightFrame);
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
-    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
-    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(119);
+    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 20 });
+    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(75);
     expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
     expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
 
@@ -149,9 +152,9 @@ test("stall warning blinks red only while stalled", () => {
       radiusM: 250,
     });
     expect(labels.some((label) => label.text.includes("FUEL 25%"))).toBe(true);
-    expect(labels.some((label) => label.text.includes("SLOW PASS OVER CARRIER"))).toBe(true);
-    expect(labels.some((label) => label.text === "SPD <= 120 KT | AGL 5-250 M")).toBe(true);
-    expect(labels.some((label) => label.text === "RANGE <= 250 M FROM START")).toBe(true);
+    expect(labels.some((label) =>
+      label.text === "RETURN TO RELOAD: CARRIER | SPD<=120KT | AGL 5-250M | RANGE<=250M FROM START"
+    )).toBe(true);
     const leftHudLabels = labels.filter(({ text }) =>
       ["SPD ", "MCH ", "G   ", "FUEL "].some((prefix) => text.startsWith(prefix)) &&
       !text.startsWith("SPD <=")
