@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BTN_AB_TOGGLE, BTN_THROTTLE_UP, FlightSim } from "../src/sim";
+import { BTN_AB_TOGGLE, BTN_THROTTLE_UP, FlightSim, THROTTLE_MIL_DETENT } from "../src/sim";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
@@ -89,6 +89,62 @@ test("direct throttle input overrides incremental keyboard throttle", async () =
   sim.step(1 / 120, BTN_THROTTLE_UP, { pitch: 0, roll: 0, yaw: 0 }, 0, 0.63);
 
   expect(sim.snapshot[14]).toBe(0.63);
+});
+
+test("negative throttle deploys airbrakes without producing reverse thrust", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+  const derivative = new Float64Array(13);
+
+  sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, -1.5);
+  expect(sim.snapshot[14]).toBe(-1);
+  sim["throttleEff"] = -1;
+  sim["evalDeriv"](sim["s0"], 0, 0, 0, derivative);
+  expect(derivative[5]).toBeCloseTo(0);
+
+  const idle = new FlightSim(config.physics, "fl100");
+  const braking = new FlightSim(config.physics, "fl100");
+  const idleDerivative = new Float64Array(13);
+  const brakingDerivative = new Float64Array(13);
+  idle["throttleEff"] = 0;
+  braking["airbrakeEff"] = 1;
+  idle["evalDeriv"](idle["s0"], 0, 0, 0, idleDerivative);
+  braking["evalDeriv"](braking["s0"], 0, 0, 0, brakingDerivative);
+  expect(brakingDerivative[5]).toBeGreaterThan(idleDerivative[5]);
+});
+
+test("afterburner thrust stages above military power and greatly increases fuel flow", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "fl100");
+  const derivative = new Float64Array(13);
+  sim["afterburner"] = true;
+  const forwardAcceleration = (throttle: number) => {
+    sim["throttleEff"] = throttle;
+    sim["evalDeriv"](sim["s0"], 0, 0, 0, derivative);
+    return derivative[5];
+  };
+  const military = forwardAcceleration(THROTTLE_MIL_DETENT);
+  const staged = forwardAcceleration(0.9);
+  const full = forwardAcceleration(1);
+  expect(staged).toBeLessThan(military);
+  expect(full).toBeLessThan(staged);
+
+  const afterburnerSim = new FlightSim(config.physics, "fl100");
+  const drySim = new FlightSim(config.physics, "fl100");
+  const initialFuel = afterburnerSim.remainingFuelKg;
+  for (let i = 0; i < 240; i++) {
+    afterburnerSim.step(
+      1 / 120,
+      i === 0 ? BTN_AB_TOGGLE : 0,
+      { pitch: 0, roll: 0, yaw: 0 },
+      0,
+      1
+    );
+    drySim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+  }
+  const afterburnerFuelUsed = initialFuel - afterburnerSim.remainingFuelKg;
+  const dryFuelUsed = config.physics.fuelFlowKgPerHour.military * 2 / 3600;
+  expect(afterburnerFuelUsed).toBeGreaterThan(dryFuelUsed * 3);
 });
 
 test("lift peaks continuously at the configured stall angle and post-stall drag rises", async () => {

@@ -10,6 +10,7 @@ export const BTN_AB_TOGGLE = 1 << 8;
 export const BTN_LOCK_CYCLE = 1 << 9;
 export const BTN_MISSILE_FIRE = 1 << 10;
 export const BTN_FLARE_DROP = 1 << 11;
+export const THROTTLE_MIL_DETENT = 0.8;
 
 export type StartMode = "fl350" | "fl100" | "ground";
 
@@ -115,6 +116,7 @@ export class FlightSim {
 
   private throttleCmd = 0.72;
   private throttleEff = 0.72;
+  private airbrakeEff = 0;
   private afterburner = false;
   private prevAbBtn = false;
   private aoaDeg = 0;
@@ -181,6 +183,7 @@ export class FlightSim {
     this.prevAbBtn = false;
     this.throttleCmd = start.throttle;
     this.throttleEff = start.throttle;
+    this.airbrakeEff = 0;
     this.aoaDeg = 0;
     this.mach = speed / this.atmosphere[1];
     this.gLoad = 1;
@@ -206,19 +209,21 @@ export class FlightSim {
     this.prevAbBtn = abBtn;
 
     if (throttleOverride !== undefined && Number.isFinite(throttleOverride)) {
-      this.throttleCmd = Math.max(0, Math.min(1, throttleOverride));
+      this.throttleCmd = Math.max(-1, Math.min(1, throttleOverride));
     } else {
       if ((buttons & BTN_THROTTLE_UP) !== 0) {
         this.throttleCmd = Math.min(1, this.throttleCmd + 0.45 * h);
       }
       if ((buttons & BTN_THROTTLE_DN) !== 0) {
-        this.throttleCmd = Math.max(0, this.throttleCmd - 0.45 * h);
+        this.throttleCmd = Math.max(-1, this.throttleCmd - 0.45 * h);
       }
     }
 
     const spoolRate = this.spec.hasFbw ? 1.8 : 0.35;
     this.throttleEff +=
-      (this.throttleCmd - this.throttleEff) * (1 - Math.exp(-spoolRate * h));
+      (Math.max(0, this.throttleCmd) - this.throttleEff) * (1 - Math.exp(-spoolRate * h));
+    this.airbrakeEff +=
+      (Math.max(0, -this.throttleCmd) - this.airbrakeEff) * (1 - Math.exp(-4 * h));
     this.consumeFuel(h);
 
     const normalized = normalizeFlightControls(controls);
@@ -235,7 +240,8 @@ export class FlightSim {
       const aoaGuard = this.aoaDeg > softLimit && pIn > 0
         ? Math.max(0.1, 1 - (this.aoaDeg - softLimit) / 8)
         : 1;
-      const pitchRate = this.afterburner && this.throttleEff > 0.85 ? 0.55 : 0.35;
+      const pitchRate =
+        this.afterburner && this.throttleEff > THROTTLE_MIL_DETENT ? 0.55 : 0.35;
       const targetQ = pIn * pitchRate * aoaGuard;
       const targetP = rIn * ((this.spec.rollRateDps * Math.PI) / 180);
       pitchCtrl = Math.min(Math.max((targetQ - this.s0[10]) * 0.9, -1), 1);
@@ -285,7 +291,10 @@ export class FlightSim {
     const alpha = this.aoaDeg * DEG2RAD;
     const { cl, cd } = this.aeroCoefficients(alpha, this.mach);
     const qArea = 0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2;
-    const bodyUpForce = qArea * (cl * Math.cos(alpha) - cd * this.vBody[1] / Math.max(speed, 1));
+    const bodyUpForce = qArea * (
+      cl * Math.cos(alpha) -
+      (cd + this.airbrakeDragCoefficient) * this.vBody[1] / Math.max(speed, 1)
+    );
     this.gLoad = bodyUpForce / (this.currentMassKg * GRAVITY);
     if (this.s0[1] <= groundHeight + 2 && this.s0[4] <= 0) {
       this.evalDeriv(this.s0, pitchCtrl, rollCtrl, yawCtrl, this.k1);
@@ -318,13 +327,27 @@ export class FlightSim {
     const flow = this.spec.fuelFlowKgPerHour;
     const idleFlow = flow.idle / 3600;
     const militaryFlow = flow.military / 3600;
-    let flowKgPerSecond = idleFlow + (militaryFlow - idleFlow) * this.throttleEff;
-    if (this.afterburner && this.throttleEff > 0.85) {
-      const afterburnerFraction = (this.throttleEff - 0.85) / 0.15;
-      flowKgPerSecond +=
-        (flow.afterburner / 3600 - militaryFlow) * afterburnerFraction;
+    const positiveThrottle = Math.max(0, this.throttleEff);
+    const hasAfterburner = this.spec.abThrustN > 0;
+    const militaryFraction = hasAfterburner
+      ? Math.min(positiveThrottle / THROTTLE_MIL_DETENT, 1)
+      : positiveThrottle;
+    let flowKgPerSecond = idleFlow + (militaryFlow - idleFlow) * militaryFraction;
+    if (hasAfterburner && this.afterburner) {
+      const afterburnerFraction = Math.max(
+        0,
+        Math.min(
+          1,
+          (positiveThrottle - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT)
+        )
+      );
+      flowKgPerSecond += (flow.afterburner / 3600 - militaryFlow) * afterburnerFraction;
     }
     this.fuelKg = Math.max(0, this.fuelKg - flowKgPerSecond * dt);
+  }
+
+  private get airbrakeDragCoefficient(): number {
+    return Math.max(0, Math.min(1, this.airbrakeEff)) * 0.35;
   }
 
   private get stallAoA(): number {
@@ -398,18 +421,31 @@ export class FlightSim {
     const beta = speed > 2 ? Math.asin(Math.min(Math.max(vxB / safeSpeed, -1), 1)) : 0;
     const { cl, cd } = this.aeroCoefficients(alpha, mach);
     const liftMag = qDyn * this.spec.wingAreaM2 * cl;
-    const dragMag = qDyn * this.spec.wingAreaM2 * cd;
+    const dragMag = qDyn * this.spec.wingAreaM2 * (cd + this.airbrakeDragCoefficient);
 
     const fLiftY = liftMag * Math.cos(alpha);
     const fLiftZ = -liftMag * Math.sin(alpha);
     const fDragX = -dragMag * (vxB / safeSpeed);
     const fDragY = -dragMag * (vyB / safeSpeed);
     const fDragZ = -dragMag * (vzB / safeSpeed);
+    const positiveThrottle = Math.max(0, this.throttleEff);
+    const hasAfterburner = this.spec.abThrustN > 0;
+    const militaryFraction = hasAfterburner
+      ? Math.min(positiveThrottle / THROTTLE_MIL_DETENT, 1)
+      : positiveThrottle;
+    const afterburnerFraction = hasAfterburner && this.afterburner
+      ? Math.max(
+        0,
+        Math.min(
+          1,
+          (positiveThrottle - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT)
+        )
+      )
+      : 0;
+    const dryThrust = this.spec.dryThrustN * militaryFraction;
     const thrustMag = this.fuelKg <= 0
       ? 0
-      : this.afterburner && this.throttleEff > 0.85
-        ? this.spec.abThrustN * this.throttleEff
-        : this.spec.dryThrustN * this.throttleEff;
+      : dryThrust + Math.max(0, this.spec.abThrustN - this.spec.dryThrustN) * afterburnerFraction;
 
     rotateToWorld(
       s,

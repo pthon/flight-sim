@@ -54,12 +54,20 @@ const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
 const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
 const afterburnerBtn = document.getElementById("afterburner-btn") as HTMLButtonElement;
+const desktopAfterburnerBtn = document.getElementById("desktop-afterburner-btn") as HTMLButtonElement;
 const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
+
+if (!window.matchMedia("(pointer: coarse)").matches) {
+  document.addEventListener("contextmenu", (event) => event.preventDefault());
+  document.addEventListener("dragstart", (event) => event.preventDefault());
+  document.addEventListener("selectstart", (event) => event.preventDefault());
+  document.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+}
 
 function currentPreset(): AircraftPresetId {
   return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? "f22";
@@ -275,6 +283,19 @@ async function start(): Promise<void> {
       throttle: touchThrottleEl,
     }
   );
+  function updateAfterburnerButtons(): void {
+    const available = configs[currentPreset()].physics.abThrustN > 0;
+    const armed = sim.snapshot[16] > 0.5;
+    desktopAfterburnerBtn.disabled = !available;
+    desktopAfterburnerBtn.textContent = available
+      ? `Afterburner: ${armed ? "Armed" : "Off"}`
+      : "Afterburner: N/A";
+    desktopAfterburnerBtn.setAttribute("aria-pressed", String(armed));
+    afterburnerBtn.disabled = !available;
+    afterburnerBtn.setAttribute("aria-pressed", String(armed));
+  }
+  desktopAfterburnerBtn.addEventListener("click", () => stick.requestAfterburnerToggle());
+  updateAfterburnerButtons();
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
   if (isTouchDevice) {
     touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
@@ -357,6 +378,9 @@ async function start(): Promise<void> {
     if (
       event.code === "KeyH" &&
       !event.repeat &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
       !(target instanceof HTMLInputElement) &&
       !(target instanceof HTMLSelectElement) &&
       !(target instanceof HTMLTextAreaElement) &&
@@ -524,6 +548,7 @@ async function start(): Promise<void> {
     }
     if (crashed) pendingMouseFire = false;
 
+    updateAfterburnerButtons();
     const combatFrame = combat.getFrame(sim.snapshot);
     if (!crashed) {
       if (
@@ -577,7 +602,14 @@ async function start(): Promise<void> {
         maxHeightAglM: RESUPPLY_MAX_HEIGHT_AGL_M,
         radiusM: RESUPPLY_RADIUS_M,
       };
-      hud.draw(sim.snapshot, sim.stalled, now, combatFrame, resupplyHud);
+      hud.draw(
+        sim.snapshot,
+        sim.stalled,
+        now,
+        combatFrame,
+        resupplyHud,
+        aircraft.physics.abThrustN > 0
+      );
     }
     requestAnimationFrame(frame);
   }

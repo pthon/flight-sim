@@ -18,7 +18,7 @@ test("stall warning blinks red only while stalled", () => {
       addEventListener() {},
     },
   });
-  const labels: { text: string; color: string }[] = [];
+  const labels: { text: string; color: string; x: number; align: string }[] = [];
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
@@ -38,14 +38,18 @@ test("stall warning blinks red only while stalled", () => {
     strokeRect(x: number, y: number, width: number, height: number) {
       rectangles.push({ x, y, width, height });
     },
-    fillText(text: string) { labels.push({ text, color: this.fillStyle }); },
+    fillText(text: string, x: number) {
+      labels.push({ text, color: this.fillStyle, x, align: this.textAlign });
+    },
   };
   try {
     const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
     const hud = new FighterHud(canvas);
     const snapshot = new Float64Array(18);
     hud.draw(snapshot, true, 0);
-    expect(labels.filter((label) => label.text === "STALL")).toEqual([{ text: "STALL", color: "#ff3030" }]);
+    expect(labels.filter((label) => label.text === "STALL")).toEqual([
+      { text: "STALL", color: "#ff3030", x: 400, align: "center" },
+    ]);
     labels.length = 0;
     hud.draw(snapshot, true, 500);
     expect(labels.some((label) => label.text === "STALL")).toBe(false);
@@ -107,6 +111,12 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text.includes("SLOW PASS OVER CARRIER"))).toBe(true);
     expect(labels.some((label) => label.text === "SPD <= 120 KT | AGL 5-250 M")).toBe(true);
     expect(labels.some((label) => label.text === "RANGE <= 250 M FROM START")).toBe(true);
+    const leftHudLabels = labels.filter(({ text }) =>
+      ["SPD ", "MCH ", "G   ", "FUEL "].some((prefix) => text.startsWith(prefix)) &&
+      !text.startsWith("SPD <=")
+    );
+    expect(leftHudLabels.every((label) => label.align === "center" && label.x === 86)).toBe(true);
+    expect(labels.some((label) => label.text.startsWith("THR "))).toBe(false);
 
     labels.length = 0;
     hud.draw(snapshot, false, 2100, {
@@ -116,6 +126,11 @@ test("stall warning blinks red only while stalled", () => {
       incomingBearingRad: null,
     });
     expect(labels.some((label) => label.text === "ACQUIRING LOCK 50%")).toBe(true);
+
+    labels.length = 0;
+    snapshot[14] = -0.4;
+    hud.draw(snapshot, false, 2200, undefined, undefined, true);
+    expect(labels.some((label) => label.text === "AIRBRAKE 40%")).toBe(true);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");

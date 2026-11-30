@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { getPitchInput, getYawInput, KeyboardStick } from "../src/input";
+import { getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick } from "../src/input";
 import {
   BTN_AB_TOGGLE,
   BTN_FLARE_DROP,
@@ -23,6 +23,43 @@ test("Page Up and Page Down control yaw like Q and E", () => {
   expect(getYawInput(new Set(["PageUp"]))).toBe(1);
   expect(getYawInput(new Set(["KeyE"]))).toBe(-1);
   expect(getYawInput(new Set(["PageDown"]))).toBe(-1);
+});
+
+test("desktop browser shortcuts are suppressed except Ctrl+W", () => {
+  const shortcut = (
+    code: string,
+    modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean } = {}
+  ) => isBrowserShortcut({
+    code,
+    ctrlKey: modifiers.ctrlKey ?? false,
+    altKey: modifiers.altKey ?? false,
+    shiftKey: modifiers.shiftKey ?? false,
+  });
+
+  expect(shortcut("Escape")).toBe(true);
+  expect(shortcut("CapsLock")).toBe(true);
+  expect(shortcut("KeyR", { ctrlKey: true })).toBe(true);
+  expect(shortcut("ArrowLeft", { altKey: true })).toBe(true);
+  expect(shortcut("KeyW", { ctrlKey: true })).toBe(false);
+  expect(shortcut("KeyW", { ctrlKey: true, shiftKey: true })).toBe(true);
+  expect(shortcut("ShiftLeft")).toBe(false);
+});
+
+test("desktop afterburner button requests a one-frame toggle", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener() {} },
+  });
+  try {
+    const stick = new KeyboardStick();
+    stick.requestAfterburnerToggle();
+    expect(stick.sample(0).buttons & BTN_AB_TOGGLE).toBe(BTN_AB_TOGGLE);
+    expect(stick.sample(0).buttons & BTN_AB_TOGGLE).toBe(0);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {
@@ -330,6 +367,9 @@ test("touch controls combine thumbstick axes, afterburner, and direct thrust inp
     expect(frame.roll).toBeGreaterThan(0);
     expect(frame.buttons & BTN_AB_TOGGLE).toBe(BTN_AB_TOGGLE);
     expect(frame.throttle).toBeCloseTo(0.73);
+    throttle.value = "-45";
+    throttleHandlers.get("input")?.();
+    expect(stick.sample(1).throttle).toBeCloseTo(-0.45);
 
     stickHandlers.get("pointerup")?.(pointer(1, 120, 30));
     afterburnerHandlers.get("pointerup")?.(pointer(2, 0, 0));

@@ -21,6 +21,11 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
 
+      body {
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
       canvas.layer {
         position: fixed;
         inset: 0;
@@ -94,6 +99,16 @@
         padding: 7px 10px;
         border-color: rgba(110, 231, 183, 0.45);
         background: rgba(10, 20, 32, 0.88);
+      }
+
+      #desktop-afterburner-btn {
+        color: #fdba74;
+      }
+
+      #desktop-afterburner-btn:disabled,
+      #afterburner-btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
       }
 
       .burger {
@@ -274,6 +289,11 @@
           box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
           touch-action: none;
           pointer-events: auto;
+          transform: translate(-16px, -50%);
+        }
+
+        #desktop-afterburner-btn {
+          display: none;
         }
 
         .thumbstick-handle {
@@ -426,10 +446,10 @@
               <path class="sound-muted" d="m16 9 5 6m0-6-5 6" />
             </svg>
           </button>
-          <button id="afterburner-btn" type="button" aria-label="Toggle afterburner">AF</button>
+          <button id="afterburner-btn" type="button" aria-label="Toggle afterburner" aria-pressed="false">AB</button>
           <label id="touch-throttle-control" for="touch-throttle">
             THR
-            <input id="touch-throttle" type="range" min="0" max="100" step="1" value="0" aria-label="Thrust" />
+            <input id="touch-throttle" type="range" min="-100" max="100" step="1" value="0" aria-label="Throttle and airbrake" />
           </label>
         </div>
       </div>
@@ -442,6 +462,9 @@
         <button id="settings-btn" type="button" aria-expanded="false" aria-controls="settings-panel">
           <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
           Settings
+        </button>
+        <button id="desktop-afterburner-btn" type="button" aria-label="Toggle afterburner" aria-pressed="false">
+          Afterburner: Off
         </button>
         <div id="settings-panel" hidden>
           <label for="aircraft-select">Aircraft:
@@ -492,7 +515,7 @@
         <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help">Help: H</button>
         <div id="help">
           W/S or Up/Down: pitch · A/D or Left/Right: roll · Q/E or PgUp/PgDn: yaw ·
-          Shift/Ctrl: throttle · B: afterburner · R: reset · M: toggle mouse pitch/roll control ·
+          Shift/Ctrl: throttle / airbrake · B: arm afterburner · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
           Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view, sound, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>

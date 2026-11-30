@@ -19,7 +19,7 @@
     "fuelFlowKgPerHour": {
       "idle": 3000,
       "military": 18000,
-      "afterburner": 55000
+      "afterburner": 90000
     },
     "ixx": 577730,
     "iyy": 2350800,

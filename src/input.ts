@@ -31,6 +31,39 @@ const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
 const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
 const TOUCH_STICK_RADIUS = 54;
 
+export function isBrowserShortcut(
+  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey">
+): boolean {
+  if (
+    event.ctrlKey &&
+    event.code === "KeyW" &&
+    !event.altKey &&
+    !event.shiftKey
+  ) {
+    return false;
+  }
+  if (["Escape", "CapsLock", "F5", "F11", "F12"].includes(event.code)) return true;
+  if (
+    event.altKey &&
+    ["ArrowLeft", "ArrowRight", "Home"].includes(event.code)
+  ) {
+    return true;
+  }
+  if (event.shiftKey && ["Tab", "F10"].includes(event.code)) return true;
+  if (
+    event.ctrlKey &&
+    [
+      "KeyR", "KeyT", "KeyN", "KeyL", "KeyP", "KeyS", "KeyO", "KeyD",
+      "KeyJ", "KeyU", "KeyH", "KeyI", "KeyC", "KeyW", "Tab", "PageUp",
+      "PageDown", "Backspace",
+    ].includes(event.code)
+  ) {
+    return true;
+  }
+  return event.ctrlKey &&
+    ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract"].includes(event.code);
+}
+
 export function getPitchInput(keys: ReadonlySet<string>): number {
   const pitchUp =
     keys.has("KeyW") || keys.has("ArrowUp");
@@ -61,6 +94,7 @@ export class KeyboardStick {
   private touchPitch = 0;
   private touchRoll = 0;
   private touchAfterburner = false;
+  private afterburnerToggleRequested = false;
   private touchThrottle: number | undefined;
   private onMouseControlChange: (enabled: boolean) => void;
 
@@ -72,6 +106,11 @@ export class KeyboardStick {
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
+      const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+      if (!coarsePointer && isBrowserShortcut(e)) {
+        e.preventDefault();
+        return;
+      }
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
           e.code
@@ -98,6 +137,7 @@ export class KeyboardStick {
       }
       if (e.code === "KeyB") {
         this.abLatched = false;
+        this.afterburnerToggleRequested = false;
       }
     });
 
@@ -192,7 +232,11 @@ export class KeyboardStick {
   }
 
   public setTouchThrottle(value: number): void {
-    this.touchThrottle = Math.max(0, Math.min(1, value));
+    this.touchThrottle = Math.max(-1, Math.min(1, value));
+  }
+
+  public requestAfterburnerToggle(): void {
+    this.afterburnerToggleRequested = true;
   }
 
   private get freeViewActive(): boolean {
@@ -249,7 +293,10 @@ export class KeyboardStick {
     let buttons = 0;
     if (thrUp) buttons |= BTN_THROTTLE_UP;
     if (thrDn) buttons |= BTN_THROTTLE_DN;
-    if (this.abLatched || this.touchAfterburner) buttons |= BTN_AB_TOGGLE;
+    if (this.abLatched || this.touchAfterburner || this.afterburnerToggleRequested) {
+      buttons |= BTN_AB_TOGGLE;
+    }
+    this.afterburnerToggleRequested = false;
     if (this.keys.has("KeyT")) buttons |= BTN_LOCK_CYCLE;
     if (this.keys.has("KeyF")) buttons |= BTN_MISSILE_FIRE;
     if (this.keys.has("KeyG")) buttons |= BTN_FLARE_DROP;

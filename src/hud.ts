@@ -1,4 +1,5 @@
 import type { CombatFrame } from "./combat";
+import { THROTTLE_MIL_DETENT } from "./sim";
 
 export interface ResupplyHudData {
   fuelPercent: number;
@@ -33,7 +34,8 @@ export class FighterHud {
     stalled: boolean,
     now: number,
     combat?: CombatFrame,
-    resupply?: ResupplyHudData
+    resupply?: ResupplyHudData,
+    afterburnerAvailable = false
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -50,7 +52,6 @@ export class FighterHud {
     const mach = snap[11];
     const aoaDeg = snap[12];
     const gLoad = snap[13];
-    const throttleEff = snap[15];
     const afterburner = snap[16] > 0.5;
     const maxMach = snap[17];
 
@@ -71,13 +72,14 @@ export class FighterHud {
 
     const knots = speed * 1.94384;
     ctx.strokeRect(24, leftHudCy - 55, 124, 110);
-    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 32, leftHudCy - 22);
-    ctx.fillText(`MCH ${mach.toFixed(2)}`, 32, leftHudCy - 2);
-    ctx.fillText(`THR ${(throttleEff * 100).toFixed(0)}%${afterburner ? " AB" : ""}`, 32, leftHudCy + 18);
-    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 32, leftHudCy + 36);
+    ctx.textAlign = "center";
+    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 86, leftHudCy - 22);
+    ctx.fillText(`MCH ${mach.toFixed(2)}`, 86, leftHudCy - 2);
+    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 86, leftHudCy + 18);
     if (resupply) {
-      ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 32, leftHudCy + 53);
+      ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 86, leftHudCy + 43);
     }
+    ctx.textAlign = "start";
 
     const altFt = y * 3.28084;
     const vsFpm = vy * 196.85;
@@ -86,6 +88,8 @@ export class FighterHud {
     ctx.fillText(`V/S ${vsFpm >= 0 ? "+" : ""}${vsFpm.toFixed(0)}`, w - 140, rightHudCy - 2);
     ctx.fillText(`AOA ${aoaDeg.toFixed(1)}°`, w - 140, rightHudCy + 18);
     ctx.fillText(`MAX M${maxMach.toFixed(2)}`, w - 140, rightHudCy + 36);
+
+    this.drawThrottle(snap[14], afterburner, afterburnerAvailable, w, h);
 
     if (stalled && Math.floor(now / 500) % 2 === 0) {
       ctx.fillStyle = "#ff3030";
@@ -101,6 +105,78 @@ export class FighterHud {
     if (resupply?.hasLowConsumable) {
       this.drawResupplyGuidance(resupply, w);
     }
+  }
+
+  private drawThrottle(
+    throttle: number,
+    afterburner: boolean,
+    afterburnerAvailable: boolean,
+    width: number,
+    height: number
+  ): void {
+    const ctx = this.ctx;
+    const barWidth = Math.min(250, Math.max(100, width - 32));
+    const barHeight = 8;
+    const x = (width - barWidth) / 2;
+    const y = height - 43;
+    const zeroX = x + barWidth / 2;
+    const detentX = afterburnerAvailable
+      ? x + barWidth * (1 + THROTTLE_MIL_DETENT) / 2
+      : x + barWidth;
+    const command = Math.max(-1, Math.min(1, throttle));
+    const markerX = x + barWidth * (command + 1) / 2;
+
+    ctx.fillStyle = "rgba(251, 113, 133, 0.22)";
+    ctx.fillRect(x, y, barWidth / 2, barHeight);
+    ctx.fillStyle = "rgba(52, 211, 153, 0.2)";
+    ctx.fillRect(zeroX, y, detentX - zeroX, barHeight);
+    if (afterburnerAvailable) {
+      ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+      ctx.fillRect(detentX, y, x + barWidth - detentX, barHeight);
+    }
+
+    ctx.fillStyle = command < 0 ? "#fb7185" : "#34d399";
+    if (command < 0) {
+      ctx.fillRect(markerX, y, zeroX - markerX, barHeight);
+    } else {
+      ctx.fillRect(zeroX, y, Math.max(0, Math.min(markerX, detentX) - zeroX), barHeight);
+      if (afterburnerAvailable && command > THROTTLE_MIL_DETENT && afterburner) {
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(detentX, y, markerX - detentX, barHeight);
+      }
+    }
+
+    ctx.strokeStyle = "rgba(209, 250, 229, 0.8)";
+    ctx.strokeRect(x, y, barWidth, barHeight);
+    ctx.beginPath();
+    ctx.moveTo(zeroX, y - 3);
+    ctx.lineTo(zeroX, y + barHeight + 3);
+    ctx.moveTo(detentX, y - 3);
+    ctx.lineTo(detentX, y + barHeight + 3);
+    ctx.moveTo(markerX, y - 4);
+    ctx.lineTo(markerX, y + barHeight + 4);
+    ctx.stroke();
+
+    let label: string;
+    if (command < 0) {
+      label = `AIRBRAKE ${Math.round(-command * 100)}%`;
+    } else if (afterburnerAvailable && command > THROTTLE_MIL_DETENT) {
+      const stage = Math.round(
+        ((command - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT)) * 100
+      );
+      label = afterburner
+        ? `AFTERBURNER ${stage}%`
+        : `MILITARY 100% | AB OFF (${stage}% staged)`;
+    } else if (afterburnerAvailable) {
+      label = `MILITARY ${Math.round(command / THROTTLE_MIL_DETENT * 100)}%${afterburner ? " | AB ARMED" : ""}`;
+    } else {
+      label = `THROTTLE ${Math.round(command * 100)}%`;
+    }
+    ctx.fillStyle = "#d1fae5";
+    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(label, width / 2, y - 6);
+    ctx.textAlign = "start";
   }
 
   private drawResupplyGuidance(resupply: ResupplyHudData, width: number): void {

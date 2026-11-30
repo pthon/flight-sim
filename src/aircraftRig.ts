@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import { THROTTLE_MIL_DETENT } from "./sim";
 
 function createFlameGeometry(
   radius: number,
@@ -369,15 +370,19 @@ export class AircraftRig {
     if (this.rudL) this.rudL.rotation.y = rudderAngle;
     if (this.rudR) this.rudR.rotation.y = rudderAngle;
 
-    const showPlumes = afterburner && throttleEff > 0.85;
+    const showPlumes = afterburner && throttleEff > THROTTLE_MIL_DETENT;
+    const afterburnerStage = Math.max(
+      0,
+      Math.min(1, (throttleEff - THROTTLE_MIL_DETENT) / (1 - THROTTLE_MIL_DETENT))
+    );
     this.plumeTime += deltaSeconds;
     for (let i = 0; i < this.plumes.length; i++) {
       const plume = this.plumes[i];
       plume.visible = showPlumes;
       if (showPlumes) {
         const baseLength = this.animatedAfterburner
-          ? 0.85 + throttleEff * 0.25
-          : 0.7 + throttleEff * 0.9;
+          ? 0.85 + afterburnerStage * 0.25
+          : 0.7 + afterburnerStage * 0.9;
         if (this.animatedAfterburner) {
           const flicker = Math.sin(this.plumeTime * 20 + i * 1.7);
           const flutter = Math.sin(this.plumeTime * 39 + i * 2.9);
@@ -394,7 +399,7 @@ export class AircraftRig {
           const coreFlicker = Math.sin(this.plumeTime * 17 + i * 1.7 + 1.4);
           const coreFlutter = Math.sin(this.plumeTime * 33 + i * 2.9 + 2.2);
           const coreWidth = 1 + coreFlicker * 0.025 + coreFlutter * 0.008;
-          const baseLength = 0.85 + throttleEff * 0.25;
+          const baseLength = 0.85 + afterburnerStage * 0.25;
           core.scale.set(
             coreWidth,
             coreWidth,

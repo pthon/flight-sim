@@ -36,10 +36,11 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
 - **Q / E** or **Page Up / Page Down**: yaw
-- **Shift / Ctrl**: increase / decrease throttle
-- **B**: toggle afterburner (F-22 preset)
+- **Shift / Ctrl**: increase throttle / deploy airbrakes. The throttle bar shows airbrake, military power (through the 80% detent), and staged afterburner.
+- **B** or the desktop **Afterburner** button: arm / disarm afterburner. Afterburner is available only on equipped aircraft and burns fuel at a greatly increased rate.
 - **T / F / G**: cycle target, fire a missile at a locked target, and release a flare (F-22 and F-35A). Left-click also fires.
-- **Mobile landscape**: use the left thumbstick for pitch and roll, the **AF** button for afterburner, and the thrust slider for engine power. The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.
+- **Mobile landscape**: use the left thumbstick for pitch and roll, the **AB** button for afterburner, and the throttle slider (negative values deploy airbrakes). The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.
+- Browser navigation, refresh, zoom, context-menu, and selection shortcuts are suppressed during desktop play, except **Ctrl+W**, which remains available to close the tab.
 - **R**: reset the selected aircraft
 - **Hold Space and move the mouse**: orbit the camera. Release Space to return to the selected rear or front view. Flight controls remain active during free view.
 - **M** or **Mouse control** in Settings toggles mouse pitch/roll control. When enabled, move the mouse to steer; faster movement gives more input. The help panel shows when mouse control is enabled. Mouse input is normalized and combined with keyboard controls; it does not control yaw. Left clicks do not toggle mouse control.
