@@ -99,7 +99,7 @@ export class FighterHud {
     }
 
     if (combat) {
-      this.drawCombat(snap, combat, now, w, h);
+      this.drawCombat(snap, combat, now, w, h, Boolean(resupply));
     }
     if (resupply?.hasLowConsumable) {
       this.drawResupplyGuidance(resupply, w);
@@ -206,7 +206,8 @@ export class FighterHud {
     combat: CombatFrame,
     now: number,
     width: number,
-    height: number
+    height: number,
+    resupplyActive: boolean
   ): void {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
@@ -311,6 +312,51 @@ export class FighterHud {
       ctx.fillRect(width / 2 - 86, 74, 172, 5);
       ctx.fillStyle = locked ? "#fde047" : "#34d399";
       ctx.fillRect(width / 2 - 86, 74, 172 * combat.lockProgress, 5);
+      ctx.textAlign = "start";
+    }
+
+    const friendlyMissiles = combat.missiles.filter((missile) => missile.team === "player");
+    if (friendlyMissiles.length > 0) {
+      const panelWidth = Math.min(280, width - 24);
+      const panelX = (width - panelWidth) / 2;
+      const panelY = Math.max(
+        resupplyActive ? 164 : 88,
+        width < 520 ? 2 * radius + 48 : 88
+      );
+      const panelHeight = 19 + friendlyMissiles.length * 15;
+      ctx.fillStyle = "rgba(5, 15, 24, 0.88)";
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.65)";
+      ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+      ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+      ctx.fillStyle = "#a7f3d0";
+      ctx.font = "bold 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("MISSILE STATUS", width / 2, panelY + 12);
+      ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      for (const [index, missile] of friendlyMissiles.entries()) {
+        const target = combat.enemies.find((enemy) => enemy.id === missile.targetId);
+        if (!target) continue;
+        const dx = target.x - missile.x;
+        const dy = target.y - missile.y;
+        const dz = target.z - missile.z;
+        const rangeM = Math.hypot(dx, dy, dz);
+        const closingSpeed = rangeM > 0
+          ? (missile.vx * dx + missile.vy * dy + missile.vz * dz) / rangeM
+          : 0;
+        const timeToGo = closingSpeed > 0 ? rangeM / closingSpeed : null;
+        const missileNumber = missile.id.replace(/^missile-/, "M");
+        const phase = rangeM <= 3_000 ? "ACT" : "MIDCOURSE";
+        const rangeLabel = rangeM >= 1_000
+          ? `${(rangeM / 1_000).toFixed(1)}KM`
+          : `${rangeM.toFixed(0)}M`;
+        const tgoLabel = timeToGo === null ? "TGO --" : `TGO~${timeToGo.toFixed(1)}S`;
+        ctx.fillStyle = phase === "ACT" ? "#fde047" : "#6ee7b7";
+        ctx.fillText(
+          `${missileNumber} ${phase} ${rangeLabel} ${tgoLabel}`,
+          width / 2,
+          panelY + 27 + index * 15
+        );
+      }
       ctx.textAlign = "start";
     }
 

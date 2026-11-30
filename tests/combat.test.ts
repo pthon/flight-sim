@@ -78,6 +78,24 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   expect(hitConfirmed).toBe(true);
 });
 
+test("multiple player missiles can remain airborne at once", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 132);
+
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  step(combat, snapshot);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+
+  const playerMissiles = combat.getFrame(snapshot).missiles.filter(
+    (missile) => missile.team === "player"
+  );
+  expect(combat.getFrame(snapshot).ammo).toBe(2);
+  expect(playerMissiles).toHaveLength(2);
+});
+
 test("the first enemy spawns within the randomized 20-degree forward cone", () => {
   const combat = new CombatSystem(() => 1);
   const snapshot = playerSnapshot();

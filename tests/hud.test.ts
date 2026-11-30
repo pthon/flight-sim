@@ -19,6 +19,7 @@ test("stall warning blinks red only while stalled", () => {
     },
   });
   const labels: { text: string; color: string; x: number; align: string }[] = [];
+  const missileStatusHeaders: { x: number; y: number }[] = [];
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
@@ -38,8 +39,9 @@ test("stall warning blinks red only while stalled", () => {
     strokeRect(x: number, y: number, width: number, height: number) {
       rectangles.push({ x, y, width, height });
     },
-    fillText(text: string, x: number) {
+    fillText(text: string, x: number, y: number) {
       labels.push({ text, color: this.fillStyle, x, align: this.textAlign });
+      if (text === "MISSILE STATUS") missileStatusHeaders.push({ x, y });
     },
   };
   try {
@@ -96,6 +98,36 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "MISSILE LOCKED - PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2025, {
+      ...combatFrame,
+      missiles: [
+        ...combatFrame.missiles,
+        {
+          id: "missile-2", team: "player", targetId: "enemy-1",
+          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -700,
+        },
+        {
+          id: "missile-3", team: "player", targetId: "enemy-1",
+          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700,
+        },
+      ],
+    });
+    expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
+    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 100 });
+    expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
+    expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2030, {
+      ...combatFrame,
+      missiles: [{
+        id: "missile-2", team: "player", targetId: "enemy-1",
+        x: 0, y: 0, z: -3000, vx: 0, vy: 0, vz: -700,
+      }],
+    });
+    expect(labels.some((label) => label.text === "M2 ACT 2.0KM TGO~2.9S")).toBe(true);
 
     labels.length = 0;
     hud.draw(snapshot, false, 2050, combatFrame, {
