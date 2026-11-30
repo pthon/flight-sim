@@ -71,7 +71,7 @@ export class KeyboardStick {
         e.preventDefault();
       }
       this.keys.add(e.code);
-      if (e.code === "Space") this.resetFreeView();
+      if (e.code === "Space" && !e.repeat) this.resetFreeView();
       if (e.code === "KeyM" && !e.repeat) this.toggleMouseControl();
       if (e.code === "KeyB" && !this.abLatched) {
         this.abLatched = true;

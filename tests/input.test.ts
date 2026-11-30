@@ -65,14 +65,20 @@ test("WASD and arrows control the aircraft, not the camera, while Space is held"
 
 test("mouse moves free view only while Space is held and blur clears stuck controls", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  type InputEvent = { code: string; movementX: number; movementY: number; preventDefault(): void };
+  type InputEvent = {
+    code: string;
+    movementX: number;
+    movementY: number;
+    repeat?: boolean;
+    preventDefault(): void;
+  };
   const handlers = new Map<string, (event: InputEvent) => void>();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: { addEventListener: (name: string, handler: (event: InputEvent) => void) => handlers.set(name, handler) },
   });
-  const emit = (type: string, code = "", movementX = 0, movementY = 0) =>
-    handlers.get(type)?.({ code, movementX, movementY, preventDefault() {} });
+  const emit = (type: string, code = "", movementX = 0, movementY = 0, repeat = false) =>
+    handlers.get(type)?.({ code, movementX, movementY, repeat, preventDefault() {} });
   try {
     const stick = new KeyboardStick();
     emit("mousemove", "", 100, -100);
@@ -90,6 +96,8 @@ test("mouse moves free view only while Space is held and blur clears stuck contr
     expect(stick.sample(0).freeView).toEqual({ active: false, yaw: 0, pitch: 0 });
     emit("keydown", "Space");
     emit("mousemove", "", 100, 100);
+    emit("keydown", "Space", 0, 0, true);
+    expect(stick.sample(0).freeView).toEqual({ active: true, yaw: 0.4, pitch: -0.4 });
     emit("keydown", "KeyW");
     emit("blur");
     const frame = stick.sample(1);
