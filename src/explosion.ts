@@ -4,6 +4,7 @@ export class Explosion {
   public readonly group = new THREE.Group();
   private readonly flames: THREE.Mesh[] = [];
   private readonly smoke: THREE.Mesh[] = [];
+  private readonly geometry = new THREE.IcosahedronGeometry(1, 1);
   private readonly flameMaterial = new THREE.MeshBasicMaterial({
     color: 0xff8a16, transparent: true, depthWrite: false,
   });
@@ -18,14 +19,13 @@ export class Explosion {
   private size = 1;
 
   constructor() {
-    const geometry = new THREE.IcosahedronGeometry(1, 1);
     for (let i = 0; i < 22; i++) {
-      const flame = new THREE.Mesh(geometry, i === 0 ? this.coreMaterial : this.flameMaterial);
+      const flame = new THREE.Mesh(this.geometry, i === 0 ? this.coreMaterial : this.flameMaterial);
       this.flames.push(flame);
       this.group.add(flame);
     }
     for (let i = 0; i < 12; i++) {
-      const smoke = new THREE.Mesh(geometry, this.smokeMaterial);
+      const smoke = new THREE.Mesh(this.geometry, this.smokeMaterial);
       this.smoke.push(smoke);
       this.group.add(smoke);
     }
@@ -44,6 +44,14 @@ export class Explosion {
   public reset(): void {
     this.group.visible = false;
     this.light.intensity = 0;
+  }
+
+  public dispose(): void {
+    this.reset();
+    this.geometry.dispose();
+    this.flameMaterial.dispose();
+    this.coreMaterial.dispose();
+    this.smokeMaterial.dispose();
   }
 
   public update(delta: number): void {

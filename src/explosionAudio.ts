@@ -1,5 +1,6 @@
 export class ExplosionAudio {
   private readonly tracks: HTMLAudioElement[];
+  private readonly enemyHit: HTMLAudioElement;
   private enabled = true;
   private playbackUnlocked = false;
   private pendingStart = false;
@@ -13,6 +14,8 @@ export class ExplosionAudio {
       track.preload = "auto";
       return track;
     });
+    this.enemyHit = new Audio(new URL("explosion-bad.mp3", audioBase).href);
+    this.enemyHit.preload = "auto";
     this.setMix(8);
     window.addEventListener("click", this.unlockPlayback);
     window.addEventListener("keydown", this.unlockPlayback);
@@ -21,6 +24,7 @@ export class ExplosionAudio {
   public setMix(mix: number): void {
     const soundShare = (10 - Math.max(0, Math.min(10, mix))) / 10;
     for (const track of this.tracks) track.volume = 0.8 * soundShare;
+    this.enemyHit.volume = 0.4 * soundShare;
   }
 
   public setEnabled(enabled: boolean): void {
@@ -35,6 +39,13 @@ export class ExplosionAudio {
     this.startPlayback(this.active);
   }
 
+  public playEnemyHit(): void {
+    if (!this.enabled) return;
+    this.enemyHit.pause();
+    this.enemyHit.currentTime = 0;
+    this.startPlayback(this.enemyHit);
+  }
+
   public stop(): void {
     this.generation++;
     this.pendingStart = false;
@@ -43,6 +54,8 @@ export class ExplosionAudio {
       this.active.currentTime = 0;
       this.active = undefined;
     }
+    this.enemyHit.pause();
+    this.enemyHit.currentTime = 0;
   }
 
   private unlockPlayback = (): void => {

@@ -71,6 +71,7 @@ test("stall warning blinks red only while stalled", () => {
         x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: 700,
       }],
       flareEffects: [],
+      enemyExplosions: [],
       lockedTargetId: "enemy-1",
       lockProgress: 1,
       ammo: 3,
@@ -78,6 +79,9 @@ test("stall warning blinks red only while stalled", () => {
       playerHealth: 3,
       score: 0,
       hitConfirmedRemainingSec: 1.8,
+      missileLaunchCount: 0,
+      flareDropCount: 0,
+      nearMissCount: 0,
       nearestThreatDistM: 1000,
       incomingBearingRad: 0,
     };

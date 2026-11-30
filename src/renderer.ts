@@ -246,7 +246,7 @@ export class FlightRenderer {
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
     if (combat) {
-      this.combatVisuals.update(combat, this.camera);
+      this.combatVisuals.update(combat, this.camera, frameDelta);
       this.rig.setMissilesRemaining(combat.ammo);
     }
 

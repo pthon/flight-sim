@@ -140,6 +140,7 @@ async function start(): Promise<void> {
   let audioEnabled = true;
   let crashed = false;
   combat.reset(sim.snapshot, supportsCombat(currentPreset()));
+  let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
   const crashDetector = new CrashDetector();
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
@@ -151,6 +152,7 @@ async function start(): Promise<void> {
     explosionAudio.stop();
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
     combat.reset(sim.snapshot, supportsCombat(currentPreset()));
+    previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     combatAudio.setIncoming(false);
     previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
@@ -400,6 +402,28 @@ async function start(): Promise<void> {
     if (crashed) pendingMouseFire = false;
 
     const combatFrame = combat.getFrame(sim.snapshot);
+    if (!crashed) {
+      if (
+        combatFrame.lockProgress >= 1 &&
+        (previousCombatAudioFrame.lockProgress < 1 ||
+          combatFrame.lockedTargetId !== previousCombatAudioFrame.lockedTargetId)
+      ) {
+        combatAudio.playLockAcquired();
+      }
+      if (combatFrame.missileLaunchCount > previousCombatAudioFrame.missileLaunchCount) {
+        combatAudio.playMissileLaunch();
+      }
+      if (combatFrame.nearMissCount > previousCombatAudioFrame.nearMissCount) {
+        combatAudio.playMissileNearMiss();
+      }
+      if (combatFrame.flareDropCount > previousCombatAudioFrame.flareDropCount) {
+        combatAudio.playFlare();
+      }
+      if (combatFrame.score > previousCombatAudioFrame.score) {
+        explosionAudio.playEnemyHit();
+      }
+    }
+    previousCombatAudioFrame = combatFrame;
     combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);
     renderer.render(
       sim.snapshot,

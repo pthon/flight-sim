@@ -11,8 +11,11 @@ const MAX_MISSILE_TURN_RATE = (80 * Math.PI) / 180;
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 18;
 const MISSILE_MAX_RANGE_M = 24_000;
+const MISSILE_NEAR_MISS_RANGE_M = 250;
 const INITIAL_AMMO = 4;
 const INITIAL_FLARES = 5;
+const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
+const ENEMY_EXPLOSION_TTL_SEC = 5;
 
 export interface CombatContact {
   id: string;
@@ -44,10 +47,19 @@ export interface CombatFlare {
   age: number;
 }
 
+export interface CombatExplosion {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+}
+
 export interface CombatFrame {
   enemies: readonly CombatContact[];
   missiles: readonly CombatMissile[];
   flareEffects: readonly CombatFlare[];
+  enemyExplosions: readonly CombatExplosion[];
   lockedTargetId: string | null;
   lockProgress: number;
   ammo: number;
@@ -55,6 +67,9 @@ export interface CombatFrame {
   playerHealth: number;
   score: number;
   hitConfirmedRemainingSec: number;
+  missileLaunchCount: number;
+  flareDropCount: number;
+  nearMissCount: number;
   nearestThreatDistM: number | null;
   incomingBearingRad: number | null;
 }
@@ -67,6 +82,7 @@ interface Missile extends CombatMissile {
   age: number;
   distanceTravelled: number;
   decoyed: boolean;
+  nearMissed: boolean;
 }
 
 interface Flare {
@@ -154,9 +170,12 @@ export class CombatSystem {
   private readonly enemies: Enemy[] = [];
   private readonly missiles: Missile[] = [];
   private readonly flares: Flare[] = [];
+  private readonly enemyExplosions: CombatExplosion[] = [];
+  private readonly random: () => number;
   private nextMissileId = 1;
   private nextFlareId = 1;
   private nextEnemyId = 1;
+  private nextExplosionId = 1;
   private previousCycle = false;
   private previousFire = false;
   private previousFlare = false;
@@ -168,18 +187,27 @@ export class CombatSystem {
   private playerHealth = 3;
   private score = 0;
   private hitConfirmedRemainingSec = 0;
+  private missileLaunchCount = 0;
+  private flareDropCount = 0;
+  private nearMissCount = 0;
   private isArmed = true;
   private hasTakenOff = false;
   private wave = 0;
   private waveSpawnTimer: number | null = null;
 
+  constructor(random: () => number = Math.random) {
+    this.random = random;
+  }
+
   public reset(snapshot: Float64Array, isArmed = true): void {
     this.enemies.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
+    this.enemyExplosions.length = 0;
     this.nextMissileId = 1;
     this.nextFlareId = 1;
     this.nextEnemyId = 1;
+    this.nextExplosionId = 1;
     this.previousCycle = false;
     this.previousFire = false;
     this.previousFlare = false;
@@ -191,6 +219,9 @@ export class CombatSystem {
     this.playerHealth = 3;
     this.score = 0;
     this.hitConfirmedRemainingSec = 0;
+    this.missileLaunchCount = 0;
+    this.flareDropCount = 0;
+    this.nearMissCount = 0;
     this.isArmed = isArmed;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
@@ -221,6 +252,7 @@ export class CombatSystem {
     this.updateLock(h, snapshot);
     this.fireEnemyMissiles(snapshot);
     this.updateFlares(h);
+    this.updateEnemyExplosions(h);
     this.updateMissiles(h, snapshot);
     this.removeDestroyedEnemies();
     this.updateWave(h, snapshot, groundHeight);
@@ -253,6 +285,7 @@ export class CombatSystem {
         id, team, targetId, x, y, z, vx, vy, vz,
       })),
       flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
+      enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
       ammo: this.ammo,
@@ -260,6 +293,9 @@ export class CombatSystem {
       playerHealth: this.playerHealth,
       score: this.score,
       hitConfirmedRemainingSec: this.hitConfirmedRemainingSec,
+      missileLaunchCount: this.missileLaunchCount,
+      flareDropCount: this.flareDropCount,
+      nearMissCount: this.nearMissCount,
       nearestThreatDistM,
       incomingBearingRad,
     };
@@ -342,8 +378,10 @@ export class CombatSystem {
       age: 0,
       distanceTravelled: 0,
       decoyed: false,
+      nearMissed: false,
     });
     this.ammo--;
+    this.missileLaunchCount++;
   }
 
   private dropFlare(snapshot: Float64Array): void {
@@ -360,6 +398,7 @@ export class CombatSystem {
       age: 0,
     });
     this.flaresRemaining--;
+    this.flareDropCount++;
   }
 
   private updateEnemies(
@@ -428,12 +467,18 @@ export class CombatSystem {
     this.wave = wave;
     this.waveSpawnTimer = null;
     const forward = playerForward(snapshot);
-    const right = rotateByQuaternion(1, 0, 0, snapshot);
+    const horizontalForward = normalized(forward.x, 0, forward.z);
+    const horizontalRight = { x: -horizontalForward.z, y: 0, z: horizontalForward.x };
     const enemyCount = wave;
     for (let i = 0; i < enemyCount; i++) {
+      const spawnAngle = (this.random() * 2 - 1) * ENEMY_SPAWN_HALF_ANGLE_RAD;
+      const spawnForward = {
+        x: horizontalForward.x * Math.cos(spawnAngle) + horizontalRight.x * Math.sin(spawnAngle),
+        z: horizontalForward.z * Math.cos(spawnAngle) + horizontalRight.z * Math.sin(spawnAngle),
+      };
       const offset = (i - (enemyCount - 1) / 2) * 1_800;
-      const x = snapshot[0] + forward.x * 12_000 + right.x * offset;
-      const z = snapshot[2] + forward.z * 12_000 + right.z * offset;
+      const x = snapshot[0] + spawnForward.x * 12_000 + horizontalRight.x * offset;
+      const z = snapshot[2] + spawnForward.z * 12_000 + horizontalRight.z * offset;
       const y = Math.max(
         snapshot[1] + 1_000 + (i - (enemyCount - 1) / 2) * 250,
         groundHeight(x, z) + 1_200
@@ -484,7 +529,9 @@ export class CombatSystem {
         age: 0,
         distanceTravelled: 0,
         decoyed: false,
+        nearMissed: false,
       });
+      this.missileLaunchCount++;
       enemy.fireCooldown = 7;
     }
   }
@@ -497,6 +544,14 @@ export class CombatSystem {
       flare.y += flare.vy * dt;
       flare.z += flare.vz * dt;
       if (flare.age > 6) this.flares.splice(i, 1);
+    }
+  }
+
+  private updateEnemyExplosions(dt: number): void {
+    for (let i = this.enemyExplosions.length - 1; i >= 0; i--) {
+      const explosion = this.enemyExplosions[i];
+      explosion.age += dt;
+      if (explosion.age >= ENEMY_EXPLOSION_TTL_SEC) this.enemyExplosions.splice(i, 1);
     }
   }
 
@@ -553,6 +608,17 @@ export class CombatSystem {
         actualTarget.y - missile.y,
         actualTarget.z - missile.z
       );
+      if (
+        missile.team === "enemy" &&
+        missile.targetId === "player" &&
+        !missile.nearMissed &&
+        distance < MISSILE_NEAR_MISS_RANGE_M &&
+        hitDistance > distance &&
+        hitDistance > MISSILE_HIT_RADIUS_M
+      ) {
+        missile.nearMissed = true;
+        this.nearMissCount++;
+      }
       if (hitDistance <= MISSILE_HIT_RADIUS_M) {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
@@ -560,6 +626,13 @@ export class CombatSystem {
             enemy.health = 0;
             this.score++;
             this.hitConfirmedRemainingSec = 2.5;
+            this.enemyExplosions.push({
+              id: `enemy-explosion-${this.nextExplosionId++}`,
+              x: enemy.x,
+              y: enemy.y,
+              z: enemy.z,
+              age: 0,
+            });
           }
         } else if (missile.targetId === "player") {
           this.playerHealth = Math.max(0, this.playerHealth - 1);

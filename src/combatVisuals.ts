@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CombatFrame } from "./combat";
+import { Explosion } from "./explosion";
 
 interface MissileVisual {
   group: THREE.Group;
@@ -14,6 +15,10 @@ interface FlareVisual {
   trail: THREE.Line;
   positions: THREE.Vector3[];
   buffer: Float32Array;
+}
+
+interface EnemyExplosionVisual {
+  effect: Explosion;
 }
 
 function createFallbackEnemyJet(): THREE.Group {
@@ -49,6 +54,7 @@ export class CombatVisuals {
   private readonly enemyVisuals = new Map<string, THREE.Group>();
   private readonly missileVisuals = new Map<string, MissileVisual>();
   private readonly flareVisuals = new Map<string, FlareVisual>();
+  private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
   private enemyModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
@@ -121,7 +127,7 @@ export class CombatVisuals {
     return jet;
   }
 
-  public update(combat: CombatFrame, camera: THREE.Camera): void {
+  public update(combat: CombatFrame, camera: THREE.Camera, deltaSeconds: number): void {
     const activeEnemies = new Set(combat.enemies.map((enemy) => enemy.id));
     for (const [id, visual] of this.enemyVisuals) {
       if (activeEnemies.has(id)) continue;
@@ -260,6 +266,25 @@ export class CombatVisuals {
       const positionAttribute = visual.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
       positionAttribute.needsUpdate = true;
       visual.trail.geometry.setDrawRange(offset / 3, visual.positions.length);
+    }
+
+    const activeExplosions = new Set(combat.enemyExplosions.map((explosion) => explosion.id));
+    for (const [id, visual] of this.enemyExplosionVisuals) {
+      if (activeExplosions.has(id)) continue;
+      this.group.remove(visual.effect.group);
+      visual.effect.dispose();
+      this.enemyExplosionVisuals.delete(id);
+    }
+    for (const explosion of combat.enemyExplosions) {
+      let visual = this.enemyExplosionVisuals.get(explosion.id);
+      if (!visual) {
+        const effect = new Explosion();
+        effect.start(explosion.x, explosion.y, explosion.z, 18.9);
+        visual = { effect };
+        this.enemyExplosionVisuals.set(explosion.id, visual);
+        this.group.add(effect.group);
+      }
+      visual.effect.update(deltaSeconds);
     }
 
     const lockedTarget = combat.enemies.find((enemy) => enemy.id === combat.lockedTargetId);

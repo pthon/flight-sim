@@ -34,15 +34,20 @@ test("explosion sounds are selected per crash and follow mix, mute, and reset", 
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
     const sound = new ExplosionAudio((error) => errors.push(error));
-    const [first, second] = FakeAudio.tracks;
+    const [first, second, enemyHit] = FakeAudio.tracks;
     expect(first.url).toEndWith("audio/explosion.mp3");
     expect(second.url).toEndWith("audio/explosion_1.mp3");
+    expect(enemyHit.url).toEndWith("audio/explosion-bad.mp3");
     sound.setMix(0);
     expect(first.volume).toBeCloseTo(0.8);
+    expect(enemyHit.volume).toBeCloseTo(0.4);
     sound.setMix(10);
     expect(second.volume).toBe(0);
     sound.setMix(5);
     expect(first.volume).toBeCloseTo(0.4);
+    expect(enemyHit.volume).toBeCloseTo(0.2);
+    sound.playEnemyHit();
+    expect(enemyHit.plays).toBe(1);
 
     Math.random = () => 0;
     sound.play();

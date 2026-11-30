@@ -70,11 +70,24 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
     const frame = combat.getFrame(snapshot);
     if (frame.score > 0) {
       hitConfirmed = frame.hitConfirmedRemainingSec > 0;
+      expect(frame.enemyExplosions).toHaveLength(1);
       break;
     }
   }
   expect(combat.getFrame(snapshot).score).toBe(1);
   expect(hitConfirmed).toBe(true);
+});
+
+test("the first enemy spawns within the randomized 20-degree forward cone", () => {
+  const combat = new CombatSystem(() => 1);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+
+  const enemy = combat.getFrame(snapshot).enemies[0];
+  const angleFromNose = Math.atan2(enemy.x - snapshot[0], snapshot[2] - enemy.z);
+  expect(angleFromNose).toBeGreaterThan((9 * Math.PI) / 180);
+  expect(angleFromNose).toBeLessThan((10.5 * Math.PI) / 180);
 });
 
 test("enemy fighters fire guided missiles that trigger the incoming threat state", () => {
@@ -87,6 +100,38 @@ test("enemy fighters fire guided missiles that trigger the incoming threat state
   expect(frame.missiles.some((missile) => missile.team === "enemy" && missile.targetId === "player")).toBe(true);
   expect(frame.nearestThreatDistM).not.toBeNull();
   expect(frame.incomingBearingRad).not.toBeNull();
+});
+
+test("a close enemy missile miss emits one near-miss event without damaging the player", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 520);
+
+  let shiftedPlayer = false;
+  for (let i = 0; i < 2_500 && !shiftedPlayer; i++) {
+    const missile = combat.getFrame(snapshot).missiles.find(
+      (candidate) => candidate.team === "enemy" && candidate.targetId === "player"
+    );
+    if (!missile) {
+      step(combat, snapshot);
+      continue;
+    }
+    if (Math.hypot(missile.x - snapshot[0], missile.y - snapshot[1], missile.z - snapshot[2]) < 400) {
+      snapshot[0] += 200;
+      shiftedPlayer = true;
+    }
+    step(combat, snapshot);
+  }
+
+  for (let i = 0; i < 500 && combat.getFrame(snapshot).nearMissCount === 0; i++) {
+    step(combat, snapshot);
+  }
+  const frame = combat.getFrame(snapshot);
+  expect(shiftedPlayer).toBe(true);
+  expect(frame.nearMissCount).toBe(1);
+  expect(frame.playerHealth).toBe(3);
 });
 
 test("a flare diverts an approaching enemy missile", () => {
