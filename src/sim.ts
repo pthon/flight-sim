@@ -7,6 +7,9 @@ export const SNAPSHOT_LEN = 18;
 export const BTN_THROTTLE_UP = 1 << 6;
 export const BTN_THROTTLE_DN = 1 << 7;
 export const BTN_AB_TOGGLE = 1 << 8;
+export const BTN_LOCK_CYCLE = 1 << 9;
+export const BTN_MISSILE_FIRE = 1 << 10;
+export const BTN_FLARE_DROP = 1 << 11;
 
 export type StartMode = "fl350" | "fl100" | "ground";
 

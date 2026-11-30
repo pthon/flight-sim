@@ -27,8 +27,12 @@ test("stall warning blinks red only while stalled", () => {
     setTransform() {},
     clearRect() {},
     beginPath() {},
+    arc() {},
     moveTo() {},
     lineTo() {},
+    closePath() {},
+    fill() {},
+    fillRect() {},
     stroke() {},
     strokeRect(x: number, y: number, width: number, height: number) {
       rectangles.push({ x, y, width, height });
@@ -55,6 +59,28 @@ test("stall warning blinks red only while stalled", () => {
     hud.draw(snapshot, false, 1500);
     expect(rectangles[0].y).toBe(83);
     expect(rectangles[1].y).toBe(35);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, {
+      enemies: [{
+        id: "enemy-1", x: 0, y: 0, z: -5000, heading: 0, state: "ENGAGE", health: 1,
+      }],
+      missiles: [{
+        id: "missile-1", team: "enemy", targetId: "player",
+        x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: 700,
+      }],
+      lockedTargetId: "enemy-1",
+      lockProgress: 1,
+      ammo: 3,
+      flares: 4,
+      playerHealth: 3,
+      score: 0,
+      nearestThreatDistM: 1000,
+      incomingBearingRad: 0,
+    });
+    expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
+    expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
+    expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");

@@ -25,6 +25,11 @@ export interface AircraftConfig {
   modelFile: string;
   targetMaxDimensionMeters: number;
   yawOffsetRad: number;
+  missiles?: {
+    modelFile: string;
+    modelUrl?: string;
+    count: number;
+  };
   exhaust: {
     z: number;
     y?: number;
@@ -67,6 +72,13 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
     value.id === id &&
     typeof value.displayName === "string" &&
     isModelFilePath(value.modelFile) &&
+    (value.missiles === undefined ||
+      (isRecord(value.missiles) &&
+        isModelFilePath(value.missiles.modelFile) &&
+        isFiniteNumber(value.missiles.count) &&
+        Number.isInteger(value.missiles.count) &&
+        value.missiles.count > 0 &&
+        value.missiles.count <= 8)) &&
     isFiniteNumber(value.targetMaxDimensionMeters) &&
     value.targetMaxDimensionMeters > 0 &&
     isFiniteNumber(value.yawOffsetRad) &&
@@ -121,6 +133,12 @@ async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig>
   return {
     ...value,
     modelUrl: new URL(value.modelFile, configUrl).href,
+    missiles: value.missiles
+      ? {
+          ...value.missiles,
+          modelUrl: new URL(value.missiles.modelFile, configUrl).href,
+        }
+      : undefined,
   };
 }
 

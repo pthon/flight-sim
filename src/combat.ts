@@ -1,0 +1,524 @@
+import {
+  BTN_FLARE_DROP,
+  BTN_LOCK_CYCLE,
+  BTN_MISSILE_FIRE,
+} from "./sim";
+
+const LOCK_RANGE_M = 18_000;
+const LOCK_HALF_ANGLE_COS = Math.cos((30 * Math.PI) / 180);
+const LOCK_TIME_SEC = 1.1;
+const MAX_MISSILE_TURN_RATE = (80 * Math.PI) / 180;
+const MISSILE_HIT_RADIUS_M = 24;
+const MISSILE_TTL_SEC = 18;
+const MISSILE_MAX_RANGE_M = 24_000;
+const MAX_ENEMIES = 3;
+const INITIAL_AMMO = 4;
+const INITIAL_FLARES = 5;
+
+export interface CombatContact {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  state: "PATROL" | "ENGAGE" | "EVADE";
+  health: number;
+}
+
+export interface CombatMissile {
+  id: string;
+  team: "player" | "enemy";
+  targetId: string;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface CombatFrame {
+  enemies: readonly CombatContact[];
+  missiles: readonly CombatMissile[];
+  lockedTargetId: string | null;
+  lockProgress: number;
+  ammo: number;
+  flares: number;
+  playerHealth: number;
+  score: number;
+  nearestThreatDistM: number | null;
+  incomingBearingRad: number | null;
+}
+
+interface Enemy extends CombatContact {
+  fireCooldown: number;
+  respawnTimer: number;
+}
+
+interface Missile extends CombatMissile {
+  age: number;
+  distanceTravelled: number;
+  decoyed: boolean;
+}
+
+interface Flare {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+}
+
+interface Vector3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+function normalized(x: number, y: number, z: number): Vector3 {
+  const length = Math.hypot(x, y, z) || 1;
+  return { x: x / length, y: y / length, z: z / length };
+}
+
+function rotateByQuaternion(
+  x: number,
+  y: number,
+  z: number,
+  q: Float64Array
+): Vector3 {
+  const qw = q[6];
+  const qx = q[7];
+  const qy = q[8];
+  const qz = q[9];
+  const tx = 2 * (qy * z - qz * y);
+  const ty = 2 * (qz * x - qx * z);
+  const tz = 2 * (qx * y - qy * x);
+  return {
+    x: x + qw * tx + qy * tz - qz * ty,
+    y: y + qw * ty + qz * tx - qx * tz,
+    z: z + qw * tz + qx * ty - qy * tx,
+  };
+}
+
+function playerForward(snapshot: Float64Array): Vector3 {
+  const forward = rotateByQuaternion(0, 0, -1, snapshot);
+  return normalized(forward.x, forward.y, forward.z);
+}
+
+function headingOf(x: number, z: number): number {
+  return Math.atan2(-x, -z);
+}
+
+function angleDifference(from: number, to: number): number {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+function steerDirection(current: Vector3, target: Vector3, maxAngle: number): Vector3 {
+  const dot = Math.max(-1, Math.min(1, current.x * target.x + current.y * target.y + current.z * target.z));
+  const angle = Math.acos(dot);
+  if (angle <= maxAngle || angle < 1e-8) return target;
+
+  const sinAngle = Math.sin(angle);
+  let orthogonal: Vector3;
+  if (Math.abs(sinAngle) < 1e-8) {
+    const perpendicular = Math.abs(current.y) < 0.9
+      ? normalized(-current.z, 0, current.x)
+      : normalized(0, current.z, -current.y);
+    orthogonal = perpendicular;
+  } else {
+    orthogonal = normalized(
+      target.x - current.x * dot,
+      target.y - current.y * dot,
+      target.z - current.z * dot
+    );
+  }
+  return normalized(
+    current.x * Math.cos(maxAngle) + orthogonal.x * Math.sin(maxAngle),
+    current.y * Math.cos(maxAngle) + orthogonal.y * Math.sin(maxAngle),
+    current.z * Math.cos(maxAngle) + orthogonal.z * Math.sin(maxAngle)
+  );
+}
+
+export class CombatSystem {
+  private readonly enemies: Enemy[] = [];
+  private readonly missiles: Missile[] = [];
+  private readonly flares: Flare[] = [];
+  private nextMissileId = 1;
+  private nextFlareId = 1;
+  private previousCycle = false;
+  private previousFire = false;
+  private previousFlare = false;
+  private lockIndex = 0;
+  private lockTargetId: string | null = null;
+  private lockProgress = 0;
+  private ammo = INITIAL_AMMO;
+  private flaresRemaining = INITIAL_FLARES;
+  private playerHealth = 3;
+  private score = 0;
+  private isArmed = true;
+
+  public reset(snapshot: Float64Array, isArmed = true): void {
+    this.enemies.length = 0;
+    this.missiles.length = 0;
+    this.flares.length = 0;
+    this.nextMissileId = 1;
+    this.nextFlareId = 1;
+    this.previousCycle = false;
+    this.previousFire = false;
+    this.previousFlare = false;
+    this.lockIndex = 0;
+    this.lockTargetId = null;
+    this.lockProgress = 0;
+    this.ammo = isArmed ? INITIAL_AMMO : 0;
+    this.flaresRemaining = isArmed ? INITIAL_FLARES : 0;
+    this.playerHealth = 3;
+    this.score = 0;
+    this.isArmed = isArmed;
+
+    const forward = playerForward(snapshot);
+    const right = rotateByQuaternion(1, 0, 0, snapshot);
+    for (let i = 0; i < MAX_ENEMIES; i++) {
+      const offset = (i - 1) * 1_500;
+      const x = snapshot[0] + forward.x * 8_500 + right.x * offset;
+      const y = Math.max(snapshot[1] + 1_000 + i * 250, 1_200);
+      const z = snapshot[2] + forward.z * 8_500 + right.z * offset;
+      this.enemies.push({
+        id: `enemy-${i + 1}`,
+        x,
+        y,
+        z,
+        heading: headingOf(snapshot[0] - x, snapshot[2] - z),
+        state: "PATROL",
+        health: 1,
+        fireCooldown: 1.5 + i * 1.25,
+        respawnTimer: 0,
+      });
+    }
+  }
+
+  public step(
+    dt: number,
+    snapshot: Float64Array,
+    buttons: number,
+    groundHeight: (x: number, z: number) => number
+  ): void {
+    const h = Math.min(Math.max(dt, 0), 0.05);
+    if (h <= 0) return;
+
+    const cycle = (buttons & BTN_LOCK_CYCLE) !== 0;
+    const fire = (buttons & BTN_MISSILE_FIRE) !== 0;
+    const dropFlare = (buttons & BTN_FLARE_DROP) !== 0;
+    if (cycle && !this.previousCycle) this.cycleTarget(snapshot);
+    if (fire && !this.previousFire) this.firePlayerMissile(snapshot);
+    if (dropFlare && !this.previousFlare) this.dropFlare(snapshot);
+    this.previousCycle = cycle;
+    this.previousFire = fire;
+    this.previousFlare = dropFlare;
+
+    this.updateEnemies(h, snapshot, groundHeight);
+    this.updateLock(h, snapshot);
+    this.fireEnemyMissiles(snapshot);
+    this.updateFlares(h);
+    this.updateMissiles(h, snapshot);
+  }
+
+  public getFrame(snapshot: Float64Array): CombatFrame {
+    let nearestThreatDistM: number | null = null;
+    let incomingBearingRad: number | null = null;
+    const forward = playerForward(snapshot);
+    const right = rotateByQuaternion(1, 0, 0, snapshot);
+    for (const missile of this.missiles) {
+      if (missile.team !== "enemy" || missile.targetId !== "player") continue;
+      const dx = missile.x - snapshot[0];
+      const dy = missile.y - snapshot[1];
+      const dz = missile.z - snapshot[2];
+      const distance = Math.hypot(dx, dy, dz);
+      if (nearestThreatDistM === null || distance < nearestThreatDistM) {
+        nearestThreatDistM = distance;
+        const horizontalRight = dx * right.x + dz * right.z;
+        const forwardComponent = dx * forward.x + dy * forward.y + dz * forward.z;
+        incomingBearingRad = Math.atan2(horizontalRight, forwardComponent);
+      }
+    }
+
+    return {
+      enemies: this.enemies
+        .filter((enemy) => enemy.health > 0)
+        .map(({ id, x, y, z, heading, state, health }) => ({ id, x, y, z, heading, state, health })),
+      missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz }) => ({
+        id, team, targetId, x, y, z, vx, vy, vz,
+      })),
+      lockedTargetId: this.lockTargetId,
+      lockProgress: this.lockProgress,
+      ammo: this.ammo,
+      flares: this.flaresRemaining,
+      playerHealth: this.playerHealth,
+      score: this.score,
+      nearestThreatDistM,
+      incomingBearingRad,
+    };
+  }
+
+  public get isPlayerDestroyed(): boolean {
+    return this.playerHealth <= 0;
+  }
+
+  private cycleTarget(snapshot: Float64Array): void {
+    if (!this.isArmed) return;
+    const candidates = this.getLockCandidates(snapshot);
+    if (candidates.length === 0) {
+      this.lockTargetId = null;
+      this.lockProgress = 0;
+      this.lockIndex = 0;
+      return;
+    }
+    const currentIndex = candidates.findIndex((enemy) => enemy.id === this.lockTargetId);
+    this.lockIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % candidates.length;
+    this.lockTargetId = candidates[this.lockIndex].id;
+    this.lockProgress = 0;
+  }
+
+  private getLockCandidates(snapshot: Float64Array): Enemy[] {
+    const forward = playerForward(snapshot);
+    return this.enemies
+      .filter((enemy) => {
+        if (enemy.health <= 0) return false;
+        const dx = enemy.x - snapshot[0];
+        const dy = enemy.y - snapshot[1];
+        const dz = enemy.z - snapshot[2];
+        const distance = Math.hypot(dx, dy, dz);
+        return distance <= LOCK_RANGE_M &&
+          (forward.x * dx + forward.y * dy + forward.z * dz) / distance >= LOCK_HALF_ANGLE_COS;
+      })
+      .sort((a, b) => {
+        const da = Math.hypot(a.x - snapshot[0], a.y - snapshot[1], a.z - snapshot[2]);
+        const db = Math.hypot(b.x - snapshot[0], b.y - snapshot[1], b.z - snapshot[2]);
+        return da - db;
+      });
+  }
+
+  private updateLock(dt: number, snapshot: Float64Array): void {
+    if (!this.isArmed) return;
+    const candidates = this.getLockCandidates(snapshot);
+    let target = candidates.find((enemy) => enemy.id === this.lockTargetId);
+    if (!target) {
+      this.lockProgress = Math.max(0, this.lockProgress - dt * 1.5);
+      if (this.lockProgress === 0) {
+        target = candidates[0];
+        this.lockTargetId = target?.id ?? null;
+      }
+    }
+    if (target) {
+      const progress = this.lockProgress + dt / LOCK_TIME_SEC;
+      this.lockProgress = progress >= 1 - 1e-9 ? 1 : progress;
+    }
+  }
+
+  private firePlayerMissile(snapshot: Float64Array): void {
+    if (!this.isArmed || this.ammo <= 0 || !this.lockTargetId || this.lockProgress < 1) return;
+    const target = this.enemies.find(
+      (enemy) => enemy.id === this.lockTargetId && enemy.health > 0
+    );
+    if (!target) return;
+    const nose = playerForward(snapshot);
+    const speed = snapshot[10] + 650;
+    this.missiles.push({
+      id: `missile-${this.nextMissileId++}`,
+      team: "player",
+      targetId: target.id,
+      x: snapshot[0] + nose.x * 10,
+      y: snapshot[1] + nose.y * 10,
+      z: snapshot[2] + nose.z * 10,
+      vx: snapshot[3] + nose.x * speed,
+      vy: snapshot[4] + nose.y * speed,
+      vz: snapshot[5] + nose.z * speed,
+      age: 0,
+      distanceTravelled: 0,
+      decoyed: false,
+    });
+    this.ammo--;
+  }
+
+  private dropFlare(snapshot: Float64Array): void {
+    if (!this.isArmed || this.flaresRemaining <= 0) return;
+    const nose = playerForward(snapshot);
+    this.flares.push({
+      id: `flare-${this.nextFlareId++}`,
+      x: snapshot[0] + nose.x * 8,
+      y: snapshot[1] + nose.y * 8,
+      z: snapshot[2] + nose.z * 8,
+      vx: snapshot[3] + nose.x * 120,
+      vy: snapshot[4] + nose.y * 120,
+      vz: snapshot[5] + nose.z * 120,
+      age: 0,
+    });
+    this.flaresRemaining--;
+  }
+
+  private updateEnemies(
+    dt: number,
+    snapshot: Float64Array,
+    groundHeight: (x: number, z: number) => number
+  ): void {
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0) {
+        enemy.respawnTimer -= dt;
+        if (enemy.respawnTimer <= 0) this.respawnEnemy(enemy, snapshot);
+        continue;
+      }
+
+      enemy.fireCooldown -= dt;
+      const dx = snapshot[0] - enemy.x;
+      const dy = snapshot[1] - enemy.y;
+      const dz = snapshot[2] - enemy.z;
+      const distance = Math.hypot(dx, dy, dz);
+      const enemyMissileNearby = this.missiles.some((missile) =>
+        missile.team === "player" &&
+        missile.targetId === enemy.id &&
+        Math.hypot(missile.x - enemy.x, missile.y - enemy.y, missile.z - enemy.z) < 3_000
+      );
+      enemy.state = enemyMissileNearby ? "EVADE" : distance < 18_000 ? "ENGAGE" : "PATROL";
+
+      const desiredHeading = headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
+      const maxTurn = (enemy.state === "EVADE" ? 0.55 : 0.24) * dt;
+      enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
+      const speed = enemy.state === "EVADE" ? 390 : 300;
+      enemy.x += -Math.sin(enemy.heading) * speed * dt;
+      enemy.z += -Math.cos(enemy.heading) * speed * dt;
+      enemy.y += Math.max(-35, Math.min(35, snapshot[1] - enemy.y)) * dt;
+      enemy.y = Math.max(enemy.y, groundHeight(enemy.x, enemy.z) + 120);
+    }
+  }
+
+  private fireEnemyMissiles(snapshot: Float64Array): void {
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0 || enemy.state !== "ENGAGE" || enemy.fireCooldown > 0) continue;
+      const dx = snapshot[0] - enemy.x;
+      const dy = snapshot[1] - enemy.y;
+      const dz = snapshot[2] - enemy.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > 12_000) continue;
+      const targetDirection = normalized(dx, dy, dz);
+      const forward = { x: -Math.sin(enemy.heading), y: 0, z: -Math.cos(enemy.heading) };
+      if (forward.x * targetDirection.x + forward.y * targetDirection.y +
+          forward.z * targetDirection.z < Math.cos((25 * Math.PI) / 180)) continue;
+
+      const speed = 740;
+      this.missiles.push({
+        id: `missile-${this.nextMissileId++}`,
+        team: "enemy",
+        targetId: "player",
+        x: enemy.x + forward.x * 8,
+        y: enemy.y + 2,
+        z: enemy.z + forward.z * 8,
+        vx: forward.x * speed,
+        vy: targetDirection.y * speed * 0.15,
+        vz: forward.z * speed,
+        age: 0,
+        distanceTravelled: 0,
+        decoyed: false,
+      });
+      enemy.fireCooldown = 7;
+    }
+  }
+
+  private updateFlares(dt: number): void {
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const flare = this.flares[i];
+      flare.age += dt;
+      flare.x += flare.vx * dt;
+      flare.y += flare.vy * dt;
+      flare.z += flare.vz * dt;
+      if (flare.age > 6) this.flares.splice(i, 1);
+    }
+  }
+
+  private updateMissiles(dt: number, snapshot: Float64Array): void {
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const missile = this.missiles[i];
+      const target = missile.targetId === "player"
+        ? { x: snapshot[0], y: snapshot[1], z: snapshot[2], vx: snapshot[3], vy: snapshot[4], vz: snapshot[5] }
+        : missile.targetId.startsWith("flare-")
+          ? this.flares.find((candidate) => candidate.id === missile.targetId)
+          : this.enemies.find((enemy) => enemy.id === missile.targetId && enemy.health > 0);
+      const flare = missile.team === "enemy" && !missile.decoyed
+        ? this.flares.find((candidate) =>
+            Math.hypot(candidate.x - missile.x, candidate.y - missile.y, candidate.z - missile.z) < 2_500
+          )
+        : undefined;
+      if (flare) {
+        missile.targetId = flare.id;
+        missile.decoyed = true;
+      }
+      const actualTarget = flare ?? target;
+      if (!actualTarget) {
+        this.missiles.splice(i, 1);
+        continue;
+      }
+
+      const dx = actualTarget.x - missile.x;
+      const dy = actualTarget.y - missile.y;
+      const dz = actualTarget.z - missile.z;
+      const distance = Math.hypot(dx, dy, dz);
+      const leadTime = Math.min(distance / 850, 5);
+      const desired = normalized(
+        dx + ("vx" in actualTarget ? actualTarget.vx * leadTime : 0),
+        dy + ("vy" in actualTarget ? actualTarget.vy * leadTime : 0),
+        dz + ("vz" in actualTarget ? actualTarget.vz * leadTime : 0)
+      );
+      const speed = Math.min(900, Math.hypot(missile.vx, missile.vy, missile.vz) + 180 * dt);
+      const direction = steerDirection(
+        normalized(missile.vx, missile.vy, missile.vz),
+        desired,
+        MAX_MISSILE_TURN_RATE * dt
+      );
+      missile.vx = direction.x * speed;
+      missile.vy = direction.y * speed;
+      missile.vz = direction.z * speed;
+      missile.x += missile.vx * dt;
+      missile.y += missile.vy * dt;
+      missile.z += missile.vz * dt;
+      missile.age += dt;
+      missile.distanceTravelled += speed * dt;
+
+      const hitDistance = Math.hypot(
+        actualTarget.x - missile.x,
+        actualTarget.y - missile.y,
+        actualTarget.z - missile.z
+      );
+      if (hitDistance <= MISSILE_HIT_RADIUS_M) {
+        if (missile.team === "player") {
+          const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
+          if (enemy && enemy.health > 0) {
+            enemy.health = 0;
+            enemy.respawnTimer = 8;
+            this.score++;
+          }
+        } else if (missile.targetId === "player") {
+          this.playerHealth = Math.max(0, this.playerHealth - 1);
+        }
+        this.missiles.splice(i, 1);
+      } else if (missile.age >= MISSILE_TTL_SEC || missile.distanceTravelled >= MISSILE_MAX_RANGE_M) {
+        this.missiles.splice(i, 1);
+      }
+    }
+  }
+
+  private respawnEnemy(enemy: Enemy, snapshot: Float64Array): void {
+    const forward = rotateByQuaternion(0, 0, -1, snapshot);
+    const right = rotateByQuaternion(1, 0, 0, snapshot);
+    const index = Number(enemy.id.slice(-1)) - 1;
+    const offset = (index - 1) * 1_500;
+    enemy.x = snapshot[0] + forward.x * 14_000 + right.x * offset;
+    enemy.y = Math.max(snapshot[1] + 1_500, 1_700);
+    enemy.z = snapshot[2] + forward.z * 14_000 + right.z * offset;
+    enemy.heading = headingOf(snapshot[0] - enemy.x, snapshot[2] - enemy.z);
+    enemy.health = 1;
+    enemy.fireCooldown = 3;
+    enemy.state = "PATROL";
+    enemy.respawnTimer = 0;
+  }
+}

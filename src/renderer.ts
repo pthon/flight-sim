@@ -3,6 +3,8 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import type { CombatFrame } from "./combat";
+import { CombatVisuals } from "./combatVisuals";
 import type { CollisionWorld } from "./crash";
 import { Explosion } from "./explosion";
 import type { ControlFrame } from "./input";
@@ -82,6 +84,7 @@ export class FlightRenderer {
   private sceneCtrl: SceneLightingController;
   private mapCtrl: MapEnvironmentController;
   private readonly explosion = new Explosion();
+  private readonly combatVisuals = new CombatVisuals();
   private readonly snapshotInterpolator = new SnapshotInterpolator();
   private crashed = false;
   private scenePreset: ScenePresetId = "noon";
@@ -157,7 +160,7 @@ export class FlightRenderer {
     this.sceneCtrl.applyScene(this.scenePreset, false);
 
     this.rig = new AircraftRig();
-    this.scene.add(this.rig.root, this.explosion.group);
+    this.scene.add(this.rig.root, this.explosion.group, this.combatVisuals.group);
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -221,7 +224,8 @@ export class FlightRenderer {
     deltaSeconds = 1 / 60,
     freeView?: ControlFrame["freeView"],
     previousSnap?: Float64Array,
-    interpolationAlpha = 1
+    interpolationAlpha = 1,
+    combat?: CombatFrame
   ): void {
     const renderSnap = previousSnap
       ? this.snapshotInterpolator.interpolate(previousSnap, snap, interpolationAlpha)
@@ -237,6 +241,10 @@ export class FlightRenderer {
     this.rig.root.position.set(x, y, z);
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, afterburner, frameDelta);
+    if (combat) {
+      this.combatVisuals.update(combat);
+      this.rig.setMissilesRemaining(combat.ammo);
+    }
 
     this.explosion.update(frameDelta);
     this.mapCtrl.update(x, z, frameDelta);

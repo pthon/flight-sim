@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { getPitchInput, getYawInput, KeyboardStick } from "../src/input";
-import { BTN_AB_TOGGLE, BTN_THROTTLE_UP } from "../src/sim";
+import {
+  BTN_AB_TOGGLE,
+  BTN_FLARE_DROP,
+  BTN_LOCK_CYCLE,
+  BTN_MISSILE_FIRE,
+  BTN_THROTTLE_UP,
+} from "../src/sim";
 import { normalizeFlightControls } from "../src/flightControls";
 
 test("pitch keys use inverted-Y directions", () => {
@@ -17,6 +23,32 @@ test("Page Up and Page Down control yaw like Q and E", () => {
   expect(getYawInput(new Set(["PageUp"]))).toBe(1);
   expect(getYawInput(new Set(["KeyE"]))).toBe(-1);
   expect(getYawInput(new Set(["PageDown"]))).toBe(-1);
+});
+
+test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const handlers = new Map<string, (event: { code: string; preventDefault(): void }) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: { code: string; preventDefault(): void }) => void) =>
+      handlers.set(name, handler) },
+  });
+  try {
+    const stick = new KeyboardStick();
+    for (const [keyCode, expected] of [
+      ["KeyT", BTN_LOCK_CYCLE],
+      ["KeyF", BTN_MISSILE_FIRE],
+      ["KeyG", BTN_FLARE_DROP],
+    ] as const) {
+      handlers.get("keydown")?.({ code: keyCode, preventDefault() {} });
+      expect(stick.sample(0).buttons & expected).toBe(expected);
+      handlers.get("keyup")?.({ code: keyCode, preventDefault() {} });
+      expect(stick.sample(0).buttons & expected).toBe(0);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("WASD and arrows control the aircraft, not the camera, while Space is held", () => {

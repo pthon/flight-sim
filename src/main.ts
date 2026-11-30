@@ -2,6 +2,8 @@ import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftPresetId } from "./aircraftConfig";
 import { AircraftAudio } from "./aircraftAudio";
 import { CrashDetector } from "./crash";
+import { CombatAudio } from "./combatAudio";
+import { CombatSystem } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import { KeyboardStick } from "./input";
@@ -118,12 +120,15 @@ async function start(): Promise<void> {
   selectEl.value = "f22";
 
   const sim = new FlightSim(configs.f22.physics, currentStartMode());
+  const combat = new CombatSystem();
+  const supportsCombat = (preset: AircraftPresetId): boolean => preset === "f22" || preset === "f35a";
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
   sim.setAircraft(configs.f22.physics, currentStartMode(), renderer.startPosition);
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
+  const combatAudio = new CombatAudio(showError);
   const explosionAudio = new ExplosionAudio(showError);
   const aircraftAudio = new AircraftAudio((error) => {
     showError(error);
@@ -133,6 +138,7 @@ async function start(): Promise<void> {
   });
   let audioEnabled = true;
   let crashed = false;
+  combat.reset(sim.snapshot, supportsCombat(currentPreset()));
   const crashDetector = new CrashDetector();
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
@@ -143,6 +149,8 @@ async function start(): Promise<void> {
   function resetFlight(): void {
     explosionAudio.stop();
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
+    combat.reset(sim.snapshot, supportsCombat(currentPreset()));
+    combatAudio.setIncoming(false);
     previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
     crashed = false;
@@ -156,6 +164,20 @@ async function start(): Promise<void> {
       syncTouchThrottle(sim.snapshot[14]);
     }
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
+  }
+
+  function triggerCrash(): void {
+    if (crashed) return;
+    crashed = true;
+    renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
+    explosionAudio.play();
+    crashOverlay.classList.add("active");
+    crashOverlay.setAttribute("aria-hidden", "false");
+    crashRestartBtn.tabIndex = 0;
+    hudCanvas.style.visibility = "hidden";
+    stallAudio.setStalled(false);
+    combatAudio.setIncoming(false);
+    void aircraftAudio.setEnabled(false).catch(showError);
   }
   const stick = new KeyboardStick(
     resetFlight,
@@ -259,6 +281,7 @@ async function start(): Promise<void> {
   aircraftAudio.setMix(initialMix);
   soundtrackAudio.setMix(initialMix);
   stallAudio.setMix(initialMix);
+  combatAudio.setMix(initialMix);
   explosionAudio.setMix(initialMix);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
@@ -317,6 +340,7 @@ async function start(): Promise<void> {
     audioEnabled = !audioEnabled;
     updateAudioButton(audioEnabled);
     stallAudio.setEnabled(audioEnabled);
+    combatAudio.setEnabled(audioEnabled);
     explosionAudio.setEnabled(audioEnabled);
     void aircraftAudio
       .setEnabled(audioEnabled && !crashed)
@@ -332,6 +356,7 @@ async function start(): Promise<void> {
     aircraftAudio.setMix(mix);
     soundtrackAudio.setMix(mix);
     stallAudio.setMix(mix);
+    combatAudio.setMix(mix);
     explosionAudio.setMix(mix);
     audioMixValueEl.value = String(mix);
   });
@@ -352,6 +377,7 @@ async function start(): Promise<void> {
         const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
+        combat.step(fixedDt, sim.snapshot, ctrl.buttons, (x, z) => world.groundHeight(x, z));
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact
@@ -359,20 +385,16 @@ async function start(): Promise<void> {
         if (contact === "landed") {
           sim.settleOnGround(world.groundHeight(sim.snapshot[0], sim.snapshot[2]));
         } else if (contact === "crash") {
-          crashed = true;
-          renderer.startCrash(sim.snapshot, aircraftSize);
-          explosionAudio.play();
-          crashOverlay.classList.add("active");
-          crashOverlay.setAttribute("aria-hidden", "false");
-          crashRestartBtn.tabIndex = 0;
-          hudCanvas.style.visibility = "hidden";
-          stallAudio.setStalled(false);
-          void aircraftAudio.setEnabled(false).catch(showError);
+          triggerCrash();
+        } else if (combat.isPlayerDestroyed) {
+          triggerCrash();
         }
       }
       accumulator -= fixedDt;
     }
 
+    const combatFrame = combat.getFrame(sim.snapshot);
+    combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);
     renderer.render(
       sim.snapshot,
       ctrl.pitch,
@@ -381,11 +403,12 @@ async function start(): Promise<void> {
       rawDt,
       ctrl.freeView,
       crashed ? sim.snapshot : previous,
-      crashed ? 1 : accumulator / fixedDt
+      crashed ? 1 : accumulator / fixedDt,
+      combatFrame
     );
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
-      hud.draw(sim.snapshot, sim.stalled, now);
+      hud.draw(sim.snapshot, sim.stalled, now, combatFrame);
     }
     requestAnimationFrame(frame);
   }

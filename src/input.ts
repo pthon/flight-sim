@@ -1,4 +1,11 @@
-import { BTN_AB_TOGGLE, BTN_THROTTLE_DN, BTN_THROTTLE_UP } from "./sim";
+import {
+  BTN_AB_TOGGLE,
+  BTN_FLARE_DROP,
+  BTN_LOCK_CYCLE,
+  BTN_MISSILE_FIRE,
+  BTN_THROTTLE_DN,
+  BTN_THROTTLE_UP,
+} from "./sim";
 import { normalizeFlightControls } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
 
@@ -235,6 +242,9 @@ export class KeyboardStick {
     if (thrUp) buttons |= BTN_THROTTLE_UP;
     if (thrDn) buttons |= BTN_THROTTLE_DN;
     if (this.abLatched || this.touchAfterburner) buttons |= BTN_AB_TOGGLE;
+    if (this.keys.has("KeyT")) buttons |= BTN_LOCK_CYCLE;
+    if (this.keys.has("KeyF")) buttons |= BTN_MISSILE_FIRE;
+    if (this.keys.has("KeyG")) buttons |= BTN_FLARE_DROP;
 
     return {
       buttons,

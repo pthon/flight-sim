@@ -1,0 +1,136 @@
+import * as THREE from "three";
+import type { CombatFrame } from "./combat";
+
+interface MissileVisual {
+  group: THREE.Group;
+  trail: THREE.Line;
+  positions: THREE.Vector3[];
+  buffer: Float32Array;
+}
+
+function createEnemyJet(): THREE.Group {
+  const jet = new THREE.Group();
+  const bodyMaterial = new THREE.MeshStandardMaterial({
+    color: 0xc0392b,
+    metalness: 0.35,
+    roughness: 0.5,
+    emissive: 0x3a0804,
+  });
+  const wingMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8f241d,
+    metalness: 0.25,
+    roughness: 0.55,
+    emissive: 0x270504,
+  });
+  const fuselage = new THREE.Mesh(new THREE.ConeGeometry(0.8, 10, 8), bodyMaterial);
+  fuselage.rotation.x = -Math.PI / 2;
+  fuselage.position.z = -1;
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 8), bodyMaterial);
+  spine.position.z = 1;
+  const wings = new THREE.Mesh(new THREE.BoxGeometry(13, 0.24, 4), wingMaterial);
+  wings.position.z = 1.6;
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.2, 2), wingMaterial);
+  tail.position.set(0, 0.9, 4.2);
+  jet.add(fuselage, spine, wings, tail);
+  return jet;
+}
+
+export class CombatVisuals {
+  public readonly group = new THREE.Group();
+
+  private readonly enemyVisuals = new Map<string, THREE.Group>();
+  private readonly missileVisuals = new Map<string, MissileVisual>();
+  private readonly missileBodyGeometry = new THREE.CylinderGeometry(0.13, 0.18, 2.4, 8);
+  private readonly missileNoseGeometry = new THREE.ConeGeometry(0.18, 0.65, 8);
+  private readonly missileExhaustGeometry = new THREE.SphereGeometry(0.16, 6, 6);
+  private readonly missileMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    metalness: 0.7,
+    roughness: 0.3,
+    emissive: 0x1e293b,
+  });
+  private readonly exhaustMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff9f43,
+    transparent: true,
+    opacity: 0.7,
+  });
+
+  public update(combat: CombatFrame): void {
+    const activeEnemies = new Set(combat.enemies.map((enemy) => enemy.id));
+    for (const [id, visual] of this.enemyVisuals) {
+      if (activeEnemies.has(id)) continue;
+      this.group.remove(visual);
+      visual.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
+      this.enemyVisuals.delete(id);
+    }
+    for (const enemy of combat.enemies) {
+      let visual = this.enemyVisuals.get(enemy.id);
+      if (!visual) {
+        visual = createEnemyJet();
+        this.enemyVisuals.set(enemy.id, visual);
+        this.group.add(visual);
+      }
+      visual.position.set(enemy.x, enemy.y, enemy.z);
+      visual.rotation.y = enemy.heading;
+      visual.visible = true;
+    }
+
+    const activeMissiles = new Set(combat.missiles.map((missile) => missile.id));
+    for (const [id, visual] of this.missileVisuals) {
+      if (activeMissiles.has(id)) continue;
+      this.group.remove(visual.group, visual.trail);
+      visual.trail.geometry.dispose();
+      const trailMaterials = Array.isArray(visual.trail.material)
+        ? visual.trail.material
+        : [visual.trail.material];
+      for (const material of trailMaterials) material.dispose();
+      this.missileVisuals.delete(id);
+    }
+    for (const missile of combat.missiles) {
+      let visual = this.missileVisuals.get(missile.id);
+      if (!visual) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(this.missileBodyGeometry, this.missileMaterial);
+        const nose = new THREE.Mesh(this.missileNoseGeometry, this.missileMaterial);
+        body.rotation.x = -Math.PI / 2;
+        nose.rotation.x = -Math.PI / 2;
+        nose.position.z = -1.5;
+        const exhaust = new THREE.Mesh(this.missileExhaustGeometry, this.exhaustMaterial);
+        exhaust.position.z = 1.25;
+        group.add(body, nose, exhaust);
+        const buffer = new Float32Array(20 * 3);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(buffer, 3));
+        const material = new THREE.LineBasicMaterial({
+          color: missile.team === "enemy" ? 0xff5238 : 0x9fe8ff,
+          transparent: true,
+          opacity: 0.5,
+        });
+        const trail = new THREE.Line(geometry, material);
+        visual = { group, trail, positions: [], buffer };
+        this.missileVisuals.set(missile.id, visual);
+        this.group.add(group, trail);
+      }
+      visual.group.position.set(missile.x, missile.y, missile.z);
+      const direction = new THREE.Vector3(missile.vx, missile.vy, missile.vz).normalize();
+      visual.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), direction);
+      visual.positions.push(new THREE.Vector3(missile.x, missile.y, missile.z));
+      if (visual.positions.length > visual.buffer.length / 3) visual.positions.shift();
+      const offset = (visual.buffer.length / 3 - visual.positions.length) * 3;
+      for (let i = 0; i < visual.positions.length; i++) {
+        const position = visual.positions[i];
+        visual.buffer[offset + i * 3] = position.x;
+        visual.buffer[offset + i * 3 + 1] = position.y;
+        visual.buffer[offset + i * 3 + 2] = position.z;
+      }
+      const positionAttribute = visual.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
+      positionAttribute.needsUpdate = true;
+      visual.trail.geometry.setDrawRange(offset / 3, visual.positions.length);
+    }
+  }
+}

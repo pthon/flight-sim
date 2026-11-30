@@ -1,3 +1,5 @@
+import type { CombatFrame } from "./combat";
+
 export class FighterHud {
   private ctx: CanvasRenderingContext2D;
 
@@ -16,7 +18,7 @@ export class FighterHud {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public draw(snap: Float64Array, stalled: boolean, now: number): void {
+  public draw(snap: Float64Array, stalled: boolean, now: number, combat?: CombatFrame): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cx = w * 0.5;
@@ -73,5 +75,117 @@ export class FighterHud {
       ctx.fillText("STALL", cx, cy - 80);
       ctx.textAlign = "start";
     }
+
+    if (combat) {
+      this.drawCombat(snap, combat, now, w, h);
+    }
+  }
+
+  private drawCombat(
+    snap: Float64Array,
+    combat: CombatFrame,
+    now: number,
+    width: number,
+    height: number
+  ): void {
+    const ctx = this.ctx;
+    const radius = Math.min(64, Math.max(46, width * 0.075));
+    const cx = width - radius - 24;
+    const cy = radius + 24;
+    const rangeM = 15_000;
+    const qw = snap[6];
+    const qx = snap[7];
+    const qy = snap[8];
+    const qz = snap[9];
+    const rightX = 1 - 2 * (qy * qy + qz * qz);
+    const rightZ = 2 * (qx * qz - qw * qy);
+    const forwardX = -2 * (qx * qz + qw * qy);
+    const forwardY = -2 * (qy * qz - qw * qx);
+    const forwardZ = -(1 - 2 * (qx * qx + qy * qy));
+
+    ctx.fillStyle = "rgba(5, 15, 24, 0.86)";
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.75)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.32)";
+    for (const fraction of [1 / 3, 2 / 3]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * fraction, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.stroke();
+
+    ctx.fillStyle = "#6ee7b7";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 7);
+    ctx.lineTo(cx - 5, cy + 5);
+    ctx.lineTo(cx + 5, cy + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const enemy of combat.enemies) {
+      const dx = enemy.x - snap[0];
+      const dy = enemy.y - snap[1];
+      const dz = enemy.z - snap[2];
+      const x = cx + (dx * rightX + dz * rightZ) / rangeM * radius;
+      const y = cy - (dx * forwardX + dy * forwardY + dz * forwardZ) / rangeM * radius;
+      const distance = Math.hypot(x - cx, y - cy);
+      if (distance > radius - 4) continue;
+      ctx.fillStyle = "#fb5b55";
+      ctx.beginPath();
+      ctx.moveTo(x, y - 4);
+      ctx.lineTo(x + 4, y);
+      ctx.lineTo(x, y + 4);
+      ctx.lineTo(x - 4, y);
+      ctx.closePath();
+      ctx.fill();
+      if (enemy.id === combat.lockedTargetId) {
+        ctx.strokeStyle = combat.lockProgress >= 1 ? "#fde047" : "#fbbf24";
+        ctx.beginPath();
+        ctx.arc(x, y, 7 + Math.sin(now / 120) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    if (combat.incomingBearingRad !== null && combat.nearestThreatDistM !== null) {
+      const x = cx + Math.sin(combat.incomingBearingRad) * (radius - 2);
+      const y = cy - Math.cos(combat.incomingBearingRad) * (radius - 2);
+      ctx.fillStyle = Math.floor(now / 180) % 2 === 0 ? "#fb5b35" : "#fbbf24";
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x + 5, y + 5);
+      ctx.lineTo(x - 5, y + 5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(56, 10, 8, 0.94)";
+      ctx.strokeStyle = "#fb5b35";
+      ctx.fillRect(width / 2 - 112, 16, 224, 31);
+      ctx.strokeRect(width / 2 - 112, 16, 224, 31);
+      ctx.fillStyle = "#ff735e";
+      ctx.font = "bold 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`MISSILE INCOMING  ${combat.nearestThreatDistM.toFixed(0)}m`, width / 2, 37);
+      ctx.textAlign = "start";
+    }
+
+    ctx.fillStyle = "#a7f3d0";
+    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("RADAR 15 KM", cx, cy + radius + 13);
+    ctx.fillText(
+      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}  FLR ${combat.flares}  HULL ${combat.playerHealth}  K ${combat.score}`,
+      width / 2,
+      height - 20
+    );
+    ctx.textAlign = "start";
   }
 }

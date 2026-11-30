@@ -38,6 +38,8 @@ export class AircraftRig {
   private readonly loader = new GLTFLoader();
   private readonly placeholder: THREE.Group;
   private loadedGroup: THREE.Group | null = null;
+  private missileRack: THREE.Group | null = null;
+  private readonly missileCache = new Map<string, Promise<THREE.Group>>();
   private readonly cache = new Map<AircraftPresetId, Promise<THREE.Group>>();
   private readonly plumes: THREE.Mesh[] = [];
   private readonly plumeCores: THREE.Mesh[] = [];
@@ -236,6 +238,57 @@ export class AircraftRig {
     return wrapper;
   }
 
+  private loadMissileModel(url: string): Promise<THREE.Group> {
+    let pending = this.missileCache.get(url);
+    if (!pending) {
+      pending = this.loader.loadAsync(url)
+        .then((gltf) => gltf.scene)
+        .catch((error: unknown) => {
+          if (this.missileCache.get(url) === pending) this.missileCache.delete(url);
+          throw error;
+        });
+      this.missileCache.set(url, pending);
+    }
+    return pending;
+  }
+
+  private async buildMissileRack(config: AircraftConfig): Promise<THREE.Group | null> {
+    if (!config.missiles?.modelUrl) return null;
+    const source = await this.loadMissileModel(config.missiles.modelUrl);
+    const rack = new THREE.Group();
+    const missileCount = config.missiles.count;
+
+    for (let i = 0; i < missileCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const row = Math.floor(i / 2);
+      const body = source.clone(true);
+      const size = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3());
+      const longestAxis = Math.max(size.x, size.y, size.z);
+      if (!Number.isFinite(longestAxis) || longestAxis <= 0) {
+        throw new Error("AIM-120 model has no measurable geometry");
+      }
+
+      if (size.x >= size.y && size.x >= size.z) body.rotation.y = Math.PI / 2;
+      else if (size.y >= size.z) body.rotation.x = -Math.PI / 2;
+      body.scale.setScalar(3.6 / longestAxis);
+      const bounds = new THREE.Box3().setFromObject(body);
+      const center = bounds.getCenter(new THREE.Vector3());
+      body.position.sub(center);
+
+      const mount = new THREE.Group();
+      mount.position.set(side * (2.8 + row * 1.5), -0.55, row * 1.8);
+      mount.add(body);
+      rack.add(mount);
+    }
+    return rack;
+  }
+
+  public setMissilesRemaining(count: number): void {
+    const rack = this.missileRack;
+    if (!rack) return;
+    for (let i = 0; i < rack.children.length; i++) rack.children[i].visible = i < count;
+  }
+
   private bindControlSurfaces(group: THREE.Object3D): void {
     this.elevL = undefined;
     this.elevR = undefined;
@@ -261,7 +314,9 @@ export class AircraftRig {
     this.placeholder.scale.setScalar(config.targetMaxDimensionMeters / 14);
     this.placeholder.visible = true;
     if (this.loadedGroup) this.root.remove(this.loadedGroup);
+    if (this.missileRack) this.root.remove(this.missileRack);
     this.loadedGroup = null;
+    this.missileRack = null;
     this.rebuildPlumes(config);
 
     const pending = this.loadModel(config);
@@ -278,10 +333,14 @@ export class AircraftRig {
 
     if (this.activePreset !== config.id) return;
 
+    const missileRack = await this.buildMissileRack(config);
+    if (this.activePreset !== config.id) return;
     this.loadedGroup = model;
+    this.missileRack = missileRack;
     this.bindControlSurfaces(model);
     this.placeholder.visible = false;
     this.root.add(model);
+    if (missileRack) this.root.add(missileRack);
   }
 
   public updateVisuals(
