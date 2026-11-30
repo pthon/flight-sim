@@ -1,5 +1,15 @@
 import type { CombatFrame } from "./combat";
 
+export interface ResupplyHudData {
+  fuelPercent: number;
+  hasLowConsumable: boolean;
+  siteName: string;
+  maxSpeedKt: number;
+  minHeightAglM: number;
+  maxHeightAglM: number;
+  radiusM: number;
+}
+
 export class FighterHud {
   private ctx: CanvasRenderingContext2D;
 
@@ -18,7 +28,13 @@ export class FighterHud {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public draw(snap: Float64Array, stalled: boolean, now: number, combat?: CombatFrame): void {
+  public draw(
+    snap: Float64Array,
+    stalled: boolean,
+    now: number,
+    combat?: CombatFrame,
+    resupply?: ResupplyHudData
+  ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cx = w * 0.5;
@@ -54,11 +70,14 @@ export class FighterHud {
     ctx.stroke();
 
     const knots = speed * 1.94384;
-    ctx.strokeRect(24, leftHudCy - 45, 124, 90);
+    ctx.strokeRect(24, leftHudCy - 55, 124, 110);
     ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 32, leftHudCy - 22);
     ctx.fillText(`MCH ${mach.toFixed(2)}`, 32, leftHudCy - 2);
     ctx.fillText(`THR ${(throttleEff * 100).toFixed(0)}%${afterburner ? " AB" : ""}`, 32, leftHudCy + 18);
     ctx.fillText(`G   ${gLoad.toFixed(1)}`, 32, leftHudCy + 36);
+    if (resupply) {
+      ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 32, leftHudCy + 53);
+    }
 
     const altFt = y * 3.28084;
     const vsFpm = vy * 196.85;
@@ -79,6 +98,40 @@ export class FighterHud {
     if (combat) {
       this.drawCombat(snap, combat, now, w, h);
     }
+    if (resupply?.hasLowConsumable) {
+      this.drawResupplyGuidance(resupply, w);
+    }
+  }
+
+  private drawResupplyGuidance(resupply: ResupplyHudData, width: number): void {
+    const ctx = this.ctx;
+    const y = 96;
+    const bannerWidth = Math.min(540, width - 24);
+    const bannerHeight = 60;
+    ctx.fillStyle = "rgba(10, 20, 32, 0.94)";
+    ctx.strokeStyle = "#fbbf24";
+    ctx.fillRect((width - bannerWidth) / 2, y, bannerWidth, bannerHeight);
+    ctx.strokeRect((width - bannerWidth) / 2, y, bannerWidth, bannerHeight);
+    ctx.fillStyle = "#fde047";
+    ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `LOW STORES - RESUPPLY VIA SLOW PASS OVER ${resupply.siteName.toUpperCase()}`,
+      width / 2,
+      y + 16
+    );
+    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(
+      `SPD <= ${resupply.maxSpeedKt.toFixed(0)} KT | AGL ${resupply.minHeightAglM}-${resupply.maxHeightAglM} M`,
+      width / 2,
+      y + 35
+    );
+    ctx.fillText(
+      `RANGE <= ${resupply.radiusM} M FROM START`,
+      width / 2,
+      y + 52
+    );
+    ctx.textAlign = "start";
   }
 
   private drawCombat(

@@ -11,7 +11,13 @@ export const LAUNCH_SITE_IDS = ["runway", "carrier"] as const;
 export type LaunchSiteId = (typeof LAUNCH_SITE_IDS)[number];
 
 export interface AircraftPhysics {
-  massKg: number;
+  emptyMassKg: number;
+  fuelCapacityKg: number;
+  fuelFlowKgPerHour: {
+    idle: number;
+    military: number;
+    afterburner: number;
+  };
   ixx: number;
   iyy: number;
   izz: number;
@@ -41,6 +47,11 @@ export interface AircraftConfig {
     modelFile: string;
     modelUrl?: string;
     count: number;
+    massKg: number;
+  };
+  flares?: {
+    count: number;
+    massKg: number;
   };
   exhaust: {
     z: number;
@@ -94,6 +105,8 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
   }
 
   const physics = value.physics;
+  if (!isRecord(physics.fuelFlowKgPerHour)) return false;
+  const fuelFlow = physics.fuelFlowKgPerHour;
   return (
     value.id === id &&
     typeof value.displayName === "string" &&
@@ -108,7 +121,17 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
         isFiniteNumber(value.missiles.count) &&
         Number.isInteger(value.missiles.count) &&
         value.missiles.count > 0 &&
-        value.missiles.count <= 8)) &&
+        value.missiles.count <= 8 &&
+        isFiniteNumber(value.missiles.massKg) &&
+        value.missiles.massKg > 0)) &&
+    (value.flares === undefined ||
+      (isRecord(value.flares) &&
+        isFiniteNumber(value.flares.count) &&
+        Number.isInteger(value.flares.count) &&
+        value.flares.count > 0 &&
+        value.flares.count <= 32 &&
+        isFiniteNumber(value.flares.massKg) &&
+        value.flares.massKg > 0)) &&
     isFiniteNumber(value.targetMaxDimensionMeters) &&
     value.targetMaxDimensionMeters > 0 &&
     isFiniteNumber(value.yawOffsetRad) &&
@@ -118,8 +141,16 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
     isFiniteNumber(value.exhaust.count) &&
     Number.isInteger(value.exhaust.count) &&
     value.exhaust.count >= 0 &&
-    isFiniteNumber(physics.massKg) &&
-    physics.massKg > 0 &&
+    isFiniteNumber(physics.emptyMassKg) &&
+    physics.emptyMassKg > 0 &&
+    isFiniteNumber(physics.fuelCapacityKg) &&
+    physics.fuelCapacityKg > 0 &&
+    isFiniteNumber(fuelFlow.idle) &&
+    fuelFlow.idle >= 0 &&
+    isFiniteNumber(fuelFlow.military) &&
+    fuelFlow.military >= fuelFlow.idle &&
+    isFiniteNumber(fuelFlow.afterburner) &&
+    fuelFlow.afterburner >= fuelFlow.military &&
     isFiniteNumber(physics.ixx) &&
     physics.ixx > 0 &&
     isFiniteNumber(physics.iyy) &&

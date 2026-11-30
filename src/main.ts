@@ -1,18 +1,27 @@
 import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
-import type { AircraftPresetId } from "./aircraftConfig";
+import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
-import { SIMULATION_FEATURES } from "./features";
 import { AircraftAudio } from "./aircraftAudio";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
 import { CombatSystem } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
+import type { ResupplyHudData } from "./hud";
 import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
 import type { ScenePresetId } from "./scenes";
+import type { CombatLoadout } from "./combat";
 import { BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
+import {
+  RESUPPLY_MAX_HEIGHT_AGL_M,
+  RESUPPLY_MAX_STALL_SPEED_RATIO,
+  RESUPPLY_MIN_HEIGHT_AGL_M,
+  RESUPPLY_RADIUS_M,
+  ResupplyPassDetector,
+} from "./resupply";
+import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 
@@ -36,6 +45,7 @@ const helpPanel = document.getElementById("help") as HTMLDivElement;
 const mouseControlStatus = document.getElementById("mouse-control-enabled") as HTMLSpanElement;
 const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLButtonElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
+const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
@@ -87,6 +97,21 @@ function showError(error: unknown): void {
   setStatus(message, true);
 }
 
+function getCombatLoadout(config: AircraftConfig): CombatLoadout {
+  return {
+    missileCount: config.missiles?.count ?? 0,
+    flareCount: config.flares?.count ?? 0,
+  };
+}
+
+function getStoresMassKg(
+  config: AircraftConfig,
+  loadout: CombatLoadout
+): number {
+  return loadout.missileCount * (config.missiles?.massKg ?? 0) +
+    loadout.flareCount * (config.flares?.massKg ?? 0);
+}
+
 function updateAudioButton(enabled: boolean): void {
   audioBtn.textContent = enabled ? "Sound: On" : "Sound: Off";
   audioBtn.setAttribute("aria-pressed", String(enabled));
@@ -110,6 +135,7 @@ function setHelpOpen(open: boolean): void {
 async function start(): Promise<void> {
   setStatus("Loading aircraft configuration...");
   const configs = await loadAircraftConfigs();
+  const features: SimulationFeatures = { ...SIMULATION_FEATURES };
 
   selectEl.replaceChildren(
     ...AIRCRAFT_PRESET_IDS.map((id) => {
@@ -147,13 +173,20 @@ async function start(): Promise<void> {
     lastValidMap = currentMap();
   }
 
-  const sim = new FlightSim(configs.f22.physics, currentStartMode());
+  const initialAircraft = configs.f22;
+  const initialLoadout = getCombatLoadout(initialAircraft);
+  const sim = new FlightSim(initialAircraft.physics, currentStartMode());
   const combat = new CombatSystem();
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
   await renderer.loadCombatAircraft();
-  sim.setAircraft(configs.f22.physics, currentStartMode(), renderer.startPosition);
+  sim.setAircraft(
+    initialAircraft.physics,
+    currentStartMode(),
+    renderer.startPosition,
+    getStoresMassKg(initialAircraft, initialLoadout)
+  );
   const hud = new FighterHud(hudCanvas);
   const stallAudio = new StallAudio(showError);
   const combatAudio = new CombatAudio(showError);
@@ -166,9 +199,15 @@ async function start(): Promise<void> {
   });
   let audioEnabled = true;
   let crashed = false;
-  combat.reset(sim.snapshot, Boolean(configs[currentPreset()].missiles));
+  combat.reset(
+    sim.snapshot,
+    initialLoadout.missileCount > 0 || initialLoadout.flareCount > 0,
+    initialLoadout
+  );
+  combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
   const crashDetector = new CrashDetector();
+  const resupplyDetector = new ResupplyPassDetector();
   const previous = new Float64Array(sim.snapshot.length);
   crashDetector.reset(sim.snapshot);
   previous.set(sim.snapshot);
@@ -178,9 +217,22 @@ async function start(): Promise<void> {
   function resetFlight(): void {
     if (!validateSelection()) return;
     explosionAudio.stop();
-    sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
-    combat.reset(sim.snapshot, Boolean(configs[currentPreset()].missiles));
+    const aircraft = configs[currentPreset()];
+    const loadout = getCombatLoadout(aircraft);
+    sim.setAircraft(
+      aircraft.physics,
+      currentStartMode(),
+      renderer.startPosition,
+      getStoresMassKg(aircraft, loadout)
+    );
+    combat.reset(
+      sim.snapshot,
+      loadout.missileCount > 0 || loadout.flareCount > 0,
+      loadout
+    );
+    combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+    resupplyDetector.reset();
     combatAudio.setIncoming(false);
     previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
@@ -241,6 +293,19 @@ async function start(): Promise<void> {
 
   settingsBtn.addEventListener("click", () => {
     setSettingsOpen(settingsPanel.hasAttribute("hidden"));
+  });
+
+  function updateEnemiesButton(): void {
+    enemiesBtn.textContent = `Enemies: ${features.enableEnemies ? "On" : "Off"}`;
+    enemiesBtn.setAttribute("aria-pressed", String(features.enableEnemies));
+  }
+  updateEnemiesButton();
+  enemiesBtn.addEventListener("click", () => {
+    features.enableEnemies = !features.enableEnemies;
+    combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
+    updateEnemiesButton();
+    previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+    combatAudio.setIncoming(false);
   });
 
   const fullscreenDocument = document as FullscreenDocument;
@@ -422,6 +487,26 @@ async function start(): Promise<void> {
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
         const combatButtons = ctrl.buttons | (pendingMouseFire ? BTN_MISSILE_FIRE : 0);
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
+        const aircraft = configs[currentPreset()];
+        let combatFrame = combat.getFrame(sim.snapshot);
+        sim.setPayloadMassKg(getStoresMassKg(aircraft, {
+          missileCount: combatFrame.ammo,
+          flareCount: combatFrame.flares,
+        }));
+        if (resupplyDetector.check(
+          sim.snapshot,
+          renderer.startPosition,
+          (x, z) => world.groundHeight(x, z),
+          sim.currentStallSpeedMps
+        )) {
+          sim.refuel();
+          combat.resupply();
+          combatFrame = combat.getFrame(sim.snapshot);
+          sim.setPayloadMassKg(getStoresMassKg(aircraft, {
+            missileCount: combatFrame.ammo,
+            flareCount: combatFrame.flares,
+          }));
+        }
         pendingMouseFire = false;
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
@@ -476,7 +561,23 @@ async function start(): Promise<void> {
     );
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
-      hud.draw(sim.snapshot, sim.stalled, now, combatFrame);
+      const aircraft = configs[currentPreset()];
+      const missileCapacity = aircraft.missiles?.count ?? 0;
+      const flareCapacity = aircraft.flares?.count ?? 0;
+      const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;
+      const resupplyHud: ResupplyHudData = {
+        fuelPercent,
+        hasLowConsumable:
+          fuelPercent <= 25 ||
+          (missileCapacity > 0 && combatFrame.ammo / missileCapacity <= 0.25) ||
+          (flareCapacity > 0 && combatFrame.flares / flareCapacity <= 0.25),
+        siteName: currentMap() === "carrier" ? "carrier" : "runway",
+        maxSpeedKt: sim.currentStallSpeedMps * RESUPPLY_MAX_STALL_SPEED_RATIO * 1.94384,
+        minHeightAglM: RESUPPLY_MIN_HEIGHT_AGL_M,
+        maxHeightAglM: RESUPPLY_MAX_HEIGHT_AGL_M,
+        radiusM: RESUPPLY_RADIUS_M,
+      };
+      hud.draw(sim.snapshot, sim.stalled, now, combatFrame, resupplyHud);
     }
     requestAnimationFrame(frame);
   }

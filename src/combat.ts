@@ -75,6 +75,11 @@ export interface CombatFrame {
   incomingBearingRad: number | null;
 }
 
+export interface CombatLoadout {
+  missileCount: number;
+  flareCount: number;
+}
+
 interface Enemy extends CombatContact {
   fireCooldown: number;
 }
@@ -185,6 +190,8 @@ export class CombatSystem {
   private lockProgress = 0;
   private ammo = INITIAL_AMMO;
   private flaresRemaining = INITIAL_FLARES;
+  private initialAmmo = INITIAL_AMMO;
+  private initialFlares = INITIAL_FLARES;
   private playerHealth = 3;
   private score = 0;
   private hitConfirmedRemainingSec = 0;
@@ -192,6 +199,7 @@ export class CombatSystem {
   private flareDropCount = 0;
   private nearMissCount = 0;
   private isArmed = true;
+  private enemiesEnabled = true;
   private hasTakenOff = false;
   private wave = 0;
   private waveSpawnTimer: number | null = null;
@@ -200,7 +208,19 @@ export class CombatSystem {
     this.random = random;
   }
 
-  public reset(snapshot: Float64Array, isArmed = true): void {
+  public reset(
+    snapshot: Float64Array,
+    isArmed = true,
+    loadout: CombatLoadout = { missileCount: INITIAL_AMMO, flareCount: INITIAL_FLARES }
+  ): void {
+    if (
+      !Number.isInteger(loadout.missileCount) ||
+      loadout.missileCount < 0 ||
+      !Number.isInteger(loadout.flareCount) ||
+      loadout.flareCount < 0
+    ) {
+      throw new RangeError("Combat loadout counts must be non-negative integers");
+    }
     this.enemies.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
@@ -215,8 +235,10 @@ export class CombatSystem {
     this.lockIndex = 0;
     this.lockTargetId = null;
     this.lockProgress = 0;
-    this.ammo = isArmed ? INITIAL_AMMO : 0;
-    this.flaresRemaining = isArmed ? INITIAL_FLARES : 0;
+    this.initialAmmo = isArmed ? loadout.missileCount : 0;
+    this.initialFlares = isArmed ? loadout.flareCount : 0;
+    this.ammo = this.initialAmmo;
+    this.flaresRemaining = this.initialFlares;
     this.playerHealth = 3;
     this.score = 0;
     this.hitConfirmedRemainingSec = 0;
@@ -226,7 +248,33 @@ export class CombatSystem {
     this.isArmed = isArmed;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
-    this.waveSpawnTimer = this.hasTakenOff ? 8 : null;
+    this.waveSpawnTimer = this.enemiesEnabled && this.hasTakenOff ? 8 : null;
+  }
+
+  public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
+    if (this.enemiesEnabled === enabled) return;
+    this.enemiesEnabled = enabled;
+    this.enemies.length = 0;
+    this.missiles.length = 0;
+    this.flares.length = 0;
+    this.enemyExplosions.length = 0;
+    this.lockIndex = 0;
+    this.lockTargetId = null;
+    this.lockProgress = 0;
+    this.previousCycle = false;
+    this.previousFire = false;
+    this.previousFlare = false;
+    this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
+    this.wave = 0;
+    this.waveSpawnTimer = enabled && this.hasTakenOff ? 6 : null;
+  }
+
+  public resupply(): void {
+    this.ammo = this.initialAmmo;
+    this.flaresRemaining = this.initialFlares;
+    this.lockIndex = 0;
+    this.lockTargetId = null;
+    this.lockProgress = 0;
   }
 
   public step(
@@ -438,6 +486,7 @@ export class CombatSystem {
     snapshot: Float64Array,
     groundHeight: (x: number, z: number) => number
   ): void {
+    if (!this.enemiesEnabled) return;
     if (!this.hasTakenOff) {
       const terrainHeight = groundHeight(snapshot[0], snapshot[2]);
       if (snapshot[1] > terrainHeight + 30 && snapshot[10] > 70) {
@@ -504,6 +553,7 @@ export class CombatSystem {
   }
 
   private fireEnemyMissiles(snapshot: Float64Array): void {
+    if (!this.enemiesEnabled) return;
     for (const enemy of this.enemies) {
       if (enemy.health <= 0 || enemy.state !== "ENGAGE" || enemy.fireCooldown > 0) continue;
       const dx = snapshot[0] - enemy.x;

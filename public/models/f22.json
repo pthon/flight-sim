@@ -10,7 +10,12 @@
   "yawOffsetRad": -1.5707963267948966,
   "missiles": {
     "modelFile": "Missile_AIM_120_AMRAAM/aim-120_amraam_missile.glb",
-    "count": 4
+    "count": 4,
+    "massKg": 152
+  },
+  "flares": {
+    "count": 5,
+    "massKg": 0.45
   },
   "exhaust": {
     "y": -0.55,
@@ -19,10 +24,16 @@
     "count": 2
   },
   "physics": {
-    "massKg": 29000,
-    "ixx": 68000,
-    "iyy": 260000,
-    "izz": 300000,
+    "emptyMassKg": 19700,
+    "fuelCapacityKg": 8200,
+    "fuelFlowKgPerHour": {
+      "idle": 1000,
+      "military": 20000,
+      "afterburner": 60000
+    },
+    "ixx": 47000,
+    "iyy": 179700,
+    "izz": 207350,
     "wingAreaM2": 78,
     "dryThrustN": 232000,
     "abThrustN": 312000,

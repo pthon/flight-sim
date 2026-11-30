@@ -58,7 +58,7 @@ test("stall warning blinks red only while stalled", () => {
     coarsePointer = true;
     rectangles.length = 0;
     hud.draw(snapshot, false, 1500);
-    expect(rectangles[0].y).toBe(83);
+    expect(rectangles[0].y).toBe(73);
     expect(rectangles[1].y).toBe(35);
 
     labels.length = 0;
@@ -92,6 +92,21 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "MISSILE LOCKED - PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2050, combatFrame, {
+      fuelPercent: 25,
+      hasLowConsumable: true,
+      siteName: "carrier",
+      maxSpeedKt: 120,
+      minHeightAglM: 5,
+      maxHeightAglM: 250,
+      radiusM: 250,
+    });
+    expect(labels.some((label) => label.text.includes("FUEL 25%"))).toBe(true);
+    expect(labels.some((label) => label.text.includes("SLOW PASS OVER CARRIER"))).toBe(true);
+    expect(labels.some((label) => label.text === "SPD <= 120 KT | AGL 5-250 M")).toBe(true);
+    expect(labels.some((label) => label.text === "RANGE <= 250 M FROM START")).toBe(true);
 
     labels.length = 0;
     hud.draw(snapshot, false, 2100, {

@@ -10,14 +10,19 @@ const f22 = {
   },
 } satisfies Pick<AircraftConfig, "displayName" | "gameplay">;
 
+const compatibilityEnabled = {
+  enforceLaunchCompatibility: true,
+  enableEnemies: true,
+};
+
 test("runway-only aircraft can ground-start on a runway map", () => {
-  expect(getStartCompatibilityError(f22, "ocean", "ground")).toBeNull();
+  expect(getStartCompatibilityError(f22, "ocean", "ground", compatibilityEnabled)).toBeNull();
 });
 
 test("runway-only aircraft cannot ground-start from a carrier when compatibility is enforced", () => {
-  expect(getStartCompatibilityError(f22, "carrier", "ground")).toContain(
-    "cannot start from an aircraft carrier"
-  );
+  expect(
+    getStartCompatibilityError(f22, "carrier", "ground", compatibilityEnabled)
+  ).toContain("cannot start from an aircraft carrier");
 });
 
 test("launch compatibility can be disabled for physical-behavior experiments", () => {
@@ -41,5 +46,7 @@ test("aircraft configured for carrier launch can ground-start from a carrier", (
     },
   } satisfies Pick<AircraftConfig, "displayName" | "gameplay">;
 
-  expect(getStartCompatibilityError(carrierAircraft, "carrier", "ground")).toBeNull();
+  expect(
+    getStartCompatibilityError(carrierAircraft, "carrier", "ground", compatibilityEnabled)
+  ).toBeNull();
 });

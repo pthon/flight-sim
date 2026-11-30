@@ -97,6 +97,8 @@ function rotateToBody(
 
 export class FlightSim {
   private spec: AircraftPhysics;
+  private fuelKg = 0;
+  private payloadMassKg = 0;
 
   private s0 = new Float64Array(13);
   private sTmp = new Float64Array(13);
@@ -123,6 +125,25 @@ export class FlightSim {
 
   public readonly snapshot = new Float64Array(SNAPSHOT_LEN);
 
+  public get fuelCapacityKg(): number {
+    return this.spec.fuelCapacityKg;
+  }
+
+  public get currentMassKg(): number {
+    return this.spec.emptyMassKg + this.fuelKg + this.payloadMassKg;
+  }
+
+  public get currentStallSpeedMps(): number {
+    return Math.sqrt(
+      (2 * this.currentMassKg * GRAVITY) /
+        (this.atmosphere[0] * this.spec.wingAreaM2 * this.clMax)
+    );
+  }
+
+  public get remainingFuelKg(): number {
+    return this.fuelKg;
+  }
+
   constructor(spec: AircraftPhysics, startMode: StartMode = "ground") {
     this.spec = spec;
     this.setAircraft(spec, startMode);
@@ -131,9 +152,15 @@ export class FlightSim {
   public setAircraft(
     spec: AircraftPhysics,
     startMode: StartMode = "ground",
-    position: StartPosition = { x: 0, z: 0, groundHeight: 0 }
+    position: StartPosition = { x: 0, z: 0, groundHeight: 0 },
+    payloadMassKg = 0
   ): void {
+    if (!Number.isFinite(payloadMassKg) || payloadMassKg < 0) {
+      throw new RangeError("Payload mass must be a finite non-negative number");
+    }
     this.spec = spec;
+    this.fuelKg = spec.fuelCapacityKg;
+    this.payloadMassKg = payloadMassKg;
     this.s0.fill(0);
     const start = {
       fl350: { altitudeM: 30_000 * 0.3048, maxSpeedFraction: 0.95, throttle: 1 },
@@ -145,10 +172,7 @@ export class FlightSim {
     this.s0[2] = position.z;
     this.s0[6] = 1;
     this.isaAtmosphere(this.s0[1]);
-    const stallSpeed = Math.sqrt(
-      (2 * this.spec.massKg * GRAVITY) /
-        (this.atmosphere[0] * this.spec.wingAreaM2 * this.clMax)
-    );
+    const stallSpeed = this.currentStallSpeedMps;
     const requestedSpeed = this.spec.maxMach * this.atmosphere[1] * start.maxSpeedFraction;
     const speed = startMode === "ground" ? 0 : Math.max(requestedSpeed, stallSpeed * 1.25);
     this.s0[5] = -speed;
@@ -195,6 +219,7 @@ export class FlightSim {
     const spoolRate = this.spec.hasFbw ? 1.8 : 0.35;
     this.throttleEff +=
       (this.throttleCmd - this.throttleEff) * (1 - Math.exp(-spoolRate * h));
+    this.consumeFuel(h);
 
     const normalized = normalizeFlightControls(controls);
     const pIn = normalized.pitch;
@@ -261,7 +286,7 @@ export class FlightSim {
     const { cl, cd } = this.aeroCoefficients(alpha, this.mach);
     const qArea = 0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2;
     const bodyUpForce = qArea * (cl * Math.cos(alpha) - cd * this.vBody[1] / Math.max(speed, 1));
-    this.gLoad = bodyUpForce / (this.spec.massKg * GRAVITY);
+    this.gLoad = bodyUpForce / (this.currentMassKg * GRAVITY);
     if (this.s0[1] <= groundHeight + 2 && this.s0[4] <= 0) {
       this.evalDeriv(this.s0, pitchCtrl, rollCtrl, yawCtrl, this.k1);
       const bodyUpWorldY = 1 - 2 * (this.s0[7] ** 2 + this.s0[9] ** 2);
@@ -275,6 +300,31 @@ export class FlightSim {
     this.s0[1] = groundHeight + 2;
     this.s0[4] = 0;
     this.writeSnapshot();
+  }
+
+  public setPayloadMassKg(payloadMassKg: number): void {
+    if (!Number.isFinite(payloadMassKg) || payloadMassKg < 0) {
+      throw new RangeError("Payload mass must be a finite non-negative number");
+    }
+    this.payloadMassKg = payloadMassKg;
+  }
+
+  public refuel(): void {
+    this.fuelKg = this.spec.fuelCapacityKg;
+  }
+
+  private consumeFuel(dt: number): void {
+    if (this.fuelKg <= 0) return;
+    const flow = this.spec.fuelFlowKgPerHour;
+    const idleFlow = flow.idle / 3600;
+    const militaryFlow = flow.military / 3600;
+    let flowKgPerSecond = idleFlow + (militaryFlow - idleFlow) * this.throttleEff;
+    if (this.afterburner && this.throttleEff > 0.85) {
+      const afterburnerFraction = (this.throttleEff - 0.85) / 0.15;
+      flowKgPerSecond +=
+        (flow.afterburner / 3600 - militaryFlow) * afterburnerFraction;
+    }
+    this.fuelKg = Math.max(0, this.fuelKg - flowKgPerSecond * dt);
   }
 
   private get stallAoA(): number {
@@ -355,8 +405,9 @@ export class FlightSim {
     const fDragX = -dragMag * (vxB / safeSpeed);
     const fDragY = -dragMag * (vyB / safeSpeed);
     const fDragZ = -dragMag * (vzB / safeSpeed);
-    const thrustMag =
-      this.afterburner && this.throttleEff > 0.85
+    const thrustMag = this.fuelKg <= 0
+      ? 0
+      : this.afterburner && this.throttleEff > 0.85
         ? this.spec.abThrustN * this.throttleEff
         : this.spec.dryThrustN * this.throttleEff;
 
@@ -373,26 +424,30 @@ export class FlightSim {
     out[0] = s[3];
     out[1] = s[4];
     out[2] = s[5];
-    out[3] = this.fWorld[0] / this.spec.massKg;
-    out[4] = this.fWorld[1] / this.spec.massKg - GRAVITY;
-    out[5] = this.fWorld[2] / this.spec.massKg;
+    out[3] = this.fWorld[0] / this.currentMassKg;
+    out[4] = this.fWorld[1] / this.currentMassKg - GRAVITY;
+    out[5] = this.fWorld[2] / this.currentMassKg;
 
     const pitchRate = s[10];
     const yawRate = s[11];
     const rollRate = s[12];
+    const inertiaScale = this.currentMassKg / this.spec.emptyMassKg;
+    const ixx = this.spec.ixx * inertiaScale;
+    const iyy = this.spec.iyy * inertiaScale;
+    const izz = this.spec.izz * inertiaScale;
     const authority = Math.abs(alpha) > this.stallAoA ? 0.65 : 1;
     const pitchMoment =
       qDyn * this.spec.wingAreaM2 * (-0.35 * alpha * authority + 0.55 * pitchCtrl * authority) -
-      pitchRate * this.spec.iyy * 1.4 * authority;
+      pitchRate * iyy * 1.4 * authority;
     const yawMoment =
       qDyn * this.spec.wingAreaM2 * (-0.25 * beta + 0.25 * yawCtrl * authority) -
-      yawRate * this.spec.izz * 1.2 * authority;
+      yawRate * izz * 1.2 * authority;
     const rollMoment =
-      qDyn * this.spec.wingAreaM2 * (0.45 * rollCtrl * authority) - rollRate * this.spec.ixx * 1.6 * authority;
+      qDyn * this.spec.wingAreaM2 * (0.45 * rollCtrl * authority) - rollRate * ixx * 1.6 * authority;
 
-    out[10] = pitchMoment / this.spec.iyy;
-    out[11] = yawMoment / this.spec.izz;
-    out[12] = rollMoment / this.spec.ixx;
+    out[10] = pitchMoment / iyy;
+    out[11] = yawMoment / izz;
+    out[12] = rollMoment / ixx;
 
     // Body angular velocity is (pitch, yaw, -roll), in right/up/aft axes.
     const qw = s[6];

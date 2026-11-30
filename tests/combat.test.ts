@@ -194,6 +194,38 @@ test("unarmed aircraft cannot lock or fire and flares consume one countermeasure
   expect(combat.getFrame(snapshot).flares).toBe(0);
 });
 
+test("enemy toggle clears active threats and suppresses waves until re-enabled", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  expect(combat.getFrame(snapshot).enemies.length).toBeGreaterThan(0);
+
+  combat.setEnemiesEnabled(false, snapshot);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  expect(combat.getFrame(snapshot).missiles).toHaveLength(0);
+  step(combat, snapshot, 0, 2_000);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+
+  combat.setEnemiesEnabled(true, snapshot);
+  step(combat, snapshot, 0, 730);
+  expect(combat.getFrame(snapshot).enemies.length).toBeGreaterThan(0);
+});
+
+test("resupply restores configured missiles and flares", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, true, { missileCount: 2, flareCount: 3 });
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  expect(combat.getFrame(snapshot).flares).toBe(2);
+
+  combat.resupply();
+
+  expect(combat.getFrame(snapshot).ammo).toBe(2);
+  expect(combat.getFrame(snapshot).flares).toBe(3);
+});
+
 test("the first wave waits for takeoff and contains one enemy", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();

@@ -141,8 +141,45 @@ test("airborne spawn uses 1.25 times the physical stall speed when necessary", a
   const altitude = 10_000 * 0.3048;
   const temperature = 288.15 - 0.0065 * altitude;
   const rho = 101_325 * Math.pow(temperature / 288.15, 5.25588) / (287.05287 * temperature);
-  const stallSpeed = Math.sqrt(2 * physics.massKg * 9.80665 / (rho * physics.wingAreaM2 * physics.clMax));
+  const stallSpeed = Math.sqrt(
+    2 * (physics.emptyMassKg + physics.fuelCapacityKg) * 9.80665 /
+      (rho * physics.wingAreaM2 * physics.clMax)
+  );
   expect(sim.snapshot[10]).toBeCloseTo(1.25 * stallSpeed);
+});
+
+test("fuel burn reduces aircraft mass and empty tanks remove engine thrust", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+  const initialFuel = sim.remainingFuelKg;
+  const initialMass = sim.currentMassKg;
+
+  for (let i = 0; i < 120; i++) {
+    sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+  }
+
+  expect(sim.remainingFuelKg).toBeLessThan(initialFuel);
+  expect(sim.currentMassKg).toBeCloseTo(initialMass - (initialFuel - sim.remainingFuelKg));
+
+  sim["fuelKg"] = 0;
+  const velocityBefore = sim.snapshot[5];
+  for (let i = 0; i < 120; i++) {
+    sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+  }
+  expect(sim.snapshot[5]).toBeGreaterThan(velocityBefore);
+});
+
+test("payload mass contributes to aircraft weight and decreases when stores are released", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+  const baseMass = sim.currentMassKg;
+
+  sim.setPayloadMassKg(config.missiles.massKg * config.missiles.count);
+  expect(sim.currentMassKg).toBeCloseTo(baseMass + config.missiles.massKg * config.missiles.count);
+  sim.setPayloadMassKg(config.missiles.massKg * (config.missiles.count - 1));
+  expect(sim.currentMassKg).toBeCloseTo(
+    baseMass + config.missiles.massKg * (config.missiles.count - 1)
+  );
 });
 
 test("post-stall flight produces less upward force and more drag at the same speed", async () => {

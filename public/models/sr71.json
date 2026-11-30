@@ -14,10 +14,16 @@
     "count": 2
   },
   "physics": {
-    "massKg": 63500,
-    "ixx": 1450000,
-    "iyy": 5900000,
-    "izz": 6500000,
+    "emptyMassKg": 30600,
+    "fuelCapacityKg": 46200,
+    "fuelFlowKgPerHour": {
+      "idle": 3000,
+      "military": 18000,
+      "afterburner": 55000
+    },
+    "ixx": 577730,
+    "iyy": 2350800,
+    "izz": 2589800,
     "wingAreaM2": 170,
     "dryThrustN": 192000,
     "abThrustN": 302000,
