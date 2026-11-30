@@ -18,7 +18,7 @@ test("stall warning blinks red only while stalled", () => {
       addEventListener() {},
     },
   });
-  const labels: { text: string; color: string; x: number; align: string }[] = [];
+  const labels: { text: string; color: string; x: number; y: number; align: string }[] = [];
   const missileStatusHeaders: { x: number; y: number }[] = [];
   const ctx = {
     fillStyle: "",
@@ -40,7 +40,7 @@ test("stall warning blinks red only while stalled", () => {
       rectangles.push({ x, y, width, height });
     },
     fillText(text: string, x: number, y: number) {
-      labels.push({ text, color: this.fillStyle, x, align: this.textAlign });
+      labels.push({ text, color: this.fillStyle, x, y, align: this.textAlign });
       if (text === "MISSILE STATUS") missileStatusHeaders.push({ x, y });
     },
   };
@@ -50,7 +50,7 @@ test("stall warning blinks red only while stalled", () => {
     const snapshot = new Float64Array(17);
     hud.draw(snapshot, true, 0);
     expect(labels.filter((label) => label.text === "STALL")).toEqual([
-      { text: "STALL", color: "#ff3030", x: 400, align: "center" },
+      { text: "STALL", color: "#ff3030", x: 400, y: 220, align: "center" },
     ]);
     labels.length = 0;
     hud.draw(snapshot, true, 500);
@@ -115,7 +115,8 @@ test("stall warning blinks red only while stalled", () => {
       ],
     });
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
-    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 100 });
+    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
+    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(119);
     expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
     expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
 

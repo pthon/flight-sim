@@ -99,7 +99,7 @@ export class FighterHud {
     }
 
     if (combat) {
-      this.drawCombat(snap, combat, now, w, h, Boolean(resupply));
+      this.drawCombat(snap, combat, now, w, h, Boolean(resupply), mobileLandscape);
     }
     if (resupply?.hasLowConsumable) {
       this.drawResupplyGuidance(resupply, w);
@@ -207,7 +207,8 @@ export class FighterHud {
     now: number,
     width: number,
     height: number,
-    resupplyActive: boolean
+    resupplyActive: boolean,
+    mobileLandscape: boolean
   ): void {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
@@ -298,32 +299,17 @@ export class FighterHud {
       ctx.textAlign = "start";
     }
 
-    if (combat.lockedTargetId) {
-      const locked = combat.lockProgress >= 1;
-      ctx.fillStyle = locked ? "#fde047" : "#6ee7b7";
-      ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(
-        locked ? "MISSILE LOCKED - PRESS F" : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
-        width / 2,
-        67
-      );
-      ctx.fillStyle = "rgba(10, 20, 32, 0.9)";
-      ctx.fillRect(width / 2 - 86, 74, 172, 5);
-      ctx.fillStyle = locked ? "#fde047" : "#34d399";
-      ctx.fillRect(width / 2 - 86, 74, 172 * combat.lockProgress, 5);
-      ctx.textAlign = "start";
-    }
-
     const friendlyMissiles = combat.missiles.filter((missile) => missile.team === "player");
-    if (friendlyMissiles.length > 0) {
-      const panelWidth = Math.min(280, width - 24);
-      const panelX = (width - panelWidth) / 2;
-      const panelY = Math.max(
+    const panelWidth = Math.min(280, width - 24);
+    const panelY = mobileLandscape
+      ? resupplyActive ? 164 : 52
+      : Math.max(
         resupplyActive ? 164 : 88,
         width < 520 ? 2 * radius + 48 : 88
       );
-      const panelHeight = 19 + friendlyMissiles.length * 15;
+    const panelHeight = 19 + friendlyMissiles.length * 15;
+    if (friendlyMissiles.length > 0) {
+      const panelX = (width - panelWidth) / 2;
       ctx.fillStyle = "rgba(5, 15, 24, 0.88)";
       ctx.strokeStyle = "rgba(52, 211, 153, 0.65)";
       ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
@@ -357,6 +343,26 @@ export class FighterHud {
           panelY + 27 + index * 15
         );
       }
+      ctx.textAlign = "start";
+    }
+
+    if (combat.lockedTargetId) {
+      const locked = combat.lockProgress >= 1;
+      const lockStatusY = mobileLandscape && friendlyMissiles.length > 0
+        ? panelY + panelHeight + 18
+        : 67;
+      ctx.fillStyle = locked ? "#fde047" : "#6ee7b7";
+      ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        locked ? "MISSILE LOCKED - PRESS F" : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
+        width / 2,
+        lockStatusY
+      );
+      ctx.fillStyle = "rgba(10, 20, 32, 0.9)";
+      ctx.fillRect(width / 2 - 86, lockStatusY + 7, 172, 5);
+      ctx.fillStyle = locked ? "#fde047" : "#34d399";
+      ctx.fillRect(width / 2 - 86, lockStatusY + 7, 172 * combat.lockProgress, 5);
       ctx.textAlign = "start";
     }
 
