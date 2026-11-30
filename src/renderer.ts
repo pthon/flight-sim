@@ -263,6 +263,7 @@ export class FlightRenderer {
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
     if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
 
+    // Exponential damping keeps camera follow consistent across frame rates; 15/s matches ~0.22 at 60 FPS.
     const cameraFollowAlpha = 1 - Math.exp(-15 * frameDelta);
     this.camera.position.lerp(this.tmpDesiredPos, cameraFollowAlpha);
     this.tmpLookTarget
