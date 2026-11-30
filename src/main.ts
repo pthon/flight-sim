@@ -7,7 +7,7 @@ import { CombatAudio } from "./combatAudio";
 import { CombatSystem } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
-import type { ResupplyHudData } from "./hud";
+import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
@@ -19,6 +19,7 @@ import { DEFAULT_MISSION } from "./mission";
 import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
+import { MissionAudio } from "./missionAudio";
 
 interface FullscreenDocument extends Document {
   webkitFullscreenElement?: Element | null;
@@ -209,6 +210,7 @@ async function start(): Promise<void> {
   const stallAudio = new StallAudio(showError);
   const combatAudio = new CombatAudio(showError);
   const explosionAudio = new ExplosionAudio(showError);
+  const missionAudio = new MissionAudio(showError);
   const aircraftAudio = new AircraftAudio((error) => {
     showError(error);
   });
@@ -228,6 +230,22 @@ async function start(): Promise<void> {
   soundtrackAudio.onChange = updateMusicPlayer;
   let audioEnabled = true;
   let crashed = false;
+  let missionMessage: MissionHudMessage | undefined;
+  let missionMessageExpiresAt = 0;
+
+  function showMissionMessage(message: MissionHudMessage, durationMs = 0): void {
+    missionMessage = message;
+    missionMessageExpiresAt = durationMs > 0 ? performance.now() + durationMs : 0;
+  }
+
+  function startMissionBriefing(): void {
+    missionAudio.playBriefing();
+    showMissionMessage({
+      text: "mission briefing: seek and destroy inbound enemy aircraft",
+      type: "briefing",
+    }, 8_000);
+  }
+
   combat.reset(
     sim.snapshot,
     initialLoadout.missileCount > 0 || initialLoadout.flareCount > 0,
@@ -235,6 +253,7 @@ async function start(): Promise<void> {
   );
   combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+  startMissionBriefing();
   const crashDetector = new CrashDetector();
   const resupplyDetector = new ResupplyPassDetector(mission.resupply);
   const previous = new Float64Array(sim.snapshot.length);
@@ -262,6 +281,7 @@ async function start(): Promise<void> {
     );
     combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+    startMissionBriefing();
     resupplyDetector.reset();
     combatAudio.setIncoming(false);
     previous.set(sim.snapshot);
@@ -436,6 +456,7 @@ async function start(): Promise<void> {
   const initialMix = Number(audioMixEl.value);
   aircraftAudio.setMix(initialMix);
   soundtrackAudio.setMix(initialMix);
+  missionAudio.setMix(initialMix);
   stallAudio.setMix(initialMix);
   combatAudio.setMix(initialMix);
   explosionAudio.setMix(initialMix);
@@ -509,6 +530,7 @@ async function start(): Promise<void> {
     stallAudio.setEnabled(audioEnabled);
     combatAudio.setEnabled(audioEnabled);
     explosionAudio.setEnabled(audioEnabled);
+    missionAudio.setEnabled(audioEnabled);
     void aircraftAudio
       .setEnabled(audioEnabled && !crashed)
       .catch(showError);
@@ -524,6 +546,7 @@ async function start(): Promise<void> {
     const mix = Number(audioMixEl.value);
     aircraftAudio.setMix(mix);
     soundtrackAudio.setMix(mix);
+    missionAudio.setMix(mix);
     stallAudio.setMix(mix);
     combatAudio.setMix(mix);
     explosionAudio.setMix(mix);
@@ -567,7 +590,13 @@ async function start(): Promise<void> {
           sim.currentStallSpeedMps
         )) {
           sim.refuel();
-          combat.resupply();
+          const furtherEnemiesInbound = combat.resupply();
+          if (furtherEnemiesInbound) {
+            showMissionMessage({
+              text: "mission update: further enemies inbound",
+              type: "update",
+            }, 8_000);
+          }
           combatFrame = combat.getFrame(sim.snapshot);
           sim.setPayloadMassKg(getStoresMassKg(aircraft, {
             missileCount: combatFrame.ammo,
@@ -592,6 +621,9 @@ async function start(): Promise<void> {
     if (crashed) pendingMissileFire = false;
 
     const combatFrame = combat.getFrame(sim.snapshot);
+    if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {
+      showMissionMessage({ text: "mission accomplished", type: "complete" });
+    }
     if (!crashed) {
       if (
         combatFrame.lockProgress >= 1 &&
@@ -644,13 +676,21 @@ async function start(): Promise<void> {
         maxHeightAglM: mission.resupply.maxHeightAglM,
         radiusM: mission.resupply.radiusM,
       };
+      if (
+        missionMessage &&
+        missionMessage.type !== "complete" &&
+        now >= missionMessageExpiresAt
+      ) {
+        missionMessage = undefined;
+      }
       hud.draw(
         sim.snapshot,
         sim.stalled,
         now,
         combatFrame,
         resupplyHud,
-        aircraft.physics.abThrustN > 0
+        aircraft.physics.abThrustN > 0,
+        missionMessage
       );
     }
     requestAnimationFrame(frame);

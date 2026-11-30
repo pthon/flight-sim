@@ -76,6 +76,7 @@ export interface CombatFrame {
   nearMissCount: number;
   nearestThreatDistM: number | null;
   incomingBearingRad: number | null;
+  missionComplete: boolean;
 }
 
 export interface CombatLoadout {
@@ -295,7 +296,7 @@ export class CombatSystem {
     this.guaranteePlayerMissileHits = enabled;
   }
 
-  public resupply(): void {
+  public resupply(): boolean {
     this.ammo = this.initialAmmo;
     this.flaresRemaining = this.initialFlares;
     this.lockIndex = 0;
@@ -303,16 +304,17 @@ export class CombatSystem {
     this.lockProgress = 0;
     this.lockTrackingTimeSec = 0;
     const reloadGateBeforeWave = this.mission.waves.reloadRequiredBeforeWave;
-    if (
+    const furtherEnemiesInbound =
       this.awaitingWaveResupply ||
-      this.wave === reloadGateBeforeWave - 1
-    ) {
+      this.wave === reloadGateBeforeWave - 1;
+    if (furtherEnemiesInbound) {
       this.waveResupplySatisfied = true;
       if (this.awaitingWaveResupply) {
         this.awaitingWaveResupply = false;
         this.waveSpawnTimer = this.mission.waves.delayAfterReloadSec;
       }
     }
+    return furtherEnemiesInbound;
   }
 
   public step(
@@ -386,6 +388,9 @@ export class CombatSystem {
       nearMissCount: this.nearMissCount,
       nearestThreatDistM,
       incomingBearingRad,
+      missionComplete: this.enemiesEnabled &&
+        this.wave >= this.mission.waves.enemyCounts.length &&
+        this.enemies.length === 0,
     };
   }
 

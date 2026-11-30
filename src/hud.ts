@@ -11,6 +11,11 @@ export interface ResupplyHudData {
   radiusM: number;
 }
 
+export interface MissionHudMessage {
+  text: string;
+  type: "briefing" | "update" | "complete";
+}
+
 export class FighterHud {
   private ctx: CanvasRenderingContext2D;
 
@@ -35,7 +40,8 @@ export class FighterHud {
     now: number,
     combat?: CombatFrame,
     resupply?: ResupplyHudData,
-    hasAfterburner = false
+    hasAfterburner = false,
+    missionMessage?: MissionHudMessage
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -108,6 +114,32 @@ export class FighterHud {
       const guidanceY = mobileLandscape ? Math.max(160, combatHudBottom + 8) : 96;
       this.drawResupplyGuidance(resupply, w, guidanceY);
     }
+    if (missionMessage) this.drawMissionMessage(missionMessage, w, h);
+  }
+
+  private drawMissionMessage(message: MissionHudMessage, width: number, height: number): void {
+    const ctx = this.ctx;
+    const isComplete = message.type === "complete";
+    const bannerWidth = Math.min(620, width - 24);
+    const fontSize = Math.max(
+      7,
+      Math.min(isComplete ? 26 : 16, (bannerWidth - 20) / (message.text.length * 0.62))
+    );
+    const bannerHeight = isComplete ? 58 : 42;
+    const y = isComplete ? height * 0.38 : Math.max(8, height * 0.16);
+    const x = (width - bannerWidth) / 2;
+    const color = isComplete ? "#fde047" : "#6ee7b7";
+
+    ctx.fillStyle = isComplete ? "rgba(35, 28, 4, 0.94)" : "rgba(5, 15, 24, 0.92)";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isComplete ? 2 : 1;
+    ctx.fillRect(x, y, bannerWidth, bannerHeight);
+    ctx.strokeRect(x, y, bannerWidth, bannerHeight);
+    ctx.fillStyle = color;
+    ctx.font = `bold ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = "center";
+    ctx.fillText(message.text, width / 2, y + bannerHeight / 2 + fontSize * 0.35);
+    ctx.textAlign = "start";
   }
 
   private drawThrottle(

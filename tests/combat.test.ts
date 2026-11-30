@@ -360,9 +360,15 @@ test("enemy waves progress from one to two to three aircraft as each wave is cle
   step(combat, snapshot, 0, 1_000);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
 
-  combat.resupply();
+  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+  expect(combat.resupply()).toBe(true);
   step(combat, snapshot, 0, 599);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
   step(combat, snapshot);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
+  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+
+  for (const enemy of combat["enemies"]) enemy.health = 0;
+  step(combat, snapshot);
+  expect(combat.getFrame(snapshot).missionComplete).toBe(true);
 });

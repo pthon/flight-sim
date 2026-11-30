@@ -92,6 +92,7 @@ test("stall warning blinks red only while stalled", () => {
       nearMissCount: 0,
       nearestThreatDistM: 1000,
       incomingBearingRad: 0,
+      missionComplete: false,
     };
     hud.draw(snapshot, false, 2000, combatFrame);
     expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
@@ -176,6 +177,31 @@ test("stall warning blinks red only while stalled", () => {
     snapshot[14] = -0.4;
     hud.draw(snapshot, false, 2200, undefined, undefined, true);
     expect(labels.some((label) => label.text === "AIRBRAKE 40%")).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2300, undefined, undefined, false, {
+      text: "mission briefing: seek and destroy inbound enemy aircraft",
+      type: "briefing",
+    });
+    expect(labels.some((label) =>
+      label.text === "mission briefing: seek and destroy inbound enemy aircraft"
+    )).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2400, undefined, undefined, false, {
+      text: "mission update: further enemies inbound",
+      type: "update",
+    });
+    expect(labels.some((label) => label.text === "mission update: further enemies inbound")).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2500, undefined, undefined, false, {
+      text: "mission accomplished",
+      type: "complete",
+    });
+    expect(labels.some((label) =>
+      label.text === "mission accomplished" && label.color === "#fde047"
+    )).toBe(true);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");
