@@ -11,7 +11,7 @@ export class SoundtrackAudio {
       `${import.meta.env.BASE_URL}soundtracks/`,
       document.baseURI
     );
-    this.tracks = ["Throttle_Down_Easy.mp3", "Vertical_Pursuit.mp3"].map(
+    this.tracks = ["Intercept_Track.mp3", "Throttle_Down_Easy.mp3", "Vertical_Pursuit.mp3"].map(
       (filename) => {
         const track = new Audio(new URL(filename, soundtrackBase).href);
         track.preload = "auto";
