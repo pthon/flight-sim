@@ -1,5 +1,6 @@
 import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftPresetId } from "./aircraftConfig";
+import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
@@ -119,9 +120,33 @@ async function start(): Promise<void> {
   );
   selectEl.value = "f22";
 
+  let lastValidAircraft = currentPreset();
+  let lastValidStartMode = currentStartMode();
+  let lastValidMap = currentMap();
+
+  function validateSelection(): boolean {
+    const error = getStartCompatibilityError(
+      configs[currentPreset()],
+      currentMap(),
+      currentStartMode()
+    );
+    if (!error) return true;
+
+    selectEl.value = lastValidAircraft;
+    startModeEl.value = lastValidStartMode;
+    mapSelectEl.value = lastValidMap;
+    setStatus(error, true);
+    return false;
+  }
+
+  function rememberSelection(): void {
+    lastValidAircraft = currentPreset();
+    lastValidStartMode = currentStartMode();
+    lastValidMap = currentMap();
+  }
+
   const sim = new FlightSim(configs.f22.physics, currentStartMode());
   const combat = new CombatSystem();
-  const supportsCombat = (preset: AircraftPresetId): boolean => preset === "f22" || preset === "f35a";
   const renderer = new FlightRenderer(sceneCanvas, configs);
   renderer.setScenePreset(currentScene());
   await renderer.setMapPreset(currentMap());
@@ -139,7 +164,7 @@ async function start(): Promise<void> {
   });
   let audioEnabled = true;
   let crashed = false;
-  combat.reset(sim.snapshot, supportsCombat(currentPreset()));
+  combat.reset(sim.snapshot, Boolean(configs[currentPreset()].missiles));
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
   const crashDetector = new CrashDetector();
   const previous = new Float64Array(sim.snapshot.length);
@@ -149,9 +174,10 @@ async function start(): Promise<void> {
   let syncTouchThrottle = (_value: number): void => {};
 
   function resetFlight(): void {
+    if (!validateSelection()) return;
     explosionAudio.stop();
     sim.setAircraft(configs[currentPreset()].physics, currentStartMode(), renderer.startPosition);
-    combat.reset(sim.snapshot, supportsCombat(currentPreset()));
+    combat.reset(sim.snapshot, Boolean(configs[currentPreset()].missiles));
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     combatAudio.setIncoming(false);
     previous.set(sim.snapshot);
@@ -302,6 +328,8 @@ async function start(): Promise<void> {
     .catch(showError);
 
   selectEl.addEventListener("change", () => {
+    if (!validateSelection()) return;
+    rememberSelection();
     const preset = currentPreset();
     resetFlight();
     void aircraftAudio
@@ -316,8 +344,16 @@ async function start(): Promise<void> {
       .catch(showError);
   });
 
+  startModeEl.addEventListener("change", () => {
+    if (!validateSelection()) return;
+    rememberSelection();
+    setStatus("");
+  });
+
   sceneSelectEl.addEventListener("change", () => renderer.setScenePreset(currentScene()));
   mapSelectEl.addEventListener("change", () => {
+    if (!validateSelection()) return;
+    rememberSelection();
     if (currentMap() === "carrier") setStatus("Loading aircraft carrier...");
     void renderer
       .setMapPreset(currentMap())

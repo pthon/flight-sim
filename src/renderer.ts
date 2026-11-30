@@ -88,7 +88,7 @@ export class FlightRenderer {
   private readonly snapshotInterpolator = new SnapshotInterpolator();
   private crashed = false;
   private scenePreset: ScenePresetId = "noon";
-  private mapPreset: MapPresetId = "carrier";
+  private mapPreset: MapPresetId = "ocean";
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();

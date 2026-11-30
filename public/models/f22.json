@@ -1,6 +1,10 @@
 {
   "id": "f22",
   "displayName": "F-22 Raptor",
+  "gameplay": {
+    "role": "fighter",
+    "launchSites": ["runway"]
+  },
   "modelFile": "f22-raptor.glb",
   "targetMaxDimensionMeters": 18.9,
   "yawOffsetRad": -1.5707963267948966,

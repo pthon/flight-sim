@@ -1,6 +1,10 @@
 {
   "id": "b52",
   "displayName": "B-52 Stratofortress",
+  "gameplay": {
+    "role": "bomber",
+    "launchSites": ["runway"]
+  },
   "modelFile": "b52-stratofortress.glb",
   "targetMaxDimensionMeters": 56.4,
   "yawOffsetRad": 0,

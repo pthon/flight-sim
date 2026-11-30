@@ -2,6 +2,14 @@ export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35a", "sr71"] as const
 
 export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
 
+export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;
+
+export type AircraftRoleId = (typeof AIRCRAFT_ROLE_IDS)[number];
+
+export const LAUNCH_SITE_IDS = ["runway", "carrier"] as const;
+
+export type LaunchSiteId = (typeof LAUNCH_SITE_IDS)[number];
+
 export interface AircraftPhysics {
   massKg: number;
   ixx: number;
@@ -22,6 +30,10 @@ export interface AircraftPhysics {
 export interface AircraftConfig {
   id: AircraftPresetId;
   displayName: string;
+  gameplay: {
+    role: AircraftRoleId;
+    launchSites: LaunchSiteId[];
+  };
   modelFile: string;
   targetMaxDimensionMeters: number;
   yawOffsetRad: number;
@@ -48,6 +60,14 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function isAircraftRoleId(value: unknown): value is AircraftRoleId {
+  return AIRCRAFT_ROLE_IDS.some((role) => role === value);
+}
+
+function isLaunchSiteId(value: unknown): value is LaunchSiteId {
+  return LAUNCH_SITE_IDS.some((site) => site === value);
+}
+
 function isModelFilePath(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -63,7 +83,13 @@ function isModelFilePath(value: unknown): value is string {
 }
 
 function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<AircraftConfig, "modelUrl"> {
-  if (!isRecord(value) || !isRecord(value.exhaust) || !isRecord(value.physics)) {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.gameplay) ||
+    !Array.isArray(value.gameplay.launchSites) ||
+    !isRecord(value.exhaust) ||
+    !isRecord(value.physics)
+  ) {
     return false;
   }
 
@@ -71,6 +97,10 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
   return (
     value.id === id &&
     typeof value.displayName === "string" &&
+    isAircraftRoleId(value.gameplay.role) &&
+    value.gameplay.launchSites.length > 0 &&
+    value.gameplay.launchSites.every(isLaunchSiteId) &&
+    new Set(value.gameplay.launchSites).size === value.gameplay.launchSites.length &&
     isModelFilePath(value.modelFile) &&
     (value.missiles === undefined ||
       (isRecord(value.missiles) &&

@@ -1,6 +1,10 @@
 {
   "id": "b2",
   "displayName": "B-2 Spirit",
+  "gameplay": {
+    "role": "bomber",
+    "launchSites": ["runway"]
+  },
   "modelFile": "b2-spirit.glb",
   "targetMaxDimensionMeters": 52.4,
   "yawOffsetRad": 3.141592653589793,

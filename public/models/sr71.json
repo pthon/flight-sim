@@ -1,6 +1,10 @@
 {
   "id": "sr71",
   "displayName": "SR-71 Blackbird",
+  "gameplay": {
+    "role": "reconnaissance",
+    "launchSites": ["runway"]
+  },
   "modelFile": "SR-71 Blackbird/SR-71 Blackbird.glb",
   "targetMaxDimensionMeters": 32.7,
   "yawOffsetRad": -1.5707963267948966,

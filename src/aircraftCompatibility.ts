@@ -1,0 +1,21 @@
+import type { AircraftConfig, LaunchSiteId } from "./aircraftConfig";
+import type { MapPresetId } from "./maps";
+import type { StartMode } from "./sim";
+
+function launchSiteForMap(map: MapPresetId): LaunchSiteId {
+  return map === "carrier" ? "carrier" : "runway";
+}
+
+export function getStartCompatibilityError(
+  aircraft: Pick<AircraftConfig, "displayName" | "gameplay">,
+  map: MapPresetId,
+  startMode: StartMode
+): string | null {
+  if (startMode !== "ground") return null;
+
+  const launchSite = launchSiteForMap(map);
+  if (aircraft.gameplay.launchSites.includes(launchSite)) return null;
+
+  const siteName = launchSite === "carrier" ? "an aircraft carrier" : "a runway";
+  return `${aircraft.displayName} cannot start from ${siteName}. Choose a compatible aircraft or an airborne start.`;
+}
