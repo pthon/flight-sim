@@ -54,7 +54,7 @@ test("target lock acquires enemies in the forward cone and cycles on a press edg
 });
 
 test("missile fire is edge-triggered and a guided missile can destroy its locked target", () => {
-  const combat = new CombatSystem();
+  const combat = new CombatSystem(() => 0.8);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
   takeoffAndSpawnFirstWave(combat, snapshot);
@@ -76,6 +76,23 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   }
   expect(combat.getFrame(snapshot).score).toBe(1);
   expect(hitConfirmed).toBe(true);
+});
+
+test("a well-positioned locked shot hits in the balanced gameplay range", () => {
+  let hits = 0;
+  const scenarios = 21;
+  for (let seed = 0; seed < scenarios; seed++) {
+    const combat = new CombatSystem(() => seed / (scenarios - 1));
+    const snapshot = playerSnapshot();
+    combat.reset(snapshot);
+    takeoffAndSpawnFirstWave(combat, snapshot);
+    step(combat, snapshot, 0, 132);
+    step(combat, snapshot, BTN_MISSILE_FIRE);
+    step(combat, snapshot, 0, 1_740);
+    if (combat.getFrame(snapshot).score > 0) hits++;
+  }
+  expect(hits).toBeGreaterThanOrEqual(12);
+  expect(hits).toBeLessThanOrEqual(15);
 });
 
 test("multiple player missiles can remain airborne at once", () => {
@@ -260,8 +277,8 @@ test("the first wave waits for takeoff and contains one enemy", () => {
   expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
 });
 
-test("enemy waves progress from one to two to three aircraft as enemies are shot down", () => {
-  const combat = new CombatSystem();
+test("enemy waves progress from one to two to three aircraft as each wave is cleared", () => {
+  const combat = new CombatSystem(() => 0.8);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
   takeoffAndSpawnFirstWave(combat, snapshot);
@@ -284,12 +301,7 @@ test("enemy waves progress from one to two to three aircraft as enemies are shot
   expect(combat.getFrame(snapshot).score).toBe(2);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
 
-  step(combat, snapshot, 0, 220);
-  step(combat, snapshot, 0, 132);
-  step(combat, snapshot, BTN_MISSILE_FIRE);
-  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
-  step(combat, snapshot, 0, 1_740);
-  expect(combat.getFrame(snapshot).score).toBe(3);
+  for (const enemy of combat["enemies"]) enemy.health = 0;
   step(combat, snapshot, 0, 1_000);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
 });

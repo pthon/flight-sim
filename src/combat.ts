@@ -7,15 +7,19 @@ import {
 const LOCK_RANGE_M = 18_000;
 const LOCK_HALF_ANGLE_COS = Math.cos((30 * Math.PI) / 180);
 const LOCK_TIME_SEC = 1.1;
-const MAX_MISSILE_TURN_RATE = (80 * Math.PI) / 180;
+const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
+const MAX_MISSILE_TURN_RATE = (45 * Math.PI) / 180;
 const MISSILE_HIT_RADIUS_M = 24;
-const MISSILE_TTL_SEC = 18;
-const MISSILE_MAX_RANGE_M = 24_000;
+const MISSILE_TTL_SEC = 16;
+const MISSILE_MAX_RANGE_M = 20_000;
+const ENEMY_EVASION_BREAK_CHANCE = 0.35;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
 const INITIAL_FLARES = 5;
 const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
+const ENEMY_EVADE_RANGE_M = 9_000;
+const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
 
 export interface CombatContact {
@@ -89,6 +93,8 @@ interface Missile extends CombatMissile {
   distanceTravelled: number;
   decoyed: boolean;
   nearMissWarned: boolean;
+  evasionChecked: boolean;
+  guidanceLost: boolean;
 }
 
 interface Flare {
@@ -428,6 +434,8 @@ export class CombatSystem {
       distanceTravelled: 0,
       decoyed: false,
       nearMissWarned: false,
+      evasionChecked: false,
+      guidanceLost: false,
     });
     this.ammo--;
     this.missileLaunchCount++;
@@ -466,12 +474,13 @@ export class CombatSystem {
       const enemyMissileNearby = this.missiles.some((missile) =>
         missile.team === "player" &&
         missile.targetId === enemy.id &&
-        Math.hypot(missile.x - enemy.x, missile.y - enemy.y, missile.z - enemy.z) < 3_000
+        Math.hypot(missile.x - enemy.x, missile.y - enemy.y, missile.z - enemy.z) <
+          ENEMY_EVADE_RANGE_M
       );
       enemy.state = enemyMissileNearby ? "EVADE" : distance < 18_000 ? "ENGAGE" : "PATROL";
 
       const desiredHeading = headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
-      const maxTurn = (enemy.state === "EVADE" ? 0.55 : 0.24) * dt;
+      const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
       enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
       const speed = enemy.state === "EVADE" ? 390 : 300;
       enemy.x += -Math.sin(enemy.heading) * speed * dt;
@@ -581,6 +590,8 @@ export class CombatSystem {
         distanceTravelled: 0,
         decoyed: false,
         nearMissWarned: false,
+        evasionChecked: false,
+        guidanceLost: false,
       });
       this.missileLaunchCount++;
       enemy.fireCooldown = 7;
@@ -628,6 +639,15 @@ export class CombatSystem {
         this.missiles.splice(i, 1);
         continue;
       }
+      if (
+        missile.team === "player" &&
+        !missile.evasionChecked &&
+        "state" in actualTarget &&
+        actualTarget.state === "EVADE"
+      ) {
+        missile.evasionChecked = true;
+        missile.guidanceLost = this.random() < ENEMY_EVASION_BREAK_CHANCE;
+      }
 
       const dx = actualTarget.x - missile.x;
       const dy = actualTarget.y - missile.y;
@@ -640,11 +660,13 @@ export class CombatSystem {
         dz + ("vz" in actualTarget ? actualTarget.vz * leadTime : 0)
       );
       const speed = Math.min(900, Math.hypot(missile.vx, missile.vy, missile.vz) + 180 * dt);
-      const direction = steerDirection(
-        normalized(missile.vx, missile.vy, missile.vz),
-        desired,
-        MAX_MISSILE_TURN_RATE * dt
-      );
+      const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
+      const targetInSeekerView = !missile.guidanceLost &&
+        currentDirection.x * dx + currentDirection.y * dy + currentDirection.z * dz >=
+          distance * MISSILE_SEEKER_HALF_ANGLE_COS;
+      const direction = targetInSeekerView
+        ? steerDirection(currentDirection, desired, MAX_MISSILE_TURN_RATE * dt)
+        : currentDirection;
       missile.vx = direction.x * speed;
       missile.vy = direction.y * speed;
       missile.vz = direction.z * speed;
