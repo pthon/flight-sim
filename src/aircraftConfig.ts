@@ -181,7 +181,7 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
 async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig> {
   const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
   const configUrl = new URL(`models/${id}.json`, baseUrl);
-  const response = await fetch(configUrl);
+  const response = await fetch(configUrl, { cache: "no-cache" });
   if (!response.ok) {
     throw new Error(`Could not load aircraft configuration ${configUrl.pathname}: ${response.status}`);
   }
