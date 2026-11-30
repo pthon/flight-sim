@@ -13,6 +13,7 @@ export interface ControlFrame extends NormalizedFlightControls {
   throttle: number | undefined;
   mouseControlEnabled: boolean;
   mouseFireRequested: boolean;
+  touchFireRequested: boolean;
   freeView: {
     active: boolean;
     yaw: number;
@@ -87,6 +88,7 @@ export class KeyboardStick {
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private mouseFireRequested = false;
+  private touchFireRequested = false;
   private touchFlareRequested = false;
   private mouseControlEnabled = false;
   private touchPitch = 0;
@@ -215,6 +217,10 @@ export class KeyboardStick {
     this.touchFlareRequested = true;
   }
 
+  public requestMissileFire(): void {
+    this.touchFireRequested = true;
+  }
+
   private get freeViewActive(): boolean {
     return this.keys.has("Space");
   }
@@ -236,6 +242,8 @@ export class KeyboardStick {
   public sample(dt: number): ControlFrame {
     const mouseFireRequested = this.mouseFireRequested;
     this.mouseFireRequested = false;
+    const touchFireRequested = this.touchFireRequested;
+    this.touchFireRequested = false;
     const touchFlareRequested = this.touchFlareRequested;
     this.touchFlareRequested = false;
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
@@ -280,6 +288,7 @@ export class KeyboardStick {
       throttle: this.touchThrottle,
       mouseControlEnabled: this.mouseControlEnabled,
       mouseFireRequested,
+      touchFireRequested,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,

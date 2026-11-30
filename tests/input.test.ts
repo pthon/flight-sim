@@ -87,6 +87,23 @@ test("touch flare requests drop one flare per tap", () => {
   }
 });
 
+test("touch fire requests one missile shot", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener() {} },
+  });
+  try {
+    const stick = new KeyboardStick();
+    stick.requestMissileFire();
+    expect(stick.sample(0).touchFireRequested).toBe(true);
+    expect(stick.sample(0).touchFireRequested).toBe(false);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("left-click missile fire is queued as a one-shot request", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   type InputEvent = {

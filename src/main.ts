@@ -55,6 +55,7 @@ const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
+const mobileFireBtn = document.getElementById("mobile-fire-btn") as HTMLButtonElement;
 const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
 const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
@@ -506,6 +507,7 @@ async function start(): Promise<void> {
 
   audioBtn.addEventListener("click", toggleAudio);
   mobileAudioBtn.addEventListener("click", toggleAudio);
+  mobileFireBtn.addEventListener("click", () => stick.requestMissileFire());
   mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
 
   audioMixEl.addEventListener("input", () => {
@@ -521,7 +523,7 @@ async function start(): Promise<void> {
   const fixedDt = 1 / 120;
   let accumulator = 0;
   let lastTime = performance.now();
-  let pendingMouseFire = false;
+  let pendingMissileFire = false;
 
   function frame(now: number): void {
     const rawDt = Math.min((now - lastTime) / 1000, 0.1);
@@ -529,7 +531,7 @@ async function start(): Promise<void> {
     accumulator += rawDt;
 
     const ctrl = stick.sample(rawDt);
-    pendingMouseFire ||= ctrl.mouseFireRequested;
+    pendingMissileFire ||= ctrl.mouseFireRequested || ctrl.touchFireRequested;
     while (accumulator >= fixedDt) {
       if (!crashed) {
         previous.set(sim.snapshot);
@@ -540,7 +542,7 @@ async function start(): Promise<void> {
         if (sim.snapshot[14] > previousThrottle) {
           void aircraftAudio.startEngine().catch(showError);
         }
-        const combatButtons = ctrl.buttons | (pendingMouseFire ? BTN_MISSILE_FIRE : 0);
+        const combatButtons = ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0);
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
         const aircraft = configs[currentPreset()];
         let combatFrame = combat.getFrame(sim.snapshot);
@@ -562,7 +564,7 @@ async function start(): Promise<void> {
             flareCount: combatFrame.flares,
           }));
         }
-        pendingMouseFire = false;
+        pendingMissileFire = false;
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact
@@ -577,7 +579,7 @@ async function start(): Promise<void> {
       }
       accumulator -= fixedDt;
     }
-    if (crashed) pendingMouseFire = false;
+    if (crashed) pendingMissileFire = false;
 
     const combatFrame = combat.getFrame(sim.snapshot);
     if (!crashed) {
