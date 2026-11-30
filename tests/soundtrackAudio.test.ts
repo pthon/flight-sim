@@ -14,6 +14,7 @@ test("soundtracks sort alphabetically, start randomly, and navigate in order", a
     currentTime = 0;
     plays = 0;
     pauses = 0;
+    blockedPlays = 0;
     listeners = new Map<string, () => void>();
 
     constructor(public url: string) {
@@ -22,6 +23,12 @@ test("soundtracks sort alphabetically, start randomly, and navigate in order", a
 
     play(): Promise<void> {
       this.plays++;
+      if (this.blockedPlays > 0) {
+        this.blockedPlays--;
+        return Promise.reject(Object.assign(new Error("Autoplay blocked"), {
+          name: "NotAllowedError",
+        }));
+      }
       return Promise.resolve();
     }
 
@@ -67,8 +74,17 @@ test("soundtracks sort alphabetically, start randomly, and navigate in order", a
     ]);
     expect(sound.currentTrackName).toBe("Throttle Down Easy");
 
+    FakeAudio.tracks[3].blockedPlays = 2;
     await sound.setEnabled(true);
-    expect(FakeAudio.tracks[3].plays).toBe(1);
+    expect(sound.isPlaying).toBe(false);
+    windowListeners.get("click")?.();
+    await Promise.resolve();
+    expect(sound.isPlaying).toBe(false);
+    expect(errors).toHaveLength(0);
+    await sound.togglePlayback();
+    expect(FakeAudio.tracks[3].plays).toBe(3);
+    expect(sound.isPlaying).toBe(true);
+
     await sound.playNext();
     expect(sound.currentTrackName).toBe("Vertical Climb");
     await sound.playPrevious();

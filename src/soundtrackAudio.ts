@@ -4,7 +4,6 @@ export class SoundtrackAudio {
   private enabled = false;
   private playing = true;
   private currentTrack: number;
-  private playbackUnlocked = false;
   private pendingStart = false;
   private mix = 8;
   public onChange: () => void = () => {};
@@ -47,7 +46,7 @@ export class SoundtrackAudio {
   }
 
   public get isPlaying(): boolean {
-    return this.playing;
+    return this.enabled && this.playing && !this.pendingStart;
   }
 
   public get currentTrackName(): string {
@@ -85,14 +84,16 @@ export class SoundtrackAudio {
   }
 
   public async togglePlayback(): Promise<boolean> {
-    this.playing = !this.playing;
-    this.pendingStart = false;
-    if (!this.playing) {
+    if (this.isPlaying) {
+      this.playing = false;
+      this.pendingStart = false;
       this.stopTracks();
       this.onChange();
       return false;
     }
 
+    this.playing = true;
+    this.pendingStart = false;
     try {
       if (this.enabled) await this.startOrDefer();
       this.onChange();
@@ -111,31 +112,28 @@ export class SoundtrackAudio {
   }
 
   private unlockPlayback = (): void => {
-    this.playbackUnlocked = true;
     window.removeEventListener("click", this.unlockPlayback);
     window.removeEventListener("keydown", this.unlockPlayback);
 
     if (!this.pendingStart || !this.enabled || !this.playing) return;
     this.pendingStart = false;
-    void this.tracks[this.currentTrack].play().then(
+    const track = this.tracks[this.currentTrack];
+    void track.play().then(
       () => this.onChange(),
-      (error: unknown) => {
-        this.onError(this.createPlaybackError(error));
-      }
+      (error: unknown) => this.handlePlaybackRejection(error, track)
     );
   };
 
   private async startOrDefer(): Promise<void> {
+    const track = this.tracks[this.currentTrack];
     try {
-      await this.tracks[this.currentTrack].play();
+      await track.play();
       this.pendingStart = false;
     } catch (error) {
-      if (
-        !this.playbackUnlocked &&
-        error instanceof DOMException &&
-        error.name === "NotAllowedError"
-      ) {
+      if (!this.enabled || !this.playing || track !== this.tracks[this.currentTrack]) return;
+      if (this.isAutoplayBlocked(error)) {
         this.pendingStart = true;
+        this.onChange();
         return;
       }
       throw error;
@@ -165,11 +163,24 @@ export class SoundtrackAudio {
     nextTrack.currentTime = 0;
     void nextTrack.play().then(
       () => this.onChange(),
-      (error: unknown) => {
-        this.onError(this.createPlaybackError(error));
-      }
+      (error: unknown) => this.handlePlaybackRejection(error, nextTrack)
     );
     this.onChange();
+  }
+
+  private handlePlaybackRejection(error: unknown, track: HTMLAudioElement): void {
+    if (!this.enabled || !this.playing || track !== this.tracks[this.currentTrack]) return;
+    if (this.isAutoplayBlocked(error)) {
+      this.pendingStart = true;
+      this.onChange();
+      return;
+    }
+    this.onError(this.createPlaybackError(error));
+  }
+
+  private isAutoplayBlocked(error: unknown): boolean {
+    return typeof error === "object" && error !== null &&
+      "name" in error && error.name === "NotAllowedError";
   }
 
   private pauseTracks(): void {
