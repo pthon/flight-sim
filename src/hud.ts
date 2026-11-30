@@ -99,7 +99,7 @@ export class FighterHud {
     }
 
     if (combat) {
-      this.drawCombat(snap, combat, now, w, h, Boolean(resupply), mobileLandscape);
+      this.drawCombat(snap, combat, now, w, h, Boolean(resupply));
     }
     if (resupply?.hasLowConsumable) {
       this.drawResupplyGuidance(resupply, w);
@@ -207,8 +207,7 @@ export class FighterHud {
     now: number,
     width: number,
     height: number,
-    resupplyActive: boolean,
-    mobileLandscape: boolean
+    resupplyActive: boolean
   ): void {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
@@ -301,12 +300,7 @@ export class FighterHud {
 
     const friendlyMissiles = combat.missiles.filter((missile) => missile.team === "player");
     const panelWidth = Math.min(280, width - 24);
-    const panelY = mobileLandscape
-      ? resupplyActive ? 164 : 52
-      : Math.max(
-        resupplyActive ? 164 : 88,
-        width < 520 ? 2 * radius + 48 : 88
-      );
+    const panelY = resupplyActive ? 164 : 52;
     const panelHeight = 19 + friendlyMissiles.length * 15;
     if (friendlyMissiles.length > 0) {
       const panelX = (width - panelWidth) / 2;
@@ -348,7 +342,7 @@ export class FighterHud {
 
     if (combat.lockedTargetId) {
       const locked = combat.lockProgress >= 1;
-      const lockStatusY = mobileLandscape && friendlyMissiles.length > 0
+      const lockStatusY = friendlyMissiles.length > 0
         ? panelY + panelHeight + 18
         : 67;
       ctx.fillStyle = locked ? "#fde047" : "#6ee7b7";

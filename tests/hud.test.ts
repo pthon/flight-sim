@@ -100,7 +100,7 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
 
     labels.length = 0;
-    hud.draw(snapshot, false, 2025, {
+    const missilesInFlightFrame: CombatFrame = {
       ...combatFrame,
       missiles: [
         ...combatFrame.missiles,
@@ -113,12 +113,20 @@ test("stall warning blinks red only while stalled", () => {
           x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700,
         },
       ],
-    });
+    };
+    hud.draw(snapshot, false, 2025, missilesInFlightFrame);
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
     expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(119);
     expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
     expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
+
+    coarsePointer = false;
+    labels.length = 0;
+    hud.draw(snapshot, false, 2026, missilesInFlightFrame);
+    expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
+    expect(labels.find((label) => label.text === "MISSILE LOCKED - PRESS F")?.y).toBe(119);
+    coarsePointer = true;
 
     labels.length = 0;
     hud.draw(snapshot, false, 2030, {
