@@ -11,7 +11,11 @@ import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
-import type { ScenePresetId } from "./scenes";
+import {
+  DEFAULT_TIMERATE,
+  randomSceneHour,
+  SCENE_TIME_SAMPLING_RATE,
+} from "./scenes";
 import type { CombatLoadout } from "./combat";
 import { BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
 import { ResupplyPassDetector } from "./resupply";
@@ -32,7 +36,9 @@ interface FullscreenElement extends HTMLElement {
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
-const sceneSelectEl = document.getElementById("scene-select") as HTMLSelectElement;
+const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElement;
+const timeOfDayClock = document.getElementById("time-of-day-clock") as HTMLOutputElement;
+const timerateInput = document.getElementById("timerate") as HTMLInputElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement;
 const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
@@ -65,6 +71,7 @@ const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
+let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
   document.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -84,16 +91,35 @@ function currentStartMode(): StartMode {
   return "ground";
 }
 
-function currentScene(): ScenePresetId {
-  const value = sceneSelectEl.value;
-  if (value === "morning" || value === "noon" || value === "sunset" || value === "night") return value;
-  throw new Error(`Unknown scene: ${value}`);
+function currentTimeOfDay(): number {
+  const rawValue = timeOfDayInput.value.trim();
+  const hour = Number(rawValue);
+  if (rawValue.length === 0 || !Number.isFinite(hour) || hour < 0 || hour > 23) {
+    throw new RangeError("Time of day must be between 0 and 23");
+  }
+  return hour;
+}
+
+function currentTimerate(): number {
+  const rawValue = timerateInput.value.trim();
+  const value = Number(rawValue);
+  if (rawValue.length === 0 || !Number.isFinite(value) || value < 0) {
+    throw new RangeError("Timerate must be a non-negative number of hours per minute");
+  }
+  return value;
+}
+
+function formatClock(hour: number): string {
+  const minuteOfDay = Math.floor((((hour % 24) + 24) % 24) * 60);
+  const hours = Math.floor(minuteOfDay / 60);
+  const minutes = minuteOfDay % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 function currentMap(): MapPresetId {
   const value = mapSelectEl.value;
   if (value === "ocean" || value === "island" || value === "manhattan" || value === "moon" ||
-      value === "carrier") return value;
+    value === "carrier") return value;
   throw new Error(`Unknown map: ${value}`);
 }
 
@@ -197,7 +223,12 @@ async function start(): Promise<void> {
   const combat = new CombatSystem(Math.random, mission);
   combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
   const renderer = new FlightRenderer(sceneCanvas, configs);
-  renderer.setScenePreset(currentScene());
+  let sceneRefreshAccumulator = 0;
+  const initialHour = randomSceneHour();
+  timerateInput.value = String(timerate);
+  timeOfDayInput.value = String(initialHour);
+  timeOfDayClock.value = formatClock(initialHour);
+  renderer.setTimeOfDay(initialHour);
   await renderer.setMapPreset(currentMap());
   await renderer.loadCombatAircraft();
   await renderer.prewarmCrashEffects();
@@ -262,7 +293,7 @@ async function start(): Promise<void> {
   crashDetector.reset(sim.snapshot);
   previous.set(sim.snapshot);
   const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
-  let syncTouchThrottle = (_value: number): void => {};
+  let syncTouchThrottle = (_value: number): void => { };
 
   function resetFlight(): void {
     if (!validateSelection()) return;
@@ -503,7 +534,25 @@ async function start(): Promise<void> {
     setStatus("");
   });
 
-  sceneSelectEl.addEventListener("change", () => renderer.setScenePreset(currentScene()));
+  timeOfDayInput.addEventListener("change", () => {
+    try {
+      const hour = currentTimeOfDay();
+      renderer.setTimeOfDay(hour);
+      sceneRefreshAccumulator = 0;
+      timeOfDayClock.value = formatClock(hour);
+      setStatus("");
+    } catch (error) {
+      showError(error);
+    }
+  });
+  timerateInput.addEventListener("change", () => {
+    try {
+      timerate = currentTimerate();
+      setStatus("");
+    } catch (error) {
+      showError(error);
+    }
+  });
   mapSelectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
     rememberSelection();
@@ -567,7 +616,7 @@ async function start(): Promise<void> {
   let pendingMissileFire = false;
 
   function frame(now: number): void {
-    const rawDt = Math.min((now - lastTime) / 1000, 0.1);
+    const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
     lastTime = now;
     accumulator += rawDt;
 
@@ -660,6 +709,12 @@ async function start(): Promise<void> {
     }
     previousCombatAudioFrame = combatFrame;
     combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);
+    if (!crashed) renderer.advanceSceneClock(rawDt, timerate);
+    sceneRefreshAccumulator += rawDt;
+    if (sceneRefreshAccumulator >= SCENE_TIME_SAMPLING_RATE) {
+      sceneRefreshAccumulator %= SCENE_TIME_SAMPLING_RATE;
+      timeOfDayClock.value = formatClock(renderer.applyCurrentTimeOfDay());
+    }
     renderer.render(
       sim.snapshot,
       ctrl.pitch,

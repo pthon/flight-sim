@@ -502,13 +502,12 @@
               <option value="fl350">FL350 (30,000 ft)</option>
             </select>
           </label>
-          <label for="scene-select">Scene:
-            <select id="scene-select">
-              <option value="morning">Morning</option>
-              <option value="noon" selected>Noon</option>
-              <option value="sunset">Sunset</option>
-              <option value="night">Night</option>
-            </select>
+          <label for="time-of-day">Set time (0-23):
+            <input id="time-of-day" type="number" min="0" max="23" step="1" value="12">
+          </label>
+          <span>Current time: <output id="time-of-day-clock">12:00</output></span>
+          <label for="timerate">Timerate (hours/min):
+            <input id="timerate" type="number" min="0" step="0.1" value="2">
           </label>
           <label for="map-select">Map:
             <select id="map-select">
@@ -551,7 +550,7 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
-          Hold Space + mouse: free view · Settings menu: aircraft, start mode, scene, map, reset, view · Music menu: playlist, sound, mix
+          Hold Space + mouse: free view · Settings menu: aircraft, start mode, time, timerate, map, reset, view · Music menu: playlist, sound, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>

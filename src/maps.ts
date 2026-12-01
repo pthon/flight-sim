@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Water } from "three/addons/objects/Water.js";
-import type { ScenePresetId } from "./scenes";
+import { nightLightingFactor } from "./scenes";
 
 export type MapPresetId = "ocean" | "island" | "manhattan" | "moon" | "carrier";
 
@@ -101,6 +101,8 @@ export class MapEnvironmentController {
   private readonly collisionBox = new THREE.Box3();
   private readonly collisionRay = new THREE.Ray();
   private readonly collisionPoint = new THREE.Vector3();
+  private readonly dayWindowColor = new THREE.Color(0x8290a3);
+  private readonly nightWindowColor = new THREE.Color(0xffc777);
   private readonly runwayMarkings = new THREE.MeshStandardMaterial({
     color: 0xd9d9c8, roughness: 0.9, emissive: 0xcee2ff, emissiveIntensity: 0,
   });
@@ -127,7 +129,7 @@ export class MapEnvironmentController {
     this.group.add(this.runway, this.markings, this.content, this.carrierGroup);
   }
 
-  public async setMap(preset: MapPresetId, scenePreset: ScenePresetId): Promise<void> {
+  public async setMap(preset: MapPresetId, hour: number): Promise<void> {
     this.clearMap();
     this.activeMap = preset;
     this.ocean.visible = preset !== "moon";
@@ -137,19 +139,20 @@ export class MapEnvironmentController {
     if (preset === "island") this.buildIsland();
     if (preset === "manhattan") this.buildManhattan();
     if (preset === "moon") this.buildMoon();
-    this.onSceneChange(scenePreset);
+    this.onTimeOfDay(hour);
     if (preset === "carrier") {
       await this.loadCarrier();
       if (this.activeMap === "carrier") this.carrierGroup.visible = true;
     }
   }
 
-  public onSceneChange(preset: ScenePresetId): void {
-    this.runwayMarkings.emissiveIntensity = preset === "night" ? 0.6 : 0;
+  public onTimeOfDay(hour: number): void {
+    const nightFactor = nightLightingFactor(hour);
+    this.runwayMarkings.emissiveIntensity = nightFactor * 0.6;
     if (this.windows && this.windowLights) {
-      this.windows.emissiveMap = preset === "night" ? this.windowLights : this.windows.map;
-      this.windows.emissive.setHex(preset === "night" ? 0xffc777 : 0x8290a3);
-      this.windows.emissiveIntensity = preset === "night" ? 1.4 : 0.45;
+      this.windows.emissiveMap = this.windowLights;
+      this.windows.emissive.copy(this.dayWindowColor).lerp(this.nightWindowColor, nightFactor);
+      this.windows.emissiveIntensity = nightFactor * 1.4;
     }
   }
 

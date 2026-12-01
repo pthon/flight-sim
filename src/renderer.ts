@@ -9,7 +9,10 @@ import type { CollisionWorld } from "./crash";
 import { Explosion } from "./explosion";
 import type { ControlFrame } from "./input";
 import { MapEnvironmentController, type MapPresetId, type MapStartPosition } from "./maps";
-import { SceneLightingController, type ScenePresetId } from "./scenes";
+import {
+  advanceSceneHour,
+  SceneLightingController,
+} from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
 function createWaterNormals(): THREE.DataTexture {
@@ -87,7 +90,7 @@ export class FlightRenderer {
   private readonly combatVisuals = new CombatVisuals();
   private readonly snapshotInterpolator = new SnapshotInterpolator();
   private crashed = false;
-  private scenePreset: ScenePresetId = "noon";
+  private sceneHour = 12;
   private mapPreset: MapPresetId = "carrier";
   private tmpQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
@@ -157,7 +160,8 @@ export class FlightRenderer {
     );
     this.mapCtrl = new MapEnvironmentController(this.ocean);
     this.scene.add(this.mapCtrl.group);
-    this.sceneCtrl.applyScene(this.scenePreset, false);
+    this.sceneCtrl.applyTimeOfDay(this.sceneHour, false);
+    this.mapCtrl.onTimeOfDay(this.sceneHour);
 
     this.rig = new AircraftRig();
     this.scene.add(this.rig.root, this.explosion.group, this.combatVisuals.group);
@@ -224,16 +228,29 @@ export class FlightRenderer {
     this.explosion.reset();
   }
 
-  public setScenePreset(preset: ScenePresetId): void {
-    this.scenePreset = preset;
-    this.sceneCtrl.applyScene(preset, this.mapPreset === "moon");
-    this.mapCtrl.onSceneChange(preset);
+  public setTimeOfDay(hour: number): void {
+    if (!Number.isFinite(hour) || hour < 0 || hour > 23) {
+      throw new RangeError("Time of day must be between 0 and 23");
+    }
+    this.sceneHour = hour;
+    this.sceneCtrl.applyTimeOfDay(hour, this.mapPreset === "moon");
+    this.mapCtrl.onTimeOfDay(hour);
+  }
+
+  public advanceSceneClock(elapsedRealSeconds: number, timerate: number): void {
+    this.sceneHour = advanceSceneHour(this.sceneHour, elapsedRealSeconds, timerate);
+  }
+
+  public applyCurrentTimeOfDay(): number {
+    this.sceneCtrl.applyTimeOfDay(this.sceneHour, this.mapPreset === "moon");
+    this.mapCtrl.onTimeOfDay(this.sceneHour);
+    return this.sceneHour;
   }
 
   public async setMapPreset(preset: MapPresetId): Promise<void> {
     this.mapPreset = preset;
-    await this.mapCtrl.setMap(preset, this.scenePreset);
-    this.sceneCtrl.applyScene(this.scenePreset, preset === "moon");
+    await this.mapCtrl.setMap(preset, this.sceneHour);
+    this.sceneCtrl.applyTimeOfDay(this.sceneHour, preset === "moon");
   }
 
   public get startPosition(): MapStartPosition {
