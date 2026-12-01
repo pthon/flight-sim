@@ -90,15 +90,17 @@
         left: 12px;
         z-index: 4;
         display: flex;
-        flex-direction: column;
         align-items: flex-start;
         gap: 8px;
         color: #d1fae5;
         font-size: 12px;
       }
 
-      #settings-btn,
-      #audio-menu-btn {
+      .menu-group {
+        position: relative;
+      }
+
+      .menu-button {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -121,8 +123,10 @@
         background: currentColor;
       }
 
-      #settings-panel,
-      #audio-panel {
+      .menu-panel {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 0;
         display: flex;
         flex-wrap: wrap;
         max-width: min(680px, calc(100vw - 24px));
@@ -135,12 +139,15 @@
       }
 
       #audio-panel {
-        width: min(360px, calc(100vw - 24px));
+        right: 0;
+        left: auto;
+        width: min(260px, calc(100vw - 24px));
         flex-direction: column;
         align-items: stretch;
       }
 
-      #settings-panel[hidden],
+      #mission-panel[hidden],
+      #graphics-panel[hidden],
       #audio-panel[hidden] {
         display: none;
       }
@@ -179,7 +186,7 @@
       }
 
       .audio-mix-control {
-        display: inline-flex;
+        display: flex;
         align-items: center;
         gap: 4px;
         white-space: nowrap;
@@ -238,18 +245,20 @@
       }
 
       @media (max-width: 520px) {
-        #settings-panel {
+        #mission-panel,
+        #graphics-panel {
           gap: 8px;
           max-height: calc(100vh - 76px);
           overflow-y: auto;
         }
 
-        #audio-panel {
+        .menu-panel {
           max-height: calc(100vh - 76px);
           overflow-y: auto;
         }
 
-        #settings-panel label {
+        #mission-panel label,
+        #graphics-panel label {
           display: flex;
           justify-content: space-between;
           width: 100%;
@@ -480,67 +489,80 @@
         <button type="button" tabindex="-1">Restart (R)</button>
       </div>
       <div id="bar">
-        <button id="settings-btn" type="button" aria-expanded="false" aria-controls="settings-panel">
-          <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
-          Settings
-        </button>
-        <button id="audio-menu-btn" type="button" aria-expanded="false" aria-controls="audio-panel">
-          Audio
-        </button>
-        <div id="settings-panel" hidden>
-          <label for="aircraft-select">Aircraft:
-            <select id="aircraft-select">
-              <option value="f22">F-22 Raptor (FBW / Mach 2.25)</option>
-              <option value="b52">B-52 Stratofortress (Heavy / Mach 0.86)</option>
-              <option value="b2">B-2 Spirit</option>
-            </select>
-          </label>
-          <label for="start-mode">Start:
-            <select id="start-mode">
-              <option value="ground" selected>Ground takeoff</option>
-              <option value="fl100">FL100 (10,000 ft)</option>
-              <option value="fl350">FL350 (30,000 ft)</option>
-            </select>
-          </label>
-          <label for="time-of-day">Set time (0-23):
-            <input id="time-of-day" type="number" min="0" max="23" step="1" value="12">
-          </label>
-          <span>Current time: <output id="time-of-day-clock">12:00</output></span>
-          <label for="timerate">Timerate (hours/min):
-            <input id="timerate" type="number" min="0" step="0.1" value="2">
-          </label>
-          <label for="map-select">Map:
-            <select id="map-select">
-              <option value="ocean">Ocean</option>
-              <option value="island">Island</option>
-              <option value="manhattan">Manhattan</option>
-              <option value="moon">Moon</option>
-              <option value="carrier" selected>Aircraft carrier</option>
-            </select>
-          </label>
-          <button id="reset-btn" type="button">Reset</button>
-          <button id="enemies-btn" type="button" aria-pressed="true">Enemies: On</button>
-          <button id="missile-assist-btn" type="button" aria-pressed="true">
-            Missiles Always Hit: On
+        <div class="menu-group">
+          <button id="mission-menu-btn" class="menu-button" type="button" aria-expanded="false" aria-controls="mission-panel">
+            <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
+            Mission
           </button>
-          <button id="view-btn" type="button">View: Rear</button>
-          <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
-          <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
-        </div>
-        <div id="audio-panel" hidden>
-          <div id="music-track-name" role="status" aria-live="polite">NOW PLAYING</div>
-          <div class="music-player-controls" aria-label="Music playback controls">
-            <button id="music-previous-btn" type="button" aria-label="Play previous song">|◀ Prev</button>
-            <button id="music-play-btn" type="button" aria-label="Stop current song">Stop</button>
-            <button id="music-next-btn" type="button" aria-label="Play next song">Next ▶|</button>
+          <div id="mission-panel" class="menu-panel" hidden>
+            <label for="aircraft-select">Aircraft:
+              <select id="aircraft-select">
+                <option value="f22">F-22 Raptor (FBW / Mach 2.25)</option>
+                <option value="b52">B-52 Stratofortress (Heavy / Mach 0.86)</option>
+                <option value="b2">B-2 Spirit</option>
+              </select>
+            </label>
+            <label for="start-mode">Start:
+              <select id="start-mode">
+                <option value="ground" selected>Ground takeoff</option>
+                <option value="fl100">FL100 (10,000 ft)</option>
+                <option value="fl350">FL350 (30,000 ft)</option>
+              </select>
+            </label>
+            <label for="map-select">Map:
+              <select id="map-select">
+                <option value="ocean">Ocean</option>
+                <option value="island">Island</option>
+                <option value="manhattan">Manhattan</option>
+                <option value="moon">Moon</option>
+                <option value="carrier" selected>Aircraft carrier</option>
+              </select>
+            </label>
+            <button id="reset-btn" type="button">Reset</button>
+            <button id="enemies-btn" type="button" aria-pressed="true">Enemies: On</button>
+            <button id="missile-assist-btn" type="button" aria-pressed="true">
+              Missiles Always Hit: On
+            </button>
+            <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
+            <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
           </div>
-          <button id="audio-btn" type="button" aria-pressed="true">Sound: On</button>
-          <button id="radio-btn" type="button" aria-pressed="true">Radio: On</button>
-          <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
-            Mix:
-            <input id="audio-mix" type="range" min="0" max="10" step="1" value="6" aria-label="Sound and music mix" />
-            <output id="audio-mix-value" for="audio-mix">6</output>
-          </label>
+        </div>
+        <div class="menu-group">
+          <button id="graphics-menu-btn" class="menu-button" type="button" aria-expanded="false" aria-controls="graphics-panel">
+            <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
+            Graphics
+          </button>
+          <div id="graphics-panel" class="menu-panel" hidden>
+            <label for="time-of-day">Set time (0-23):
+              <input id="time-of-day" type="number" min="0" max="23" step="1" value="12">
+            </label>
+            <span>Current time: <output id="time-of-day-clock">12:00</output></span>
+            <label for="timerate">Timerate (hours/min):
+              <input id="timerate" type="number" min="0" step="0.1" value="2">
+            </label>
+            <button id="view-btn" type="button">View: Rear</button>
+          </div>
+        </div>
+        <div class="menu-group">
+          <button id="audio-menu-btn" class="menu-button" type="button" aria-expanded="false" aria-controls="audio-panel">
+            <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
+            Audio
+          </button>
+          <div id="audio-panel" class="menu-panel" hidden>
+            <div id="music-track-name" role="status" aria-live="polite">NOW PLAYING</div>
+            <div class="music-player-controls" aria-label="Music playback controls">
+              <button id="music-previous-btn" type="button" aria-label="Play previous song">|◀ Prev</button>
+              <button id="music-play-btn" type="button" aria-label="Stop current song">Stop</button>
+              <button id="music-next-btn" type="button" aria-label="Play next song">Next ▶|</button>
+            </div>
+            <button id="audio-btn" type="button" aria-pressed="true">Sound: On</button>
+            <button id="radio-btn" type="button" aria-pressed="true">Radio: On</button>
+            <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
+              Mix:
+              <input id="audio-mix" type="range" min="0" max="10" step="1" value="6" aria-label="Sound and music mix" />
+              <output id="audio-mix-value" for="audio-mix">6</output>
+            </label>
+          </div>
         </div>
       </div>
       <div id="status" role="status" aria-live="polite" hidden></div>
@@ -551,7 +573,8 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
-          Hold Space + mouse: free view · Settings menu: aircraft, start mode, time, timerate, map, reset, view · Audio menu: playlist, sound, radio, mix
+          Hold Space + mouse: free view · Mission menu: aircraft, start, map, reset, enemies, missile assist ·
+          Graphics menu: time, timerate, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>

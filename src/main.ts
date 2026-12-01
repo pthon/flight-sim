@@ -42,8 +42,10 @@ const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElemen
 const timeOfDayClock = document.getElementById("time-of-day-clock") as HTMLOutputElement;
 const timerateInput = document.getElementById("timerate") as HTMLInputElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
-const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement;
-const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
+const missionMenuBtn = document.getElementById("mission-menu-btn") as HTMLButtonElement;
+const missionPanel = document.getElementById("mission-panel") as HTMLDivElement;
+const graphicsMenuBtn = document.getElementById("graphics-menu-btn") as HTMLButtonElement;
+const graphicsPanel = document.getElementById("graphics-panel") as HTMLDivElement;
 const audioMenuBtn = document.getElementById("audio-menu-btn") as HTMLButtonElement;
 const audioPanel = document.getElementById("audio-panel") as HTMLDivElement;
 const musicTrackNameEl = document.getElementById("music-track-name") as HTMLDivElement;
@@ -167,9 +169,14 @@ function updateRadioButton(enabled: boolean): void {
   radioBtn.setAttribute("aria-pressed", String(enabled));
 }
 
-function setSettingsOpen(open: boolean): void {
-  settingsPanel.hidden = !open;
-  settingsBtn.setAttribute("aria-expanded", String(open));
+function setMissionOpen(open: boolean): void {
+  missionPanel.hidden = !open;
+  missionMenuBtn.setAttribute("aria-expanded", String(open));
+}
+
+function setGraphicsOpen(open: boolean): void {
+  graphicsPanel.hidden = !open;
+  graphicsMenuBtn.setAttribute("aria-expanded", String(open));
 }
 
 function setAudioOpen(open: boolean): void {
@@ -387,15 +394,29 @@ async function start(): Promise<void> {
     }, 5000);
   }
 
-  settingsBtn.addEventListener("click", () => {
-    const open = settingsPanel.hasAttribute("hidden");
-    setSettingsOpen(open);
-    if (open) setAudioOpen(false);
+  missionMenuBtn.addEventListener("click", () => {
+    const open = missionPanel.hasAttribute("hidden");
+    setMissionOpen(open);
+    if (open) {
+      setGraphicsOpen(false);
+      setAudioOpen(false);
+    }
+  });
+  graphicsMenuBtn.addEventListener("click", () => {
+    const open = graphicsPanel.hasAttribute("hidden");
+    setGraphicsOpen(open);
+    if (open) {
+      setMissionOpen(false);
+      setAudioOpen(false);
+    }
   });
   audioMenuBtn.addEventListener("click", () => {
     const open = audioPanel.hasAttribute("hidden");
     setAudioOpen(open);
-    if (open) setSettingsOpen(false);
+    if (open) {
+      setMissionOpen(false);
+      setGraphicsOpen(false);
+    }
   });
   musicPreviousBtn.addEventListener("click", () => {
     void soundtrackAudio.playPrevious().catch(showError);
