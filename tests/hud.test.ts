@@ -195,6 +195,20 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "mission update: further enemies inbound")).toBe(true);
 
     labels.length = 0;
+    hud.draw(snapshot, false, 2450, undefined, undefined, false, {
+      text: "reloaded",
+      type: "update",
+    });
+    expect(labels.some((label) => label.text === "reloaded")).toBe(true);
+
+    labels.length = 0;
+    hud.draw(snapshot, false, 2475, undefined, undefined, false, {
+      text: "wave 4 inbound",
+      type: "update",
+    });
+    expect(labels.some((label) => label.text === "wave 4 inbound")).toBe(true);
+
+    labels.length = 0;
     hud.draw(snapshot, false, 2500, undefined, undefined, false, {
       text: "mission accomplished",
       type: "complete",

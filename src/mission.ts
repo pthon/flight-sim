@@ -14,7 +14,8 @@ export interface MissionConfig {
     spawnDelayAfterTakeoffSec: number;
     interWaveSpawnDelaySec: number;
     enemyCounts: readonly number[];
-    reloadRequiredBeforeWave: number;
+    reloadRequiredBeforeWaves: readonly number[];
+    reloadedMessageDurationSec: number;
     delayAfterReloadSec: number;
   };
   resupply: {
@@ -40,9 +41,10 @@ export const CARRIER_DEFENSE_MISSION: MissionConfig = {
     initialAirborneSpawnDelaySec: 8,
     spawnDelayAfterTakeoffSec: 6,
     interWaveSpawnDelaySec: 8,
-    enemyCounts: [1, 2, 3],
-    reloadRequiredBeforeWave: 3,
-    delayAfterReloadSec: 5,
+    enemyCounts: [1, 2, 3, 4],
+    reloadRequiredBeforeWaves: [3, 4],
+    reloadedMessageDurationSec: 1,
+    delayAfterReloadSec: 3,
   },
   resupply: {
     minHeightAglM: 5,

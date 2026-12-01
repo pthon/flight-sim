@@ -332,7 +332,7 @@ test("the first wave waits for takeoff and contains one enemy", () => {
   expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
 });
 
-test("enemy waves progress from one to two to three aircraft as each wave is cleared", () => {
+test("enemy waves progress through four aircraft waves with a reload before wave four", () => {
   const combat = new CombatSystem(() => 0.8);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
@@ -359,16 +359,60 @@ test("enemy waves progress from one to two to three aircraft as each wave is cle
   for (const enemy of combat["enemies"]) enemy.health = 0;
   step(combat, snapshot, 0, 1_000);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 479);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 2);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
 
   expect(combat.getFrame(snapshot).missionComplete).toBe(false);
-  expect(combat.resupply()).toBe(true);
-  step(combat, snapshot, 0, 599);
+  for (const enemy of combat["enemies"]) enemy.health = 0;
+  step(combat, snapshot, 0, 1_000);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
-  step(combat, snapshot);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 479);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 2);
+  expect(combat.getFrame(snapshot).wave).toBe(4);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(4);
   expect(combat.getFrame(snapshot).missionComplete).toBe(false);
 
   for (const enemy of combat["enemies"]) enemy.health = 0;
   step(combat, snapshot);
   expect(combat.getFrame(snapshot).missionComplete).toBe(true);
+});
+
+test("wave four spawns aircraft at randomized angles around the full circle", () => {
+  const randomValues = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0, 0.25, 0.5, 0.75];
+  let randomIndex = 0;
+  const combat = new CombatSystem(() => randomValues[randomIndex++] ?? 0.75);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+
+  for (let wave = 1; wave <= 2; wave++) {
+    for (const enemy of combat["enemies"]) enemy.health = 0;
+    step(combat, snapshot, 0, 1_000);
+  }
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 479);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 2);
+  expect(combat.getFrame(snapshot).wave).toBe(3);
+
+  for (const enemy of combat["enemies"]) enemy.health = 0;
+  step(combat, snapshot, 0, 1_000);
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 479);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 2);
+
+  const enemies = combat.getFrame(snapshot).enemies;
+  expect(enemies).toHaveLength(4);
+  expect(enemies.map(({ x, z }) => [Math.round(x), Math.round(z) || 0])).toEqual([
+    [-2_700, -12_000],
+    [11_100, 0],
+    [900, 12_000],
+    [-9_300, 0],
+  ]);
 });

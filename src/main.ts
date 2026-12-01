@@ -687,13 +687,11 @@ async function start(): Promise<void> {
           sim.currentStallSpeedMps
         )) {
           sim.refuel();
-          const furtherEnemiesInbound = combat.resupply();
-          if (furtherEnemiesInbound) {
-            showMissionMessage({
-              text: "mission update: further enemies inbound",
-              type: "update",
-            }, 8_000);
-          }
+          combat.resupply();
+          showMissionMessage({
+            text: "reloaded",
+            type: "update",
+          }, mission.waves.reloadedMessageDurationSec * 1_000);
           combatFrame = combat.getFrame(sim.snapshot);
           sim.setPayloadMassKg(getStoresMassKg(aircraft, {
             missileCount: combatFrame.ammo,
@@ -721,6 +719,12 @@ async function start(): Promise<void> {
     }
 
     const combatFrame = combat.getFrame(sim.snapshot);
+    if (combatFrame.wave > previousCombatAudioFrame.wave) {
+      showMissionMessage({
+        text: `wave ${combatFrame.wave} inbound`,
+        type: "update",
+      }, 3_000);
+    }
     if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {
       showMissionMessage({ text: "mission accomplished", type: "complete" });
     }
