@@ -1,4 +1,12 @@
-# Browser Flight Simulator
+# 🛦 Last Wingman Standing - Flight Simulator 💥
+
+**[▶️ Play now](https://pthon.github.io/flight-sim/)** 
+
+Launch off an aircraft carrier in an F-35, lock on to incoming hostiles, and tear through the skies in this hacky but high-octane 3D browser flight sim. All while enjoying some good old generated soundtracks.
+
+![](./Screenshot_for_readme.png)
+
+---
 
 A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
 
