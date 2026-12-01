@@ -37,7 +37,7 @@ test("engine startup audio waits for a throttle-up request", async () => {
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
     const sound = new AircraftAudio((error) => errors.push(error));
-    const [startup, idle] = FakeAudio.tracks;
+    const [startup, idle, powerDown] = FakeAudio.tracks;
     await sound.setAircraft("f22");
     windowListeners.get("click")?.();
     await sound.setEnabled(false);
@@ -49,6 +49,20 @@ test("engine startup audio waits for a throttle-up request", async () => {
     expect(startup.plays).toBe(1);
     startup.listeners.get("ended")?.();
     expect(idle.plays).toBe(1);
+    expect(powerDown.url).toEndWith("audio/jet-engine-powering-down.mp3");
+    sound.updateThrottle(0.5, 0.4);
+    sound.updateThrottle(0.4, 0.3);
+    sound.updateThrottle(0.3, 0.2);
+    expect(powerDown.plays).toBe(1);
+    sound.updateThrottle(0.2, 0.1);
+    sound.updateThrottle(0.1, 0.2);
+    sound.updateThrottle(0.2, 0.3);
+    expect(startup.plays).toBe(2);
+    sound.updateThrottle(0.3, 0.2);
+    expect(powerDown.plays).toBe(2);
+    await sound.setEnabled(false);
+    sound.updateThrottle(0.2, 0.1);
+    expect(powerDown.plays).toBe(2);
     expect(errors).toHaveLength(0);
   } finally {
     for (const [key, descriptor] of saved) {

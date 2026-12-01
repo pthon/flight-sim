@@ -24,6 +24,7 @@ import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 import { MissionAudio } from "./missionAudio";
+import { RadioChatterAudio } from "./radioChatterAudio";
 
 interface FullscreenDocument extends Document {
   webkitFullscreenElement?: Element | null;
@@ -42,8 +43,8 @@ const timerateInput = document.getElementById("timerate") as HTMLInputElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const settingsBtn = document.getElementById("settings-btn") as HTMLButtonElement;
 const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
-const musicBtn = document.getElementById("music-btn") as HTMLButtonElement;
-const musicPanel = document.getElementById("music-panel") as HTMLDivElement;
+const audioMenuBtn = document.getElementById("audio-menu-btn") as HTMLButtonElement;
+const audioPanel = document.getElementById("audio-panel") as HTMLDivElement;
 const musicTrackNameEl = document.getElementById("music-track-name") as HTMLDivElement;
 const musicPreviousBtn = document.getElementById("music-previous-btn") as HTMLButtonElement;
 const musicPlayBtn = document.getElementById("music-play-btn") as HTMLButtonElement;
@@ -57,6 +58,7 @@ const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
+const radioBtn = document.getElementById("radio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
 const mobileFireBtn = document.getElementById("mobile-fire-btn") as HTMLButtonElement;
 const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
@@ -159,14 +161,19 @@ function updateAudioButton(enabled: boolean): void {
   mobileAudioBtn.title = label;
 }
 
+function updateRadioButton(enabled: boolean): void {
+  radioBtn.textContent = `Radio: ${enabled ? "On" : "Off"}`;
+  radioBtn.setAttribute("aria-pressed", String(enabled));
+}
+
 function setSettingsOpen(open: boolean): void {
   settingsPanel.hidden = !open;
   settingsBtn.setAttribute("aria-expanded", String(open));
 }
 
-function setMusicOpen(open: boolean): void {
-  musicPanel.hidden = !open;
-  musicBtn.setAttribute("aria-expanded", String(open));
+function setAudioOpen(open: boolean): void {
+  audioPanel.hidden = !open;
+  audioMenuBtn.setAttribute("aria-expanded", String(open));
 }
 
 function setHelpOpen(open: boolean): void {
@@ -244,6 +251,8 @@ async function start(): Promise<void> {
   const combatAudio = new CombatAudio(showError);
   const explosionAudio = new ExplosionAudio(showError);
   const missionAudio = new MissionAudio(showError);
+  const radioChatterAudio = new RadioChatterAudio(showError);
+  missionAudio.onComplete = () => radioChatterAudio.startAfterStartup();
   const aircraftAudio = new AircraftAudio((error) => {
     showError(error);
   });
@@ -262,6 +271,7 @@ async function start(): Promise<void> {
   }
   soundtrackAudio.onChange = updateMusicPlayer;
   let audioEnabled = true;
+  let radioEnabled = true;
   let crashed = false;
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
@@ -298,7 +308,6 @@ async function start(): Promise<void> {
   function resetFlight(): void {
     if (!validateSelection()) return;
     explosionAudio.stop();
-    aircraftAudio.resetEngine();
     const aircraft = configs[currentPreset()];
     const loadout = getCombatLoadout(aircraft);
     sim.setAircraft(
@@ -307,6 +316,7 @@ async function start(): Promise<void> {
       renderer.startPosition,
       getStoresMassKg(aircraft, loadout)
     );
+    aircraftAudio.resetEngine(sim.snapshot[14]);
     sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
     combat.reset(
       sim.snapshot,
@@ -378,11 +388,11 @@ async function start(): Promise<void> {
   settingsBtn.addEventListener("click", () => {
     const open = settingsPanel.hasAttribute("hidden");
     setSettingsOpen(open);
-    if (open) setMusicOpen(false);
+    if (open) setAudioOpen(false);
   });
-  musicBtn.addEventListener("click", () => {
-    const open = musicPanel.hasAttribute("hidden");
-    setMusicOpen(open);
+  audioMenuBtn.addEventListener("click", () => {
+    const open = audioPanel.hasAttribute("hidden");
+    setAudioOpen(open);
     if (open) setSettingsOpen(false);
   });
   musicPreviousBtn.addEventListener("click", () => {
@@ -495,9 +505,13 @@ async function start(): Promise<void> {
   stallAudio.setMix(initialMix);
   combatAudio.setMix(initialMix);
   explosionAudio.setMix(initialMix);
+  radioChatterAudio.setMix(initialMix);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
+  updateRadioButton(radioEnabled);
   updateMusicPlayer();
+  missionAudio.setEnabled(audioEnabled && radioEnabled);
+  radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
 
   const initialPreset = currentPreset();
   void aircraftAudio
@@ -584,7 +598,8 @@ async function start(): Promise<void> {
     stallAudio.setEnabled(audioEnabled);
     combatAudio.setEnabled(audioEnabled);
     explosionAudio.setEnabled(audioEnabled);
-    missionAudio.setEnabled(audioEnabled);
+    missionAudio.setEnabled(audioEnabled && radioEnabled);
+    radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
     void aircraftAudio
       .setEnabled(audioEnabled && !crashed)
       .catch(showError);
@@ -593,6 +608,12 @@ async function start(): Promise<void> {
 
   audioBtn.addEventListener("click", toggleAudio);
   mobileAudioBtn.addEventListener("click", toggleAudio);
+  radioBtn.addEventListener("click", () => {
+    radioEnabled = !radioEnabled;
+    updateRadioButton(radioEnabled);
+    missionAudio.setEnabled(audioEnabled && radioEnabled);
+    radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
+  });
   mobileFireBtn.addEventListener("click", () => stick.requestMissileFire());
   mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
   mobileTargetBtn.addEventListener("click", () => {
@@ -607,6 +628,7 @@ async function start(): Promise<void> {
     stallAudio.setMix(mix);
     combatAudio.setMix(mix);
     explosionAudio.setMix(mix);
+    radioChatterAudio.setMix(mix);
     audioMixValueEl.value = String(mix);
   });
 
@@ -629,9 +651,7 @@ async function start(): Promise<void> {
         const groundHeight = world.groundHeight(previous[0], previous[2]);
         const previousThrottle = sim.snapshot[14];
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
-        if (sim.snapshot[14] > previousThrottle) {
-          void aircraftAudio.startEngine().catch(showError);
-        }
+        aircraftAudio.updateThrottle(previousThrottle, sim.snapshot[14]);
         const combatButtons = stick.consumeTargetCycle(
           ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0)
         );
@@ -687,6 +707,7 @@ async function start(): Promise<void> {
       showMissionMessage({ text: "mission accomplished", type: "complete" });
     }
     if (!crashed) {
+      combatAudio.updateEnemyFlybys(combatFrame.enemies, sim.snapshot);
       if (
         combatFrame.lockProgress >= 1 &&
         (previousCombatAudioFrame.lockProgress < 1 ||

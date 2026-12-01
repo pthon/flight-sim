@@ -98,7 +98,7 @@
       }
 
       #settings-btn,
-      #music-btn {
+      #audio-menu-btn {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -122,7 +122,7 @@
       }
 
       #settings-panel,
-      #music-panel {
+      #audio-panel {
         display: flex;
         flex-wrap: wrap;
         max-width: min(680px, calc(100vw - 24px));
@@ -134,14 +134,14 @@
         background: rgba(10, 20, 32, 0.9);
       }
 
-      #music-panel {
+      #audio-panel {
         width: min(360px, calc(100vw - 24px));
         flex-direction: column;
         align-items: stretch;
       }
 
       #settings-panel[hidden],
-      #music-panel[hidden] {
+      #audio-panel[hidden] {
         display: none;
       }
 
@@ -244,7 +244,7 @@
           overflow-y: auto;
         }
 
-        #music-panel {
+        #audio-panel {
           max-height: calc(100vh - 76px);
           overflow-y: auto;
         }
@@ -484,8 +484,8 @@
           <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
           Settings
         </button>
-        <button id="music-btn" type="button" aria-expanded="false" aria-controls="music-panel">
-          Music
+        <button id="audio-menu-btn" type="button" aria-expanded="false" aria-controls="audio-panel">
+          Audio
         </button>
         <div id="settings-panel" hidden>
           <label for="aircraft-select">Aircraft:
@@ -527,7 +527,7 @@
           <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
           <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
         </div>
-        <div id="music-panel" hidden>
+        <div id="audio-panel" hidden>
           <div id="music-track-name" role="status" aria-live="polite">NOW PLAYING</div>
           <div class="music-player-controls" aria-label="Music playback controls">
             <button id="music-previous-btn" type="button" aria-label="Play previous song">|◀ Prev</button>
@@ -535,6 +535,7 @@
             <button id="music-next-btn" type="button" aria-label="Play next song">Next ▶|</button>
           </div>
           <button id="audio-btn" type="button" aria-pressed="true">Sound: On</button>
+          <button id="radio-btn" type="button" aria-pressed="true">Radio: On</button>
           <label class="audio-mix-control" for="audio-mix" title="0: sound only, 5: split, 10: music only">
             Mix:
             <input id="audio-mix" type="range" min="0" max="10" step="1" value="6" aria-label="Sound and music mix" />
@@ -550,7 +551,7 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
-          Hold Space + mouse: free view · Settings menu: aircraft, start mode, time, timerate, map, reset, view · Music menu: playlist, sound, mix
+          Hold Space + mouse: free view · Settings menu: aircraft, start mode, time, timerate, map, reset, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>

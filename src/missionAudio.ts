@@ -6,6 +6,7 @@ export class MissionAudio {
   private pendingTrack: HTMLAudioElement | undefined;
   private delayTimer: number | undefined;
   private generation = 0;
+  public onComplete: () => void = () => {};
 
   constructor(private readonly onError: (error: unknown) => void) {
     const audioBase = new URL(`${import.meta.env.BASE_URL}audio/`, document.baseURI);
@@ -19,6 +20,7 @@ export class MissionAudio {
     );
     this.setMix(8);
     this.briefing.addEventListener("ended", this.onBriefingEnded);
+    this.response.addEventListener("ended", this.onResponseEnded);
     window.addEventListener("click", this.unlockPlayback);
     window.addEventListener("keydown", this.unlockPlayback);
   }
@@ -64,6 +66,10 @@ export class MissionAudio {
         this.startPlayback(this.response, generation);
       }
     }, 1_000);
+  };
+
+  private readonly onResponseEnded = (): void => {
+    if (this.enabled) this.onComplete();
   };
 
   private readonly unlockPlayback = (): void => {

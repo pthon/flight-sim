@@ -55,6 +55,8 @@ test("mission briefing cues play in order with a one-second pause", async () => 
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
     const sound = new MissionAudio((error) => errors.push(error));
+    let completed = 0;
+    sound.onComplete = () => { completed++; };
     sound.setMix(5);
     sound.playBriefing();
     expect(FakeAudio.tracks.map(({ url }) => url.split("/").pop())).toEqual([
@@ -67,10 +69,14 @@ test("mission briefing cues play in order with a one-second pause", async () => 
 
     FakeAudio.tracks[0].listeners.get("ended")?.();
     expect(delayMs).toBe(1_000);
+    expect(completed).toBe(0);
     expect(FakeAudio.tracks[1].plays).toBe(0);
     delayedCallback?.();
     await Promise.resolve();
     expect(FakeAudio.tracks[1].plays).toBe(1);
+    expect(completed).toBe(0);
+    FakeAudio.tracks[1].listeners.get("ended")?.();
+    expect(completed).toBe(1);
     expect(errors).toHaveLength(0);
   } finally {
     for (const [key, descriptor] of saved) {

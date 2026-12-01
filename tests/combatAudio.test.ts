@@ -33,13 +33,15 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
     const sound = new CombatAudio((error) => errors.push(error));
-    const [incoming, lock, launch, nearMiss, flare] = FakeAudio.tracks;
+    const [incoming, lock, launch, nearMiss, flare, midFlyby, closeFlyby] = FakeAudio.tracks;
     expect(incoming.url).toEndWith("audio/warning-beeping-sound.mp3");
     expect(incoming.loop).toBe(true);
     expect(lock.url).toEndWith("audio/alert.mp3");
     expect(launch.url).toEndWith("audio/missile-launch-blast.mp3");
     expect(nearMiss.url).toEndWith("audio/missile-near-miss-sound.mp3");
     expect(flare.url).toEndWith("audio/flare.mp3");
+    expect(midFlyby.url).toEndWith("audio/fighter-jet-overhead.mp3");
+    expect(closeFlyby.url).toEndWith("audio/f-106-fly-by-loud.mp3");
 
     sound.setIncoming(true);
     sound.playLockAcquired();
@@ -47,6 +49,26 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
     sound.playMissileNearMiss();
     sound.playFlare();
     expect([incoming.plays, lock.plays, launch.plays, nearMiss.plays, flare.plays]).toEqual([1, 1, 1, 1, 1]);
+    const snapshot = new Float64Array(16);
+    const enemy = (x: number) => ({
+      id: "enemy-1",
+      x,
+      y: 0,
+      z: 0,
+      heading: 0,
+      state: "PATROL" as const,
+      health: 1,
+    });
+    sound.updateEnemyFlybys([enemy(7_000)], snapshot);
+    sound.updateEnemyFlybys([enemy(5_000)], snapshot);
+    sound.updateEnemyFlybys([enemy(4_000)], snapshot);
+    expect(midFlyby.plays).toBe(1);
+    sound.updateEnemyFlybys([enemy(1_500)], snapshot);
+    sound.updateEnemyFlybys([enemy(1_000)], snapshot);
+    expect(closeFlyby.plays).toBe(1);
+    sound.updateEnemyFlybys([], snapshot);
+    sound.updateEnemyFlybys([enemy(4_000)], snapshot);
+    expect(midFlyby.plays).toBe(2);
     expect(errors).toHaveLength(0);
 
     sound.setMix(0);
