@@ -54,6 +54,7 @@ const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
 const mobileFireBtn = document.getElementById("mobile-fire-btn") as HTMLButtonElement;
 const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
+const mobileTargetBtn = document.getElementById("mobile-target-btn") as HTMLButtonElement;
 const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
@@ -281,6 +282,7 @@ async function start(): Promise<void> {
       loadout.missileCount > 0 || loadout.flareCount > 0,
       loadout
     );
+    stick.resetTargetCycles();
     combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     startMissionBriefing();
@@ -543,6 +545,9 @@ async function start(): Promise<void> {
   mobileAudioBtn.addEventListener("click", toggleAudio);
   mobileFireBtn.addEventListener("click", () => stick.requestMissileFire());
   mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
+  mobileTargetBtn.addEventListener("click", () => {
+    if (!crashed) stick.requestTargetCycle();
+  });
 
   audioMixEl.addEventListener("input", () => {
     const mix = Number(audioMixEl.value);
@@ -577,7 +582,9 @@ async function start(): Promise<void> {
         if (sim.snapshot[14] > previousThrottle) {
           void aircraftAudio.startEngine().catch(showError);
         }
-        const combatButtons = ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0);
+        const combatButtons = stick.consumeTargetCycle(
+          ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0)
+        );
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
         const aircraft = configs[currentPreset()];
         let combatFrame = combat.getFrame(sim.snapshot);
@@ -620,7 +627,10 @@ async function start(): Promise<void> {
       }
       accumulator -= fixedDt;
     }
-    if (crashed) pendingMissileFire = false;
+    if (crashed) {
+      pendingMissileFire = false;
+      stick.resetTargetCycles();
+    }
 
     const combatFrame = combat.getFrame(sim.snapshot);
     if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {

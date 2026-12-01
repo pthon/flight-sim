@@ -55,6 +55,7 @@ export class CombatVisuals {
   public readonly group = new THREE.Group();
 
   private readonly enemyVisuals = new Map<string, THREE.Group>();
+  private readonly enemyMarkers = new Map<string, THREE.LineSegments>();
   private readonly missileVisuals = new Map<string, MissileVisual>();
   private readonly flareVisuals = new Map<string, FlareVisual>();
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
@@ -66,19 +67,23 @@ export class CombatVisuals {
     depthTest: false,
     depthWrite: false,
   });
-  private readonly lockMarker = new THREE.LineSegments(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-0.45, -1, 0),
-      new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-1, -0.45, 0),
-      new THREE.Vector3(1, -1, 0), new THREE.Vector3(0.45, -1, 0),
-      new THREE.Vector3(1, -1, 0), new THREE.Vector3(1, -0.45, 0),
-      new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-0.45, 1, 0),
-      new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-1, 0.45, 0),
-      new THREE.Vector3(1, 1, 0), new THREE.Vector3(0.45, 1, 0),
-      new THREE.Vector3(1, 1, 0), new THREE.Vector3(1, 0.45, 0),
-    ]),
-    this.lockMarkerMaterial
-  );
+  private readonly enemyMarkerMaterial = new THREE.LineBasicMaterial({
+    color: 0x34d399,
+    transparent: true,
+    opacity: 0.8,
+    depthTest: false,
+    depthWrite: false,
+  });
+  private readonly markerGeometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-0.45, -1, 0),
+    new THREE.Vector3(-1, -1, 0), new THREE.Vector3(-1, -0.45, 0),
+    new THREE.Vector3(1, -1, 0), new THREE.Vector3(0.45, -1, 0),
+    new THREE.Vector3(1, -1, 0), new THREE.Vector3(1, -0.45, 0),
+    new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-0.45, 1, 0),
+    new THREE.Vector3(-1, 1, 0), new THREE.Vector3(-1, 0.45, 0),
+    new THREE.Vector3(1, 1, 0), new THREE.Vector3(0.45, 1, 0),
+    new THREE.Vector3(1, 1, 0), new THREE.Vector3(1, 0.45, 0),
+  ]);
   private readonly missileBodyGeometry = new THREE.CylinderGeometry(0.13, 0.18, 2.4, 8);
   private readonly missileNoseGeometry = new THREE.ConeGeometry(0.18, 0.65, 8);
   private readonly missileExhaustCoreGeometry = new THREE.SphereGeometry(0.48, 8, 6);
@@ -123,9 +128,6 @@ export class CombatVisuals {
   }
 
   constructor() {
-    this.lockMarker.visible = false;
-    this.lockMarker.renderOrder = 10;
-    this.group.add(this.lockMarker);
     this.enemyExplosionPool.push(new Explosion());
   }
 
@@ -163,7 +165,14 @@ export class CombatVisuals {
         for (const material of materials) material.dispose();
       });
       this.enemyVisuals.delete(id);
+      const marker = this.enemyMarkers.get(id);
+      if (marker) {
+        this.group.remove(marker);
+        this.enemyMarkers.delete(id);
+      }
     }
+    this.lockMarkerMaterial.color.setHex(combat.lockProgress >= 1 ? 0xfde047 : 0x34d399);
+    this.lockMarkerMaterial.opacity = combat.lockProgress >= 1 ? 1 : 0.65 + Math.sin(performance.now() / 120) * 0.25;
     for (const enemy of combat.enemies) {
       let visual = this.enemyVisuals.get(enemy.id);
       if (!visual) {
@@ -174,6 +183,19 @@ export class CombatVisuals {
       visual.position.set(enemy.x, enemy.y, enemy.z);
       visual.rotation.y = enemy.heading;
       visual.visible = true;
+
+      let marker = this.enemyMarkers.get(enemy.id);
+      if (!marker) {
+        marker = new THREE.LineSegments(this.markerGeometry, this.enemyMarkerMaterial);
+        marker.renderOrder = 10;
+        this.enemyMarkers.set(enemy.id, marker);
+        this.group.add(marker);
+      }
+      marker.material = enemy.id === combat.lockedTargetId ? this.lockMarkerMaterial : this.enemyMarkerMaterial;
+      marker.position.set(enemy.x, enemy.y, enemy.z);
+      marker.quaternion.copy(camera.quaternion);
+      const markerSize = THREE.MathUtils.clamp(camera.position.distanceTo(marker.position) * 0.02, 16, 300);
+      marker.scale.set(markerSize, markerSize, 1);
     }
 
     const activeMissiles = new Set(combat.missiles.map((missile) => missile.id));
@@ -319,18 +341,6 @@ export class CombatVisuals {
         this.group.add(effect.group);
       }
       visual.effect.update(deltaSeconds);
-    }
-
-    const lockedTarget = combat.enemies.find((enemy) => enemy.id === combat.lockedTargetId);
-    this.lockMarker.visible = Boolean(lockedTarget);
-    if (lockedTarget) {
-      this.lockMarker.position.set(lockedTarget.x, lockedTarget.y, lockedTarget.z);
-      this.lockMarker.quaternion.copy(camera.quaternion);
-      const targetPosition = new THREE.Vector3(lockedTarget.x, lockedTarget.y, lockedTarget.z);
-      const markerSize = THREE.MathUtils.clamp(camera.position.distanceTo(targetPosition) * 0.02, 16, 300);
-      this.lockMarker.scale.set(markerSize, markerSize, 1);
-      this.lockMarkerMaterial.color.setHex(combat.lockProgress >= 1 ? 0xfde047 : 0x34d399);
-      this.lockMarkerMaterial.opacity = combat.lockProgress >= 1 ? 1 : 0.65 + Math.sin(performance.now() / 120) * 0.25;
     }
   }
 }

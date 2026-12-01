@@ -90,6 +90,8 @@ export class KeyboardStick {
   private mouseFireRequested = false;
   private touchFireRequested = false;
   private touchFlareRequested = false;
+  private pendingTargetCycles = 0;
+  private previousCyclePressed = false;
   private mouseControlEnabled = false;
   private touchPitch = 0;
   private touchRoll = 0;
@@ -219,6 +221,24 @@ export class KeyboardStick {
 
   public requestMissileFire(): void {
     this.touchFireRequested = true;
+  }
+
+  public requestTargetCycle(): void {
+    this.pendingTargetCycles++;
+  }
+
+  public resetTargetCycles(): void {
+    this.pendingTargetCycles = 0;
+    this.previousCyclePressed = false;
+  }
+
+  public consumeTargetCycle(buttons: number): number {
+    if (this.pendingTargetCycles > 0 && !this.previousCyclePressed && !(buttons & BTN_LOCK_CYCLE)) {
+      buttons |= BTN_LOCK_CYCLE;
+      this.pendingTargetCycles--;
+    }
+    this.previousCyclePressed = (buttons & BTN_LOCK_CYCLE) !== 0;
+    return buttons;
   }
 
   private get freeViewActive(): boolean {

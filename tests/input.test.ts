@@ -104,6 +104,36 @@ test("touch fire requests one missile shot", () => {
   }
 });
 
+test("touch target cycles survive render frames and produce separate fixed-step presses", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener() {} },
+  });
+  try {
+    const stick = new KeyboardStick();
+    stick.requestTargetCycle();
+    stick.requestTargetCycle();
+    stick.sample(0);
+    stick.sample(0);
+    expect(stick.consumeTargetCycle(0) & BTN_LOCK_CYCLE).toBe(BTN_LOCK_CYCLE);
+    expect(stick.consumeTargetCycle(0) & BTN_LOCK_CYCLE).toBe(0);
+    expect(stick.consumeTargetCycle(0) & BTN_LOCK_CYCLE).toBe(BTN_LOCK_CYCLE);
+    expect(stick.consumeTargetCycle(0) & BTN_LOCK_CYCLE).toBe(0);
+
+    expect(stick.consumeTargetCycle(BTN_LOCK_CYCLE)).toBe(BTN_LOCK_CYCLE);
+    stick.requestTargetCycle();
+    expect(stick.consumeTargetCycle(0)).toBe(0);
+    expect(stick.consumeTargetCycle(0)).toBe(BTN_LOCK_CYCLE);
+    stick.requestTargetCycle();
+    stick.resetTargetCycles();
+    expect(stick.consumeTargetCycle(0)).toBe(0);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("left-click missile fire is queued as a one-shot request", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   type InputEvent = {
