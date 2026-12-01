@@ -59,6 +59,8 @@ const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLB
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
+const playerGuidanceEl = document.getElementById("player-guidance") as HTMLSelectElement;
+const enemyGuidanceEl = document.getElementById("enemy-guidance") as HTMLSelectElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const radioBtn = document.getElementById("radio-btn") as HTMLButtonElement;
@@ -237,6 +239,8 @@ async function start(): Promise<void> {
   const mission = DEFAULT_MISSION;
   const combat = new CombatSystem(Math.random, mission);
   combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
+  playerGuidanceEl.value = String(mission.missiles.playerGuidance);
+  enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   const renderer = new FlightRenderer(sceneCanvas, configs);
   let sceneRefreshAccumulator = 0;
   const initialHour = randomSceneHour();
@@ -441,9 +445,16 @@ async function start(): Promise<void> {
     combatAudio.setIncoming(false);
   });
 
+  playerGuidanceEl.addEventListener("change", () => {
+    combat.setGuidanceChance("player", Number(playerGuidanceEl.value));
+  });
+  enemyGuidanceEl.addEventListener("change", () => {
+    combat.setGuidanceChance("enemy", Number(enemyGuidanceEl.value));
+  });
+
   function updateMissileAssistButton(): void {
     missileAssistBtn.textContent =
-      `Missiles Always Hit: ${features.guaranteePlayerMissileHits ? "On" : "Off"}`;
+      `Always Hit Cheat: ${features.guaranteePlayerMissileHits ? "On" : "Off"}`;
     missileAssistBtn.setAttribute("aria-pressed", String(features.guaranteePlayerMissileHits));
   }
   updateMissileAssistButton();

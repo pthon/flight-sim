@@ -7,7 +7,6 @@ import { DEFAULT_MISSION } from "./mission";
 import type { MissionConfig } from "./mission";
 
 const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
-const MAX_MISSILE_TURN_RATE = (45 * Math.PI) / 180;
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 16;
 const MISSILE_MAX_RANGE_M = 20_000;
@@ -66,7 +65,7 @@ export interface CombatFrame {
   enemyExplosions: readonly CombatExplosion[];
   lockedTargetId: string | null;
   lockProgress: number;
-  lockHitChance: number;
+  lockGuidanceChance: number;
   ammo: number;
   flares: number;
   playerHealth: number;
@@ -87,6 +86,10 @@ export interface CombatLoadout {
 
 interface Enemy extends CombatContact {
   fireCooldown: number;
+  trackingTimeSec: number;
+  vx: number;
+  vy: number;
+  vz: number;
 }
 
 interface Missile extends CombatMissile {
@@ -97,6 +100,8 @@ interface Missile extends CombatMissile {
   evasionChecked: boolean;
   guidanceLost: boolean;
   guidanceRetentionChance: number;
+  assisted: boolean;
+  previousTargetVelocity: Vector3 | null;
 }
 
 interface Flare {
@@ -209,7 +214,9 @@ export class CombatSystem {
   private flareDropCount = 0;
   private nearMissCount = 0;
   private isArmed = true;
-  private guaranteePlayerMissileHits = true;
+  private guaranteePlayerMissileHits = false;
+  private playerGuidance: number;
+  private enemyGuidance: number;
   private enemiesEnabled = true;
   private hasTakenOff = false;
   private wave = 0;
@@ -220,6 +227,8 @@ export class CombatSystem {
   constructor(random: () => number = Math.random, mission: MissionConfig = DEFAULT_MISSION) {
     this.random = random;
     this.mission = mission;
+    this.playerGuidance = mission.missiles.playerGuidance;
+    this.enemyGuidance = mission.missiles.enemyGuidance;
   }
 
   public reset(
@@ -295,6 +304,14 @@ export class CombatSystem {
 
   public setGuaranteedPlayerMissileHits(enabled: boolean): void {
     this.guaranteePlayerMissileHits = enabled;
+  }
+
+  public setGuidanceChance(team: "player" | "enemy", chance: number): void {
+    if (!Number.isFinite(chance) || chance < 0 || chance > 1) {
+      throw new RangeError("Guidance chance must be between 0 and 1");
+    }
+    if (team === "player") this.playerGuidance = chance;
+    else this.enemyGuidance = chance;
   }
 
   public resupply(): boolean {
@@ -381,7 +398,9 @@ export class CombatSystem {
       enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
-      lockHitChance: this.lockTargetId ? this.getLockHitChance() : 0,
+      lockGuidanceChance: this.lockTargetId
+        ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance)
+        : 0,
       ammo: this.ammo,
       flares: this.flaresRemaining,
       playerHealth: this.playerHealth,
@@ -459,10 +478,10 @@ export class CombatSystem {
     }
   }
 
-  private getLockHitChance(): number {
+  private getGuidanceChance(trackingTimeSec: number, maximum: number): number {
     const additionalLockTime = Math.max(
       0,
-      this.lockTrackingTimeSec - this.mission.lock.acquisitionTimeSec
+      trackingTimeSec - this.mission.lock.acquisitionTimeSec
     );
     const timeToMaximumChance = Math.max(
       0,
@@ -471,8 +490,8 @@ export class CombatSystem {
     const trackingProgress = timeToMaximumChance > 0
       ? Math.min(1, additionalLockTime / timeToMaximumChance)
       : 1;
-    return this.mission.lock.initialHitChance +
-      (this.mission.lock.maximumHitChance - this.mission.lock.initialHitChance) * trackingProgress;
+    const baseline = maximum * this.mission.lock.baselineGuidanceRatio;
+    return baseline + (maximum - baseline) * trackingProgress;
   }
 
   private firePlayerMissile(snapshot: Float64Array): void {
@@ -499,7 +518,9 @@ export class CombatSystem {
       nearMissWarned: false,
       evasionChecked: false,
       guidanceLost: false,
-      guidanceRetentionChance: this.getLockHitChance(),
+      guidanceRetentionChance: this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance),
+      assisted: this.guaranteePlayerMissileHits,
+      previousTargetVelocity: null,
     });
     this.ammo--;
     this.missileLaunchCount++;
@@ -547,10 +568,21 @@ export class CombatSystem {
       const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
       enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
       const speed = enemy.state === "EVADE" ? 390 : 300;
-      enemy.x += -Math.sin(enemy.heading) * speed * dt;
-      enemy.z += -Math.cos(enemy.heading) * speed * dt;
+      const oldY = enemy.y;
+      enemy.vx = -Math.sin(enemy.heading) * speed;
+      enemy.vz = -Math.cos(enemy.heading) * speed;
+      enemy.x += enemy.vx * dt;
+      enemy.z += enemy.vz * dt;
       enemy.y += Math.max(-35, Math.min(35, snapshot[1] - enemy.y)) * dt;
       enemy.y = Math.max(enemy.y, groundHeight(enemy.x, enemy.z) + 120);
+      enemy.vy = (enemy.y - oldY) / dt;
+      const targetDirection = normalized(
+        snapshot[0] - enemy.x, snapshot[1] - enemy.y, snapshot[2] - enemy.z
+      );
+      const tracking = enemy.state === "ENGAGE" && distance <= 12_000 &&
+        -Math.sin(enemy.heading) * targetDirection.x -
+        Math.cos(enemy.heading) * targetDirection.z >= Math.cos((25 * Math.PI) / 180);
+      enemy.trackingTimeSec = tracking ? enemy.trackingTimeSec + dt : 0;
     }
   }
 
@@ -636,6 +668,10 @@ export class CombatSystem {
         state: "PATROL",
         health: 1,
         fireCooldown: 10,
+        trackingTimeSec: 0,
+        vx: -Math.sin(headingOf(snapshot[0] - x, snapshot[2] - z)) * 300,
+        vy: 0,
+        vz: -Math.cos(headingOf(snapshot[0] - x, snapshot[2] - z)) * 300,
       });
     }
   }
@@ -649,7 +685,8 @@ export class CombatSystem {
   private fireEnemyMissiles(snapshot: Float64Array): void {
     if (!this.enemiesEnabled) return;
     for (const enemy of this.enemies) {
-      if (enemy.health <= 0 || enemy.state !== "ENGAGE" || enemy.fireCooldown > 0) continue;
+      if (enemy.health <= 0 || enemy.state !== "ENGAGE" || enemy.fireCooldown > 0 ||
+          enemy.trackingTimeSec < this.mission.lock.acquisitionTimeSec) continue;
       const dx = snapshot[0] - enemy.x;
       const dy = snapshot[1] - enemy.y;
       const dz = snapshot[2] - enemy.z;
@@ -677,7 +714,9 @@ export class CombatSystem {
         nearMissWarned: false,
         evasionChecked: false,
         guidanceLost: false,
-        guidanceRetentionChance: 1,
+        guidanceRetentionChance: this.getGuidanceChance(enemy.trackingTimeSec, this.enemyGuidance),
+        assisted: false,
+        previousTargetVelocity: null,
       });
       this.missileLaunchCount++;
       enemy.fireCooldown = 7;
@@ -725,30 +764,46 @@ export class CombatSystem {
         this.missiles.splice(i, 1);
         continue;
       }
-      if (
-        missile.team === "player" &&
-        !missile.evasionChecked &&
-        "state" in actualTarget &&
-        actualTarget.state === "EVADE"
-      ) {
-        missile.evasionChecked = true;
-        missile.guidanceLost = !this.guaranteePlayerMissileHits &&
-          this.random() < 1 - missile.guidanceRetentionChance;
-      }
-
       const dx = actualTarget.x - missile.x;
       const dy = actualTarget.y - missile.y;
       const dz = actualTarget.z - missile.z;
       const distance = Math.hypot(dx, dy, dz);
+      const velocity = { x: actualTarget.vx, y: actualTarget.vy, z: actualTarget.vz };
+      if (!missile.decoyed && !missile.evasionChecked && missile.previousTargetVelocity &&
+          distance <= this.mission.missiles.evasionRangeM) {
+        const previous = missile.previousTargetVelocity;
+        const speed = Math.hypot(previous.x, previous.y, previous.z);
+        if (speed >= 100) {
+          const direction = normalized(previous.x, previous.y, previous.z);
+          const acceleration = {
+            x: (velocity.x - previous.x) / dt,
+            y: (velocity.y - previous.y) / dt,
+            z: (velocity.z - previous.z) / dt,
+          };
+          const along = acceleration.x * direction.x + acceleration.y * direction.y +
+            acceleration.z * direction.z;
+          const turningAcceleration = Math.hypot(
+            acceleration.x - direction.x * along,
+            acceleration.y - direction.y * along,
+            acceleration.z - direction.z * along
+          );
+          if (turningAcceleration >= this.mission.missiles.evasionAccelerationMps2) {
+            missile.evasionChecked = true;
+            missile.guidanceLost = !missile.assisted &&
+              this.random() >= missile.guidanceRetentionChance;
+          }
+        }
+      }
+      missile.previousTargetVelocity = velocity;
       const leadTime = Math.min(distance / 850, 5);
       const desired = normalized(
-        dx + ("vx" in actualTarget ? actualTarget.vx * leadTime : 0),
-        dy + ("vy" in actualTarget ? actualTarget.vy * leadTime : 0),
-        dz + ("vz" in actualTarget ? actualTarget.vz * leadTime : 0)
+        dx + actualTarget.vx * leadTime,
+        dy + actualTarget.vy * leadTime,
+        dz + actualTarget.vz * leadTime
       );
       const speed = Math.min(900, Math.hypot(missile.vx, missile.vy, missile.vz) + 180 * dt);
       const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
-      const assistedPlayerMissile = this.guaranteePlayerMissileHits && missile.team === "player";
+      const assistedPlayerMissile = missile.assisted;
       const targetInSeekerView = assistedPlayerMissile || (!missile.guidanceLost &&
         currentDirection.x * dx + currentDirection.y * dy + currentDirection.z * dz >=
           distance * MISSILE_SEEKER_HALF_ANGLE_COS);
@@ -756,7 +811,12 @@ export class CombatSystem {
         ? steerDirection(
             currentDirection,
             desired,
-            (assistedPlayerMissile ? Math.PI : MAX_MISSILE_TURN_RATE) * dt
+            (assistedPlayerMissile
+              ? Math.PI
+              : Math.min(
+                this.mission.missiles.maxTurnRateRadSec,
+                this.mission.missiles.maxLateralAccelerationMps2 / speed
+              )) * dt
           )
         : currentDirection;
       missile.vx = direction.x * speed;
@@ -776,9 +836,9 @@ export class CombatSystem {
       const relativeX = actualTarget.x - missile.x;
       const relativeY = actualTarget.y - missile.y;
       const relativeZ = actualTarget.z - missile.z;
-      const relativeVelocityX = ("vx" in actualTarget ? actualTarget.vx : 0) - missile.vx;
-      const relativeVelocityY = ("vy" in actualTarget ? actualTarget.vy : 0) - missile.vy;
-      const relativeVelocityZ = ("vz" in actualTarget ? actualTarget.vz : 0) - missile.vz;
+      const relativeVelocityX = actualTarget.vx - missile.vx;
+      const relativeVelocityY = actualTarget.vy - missile.vy;
+      const relativeVelocityZ = actualTarget.vz - missile.vz;
       const relativeSpeedSquared = relativeVelocityX ** 2 + relativeVelocityY ** 2 + relativeVelocityZ ** 2;
       const timeToClosestApproach = relativeSpeedSquared > 0
         ? -(relativeX * relativeVelocityX + relativeY * relativeVelocityY +

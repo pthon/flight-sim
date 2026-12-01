@@ -8,6 +8,6 @@ export interface SimulationFeatures {
 export const SIMULATION_FEATURES: Readonly<SimulationFeatures> = {
   enforceLaunchCompatibility: false,
   enableEnemies: true,
-  guaranteePlayerMissileHits: true,
+  guaranteePlayerMissileHits: false,
   carrierCatapultPitchDegrees: 3,
 };

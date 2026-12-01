@@ -391,7 +391,7 @@ export class FighterHud {
       ctx.textAlign = "center";
       ctx.fillText(
         locked
-          ? `LOCKED | HIT ${Math.round(combat.lockHitChance * 100)}% | PRESS F`
+          ? `LOCKED | GUIDANCE ${Math.round(combat.lockGuidanceChance * 100)}% | PRESS F`
           : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
         width / 2,
         lockStatusY

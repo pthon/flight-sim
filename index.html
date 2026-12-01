@@ -520,8 +520,27 @@
             </label>
             <button id="reset-btn" type="button">Reset</button>
             <button id="enemies-btn" type="button" aria-pressed="true">Enemies: On</button>
-            <button id="missile-assist-btn" type="button" aria-pressed="true">
-              Missiles Always Hit: On
+            <label for="player-guidance">Your missile guidance:
+              <select id="player-guidance" aria-describedby="guidance-help">
+                <option value="1">100%</option>
+                <option value="0.95" selected>95%</option>
+                <option value="0.9">90%</option>
+                <option value="0.85">85%</option>
+                <option value="0.8">80%</option>
+              </select>
+            </label>
+            <label for="enemy-guidance">Enemy missile guidance:
+              <select id="enemy-guidance" aria-describedby="guidance-help">
+                <option value="1">100%</option>
+                <option value="0.95">95%</option>
+                <option value="0.9">90%</option>
+                <option value="0.85" selected>85%</option>
+                <option value="0.8">80%</option>
+              </select>
+            </label>
+            <small id="guidance-help">Maximum guidance retention against evasive turns, not hit chance. Longer tracking improves retention.</small>
+            <button id="missile-assist-btn" type="button" aria-pressed="false">
+              Always Hit Cheat: Off
             </button>
             <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
             <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
@@ -573,7 +592,7 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
-          Hold Space + mouse: free view · Mission menu: aircraft, start, map, reset, enemies, missile assist ·
+          Hold Space + mouse: free view · Mission menu: aircraft, start, map, reset, enemies, missile guidance ·
           Graphics menu: time, timerate, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
