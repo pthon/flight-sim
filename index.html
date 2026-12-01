@@ -74,6 +74,11 @@
         font-size: 14px;
       }
 
+      .repository-link {
+        color: #6ee7b7;
+        text-decoration: underline;
+      }
+
       #crash-overlay button {
         padding: 10px 14px;
         font-size: 14px;
@@ -470,6 +475,7 @@
       </div>
       <div id="crash-overlay" role="status" aria-live="polite" aria-hidden="true">
         <strong>WASTED</strong>
+        <span>Source under <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">https://github.com/pthon/flight-sim</a>, leave a star if you liked it.</span>
         <span>Click or tap anywhere to fly again</span>
         <button type="button" tabindex="-1">Restart (R)</button>
       </div>
@@ -520,6 +526,7 @@
           </button>
           <button id="view-btn" type="button">View: Rear</button>
           <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
+          <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
         </div>
         <div id="music-panel" hidden>
           <div id="music-track-name" role="status" aria-live="polite">NOW PLAYING</div>

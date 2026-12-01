@@ -518,7 +518,8 @@ async function start(): Promise<void> {
   });
 
   resetBtn.addEventListener("click", resetFlight);
-  crashOverlay.addEventListener("click", () => {
+  crashOverlay.addEventListener("click", (event) => {
+    if (event.target instanceof HTMLAnchorElement) return;
     if (crashed) resetFlight();
   });
 
