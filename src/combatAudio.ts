@@ -1,4 +1,5 @@
 import type { CombatContact } from "./combat";
+import { AudioManager } from "./audio/AudioManager";
 
 const MID_RANGE_FLYBY_DISTANCE_M = 6_000;
 const CLOSE_FLYBY_DISTANCE_M = 2_000;
@@ -14,39 +15,26 @@ export class CombatAudio {
   private readonly enemyFlybyBands = new Map<string, "far" | "mid" | "close">();
   private enabled = true;
   private incoming = false;
-  private playbackUnlocked = false;
   private pendingStart = false;
   private generation = 0;
 
-  constructor(private readonly onError: (error: unknown) => void) {
-    const audioBase = new URL(`${import.meta.env.BASE_URL}audio/`, document.baseURI);
-    const createAudio = (filename: string): HTMLAudioElement => {
-      const audio = new Audio(new URL(filename, audioBase).href);
-      audio.preload = "auto";
-      return audio;
-    };
-    this.incomingWarning = createAudio("warning-beeping-sound.mp3");
-    this.incomingWarning.loop = true;
-    this.lockAlert = createAudio("alert.mp3");
-    this.missileLaunch = createAudio("missile-launch-blast.mp3");
-    this.missileNearMiss = createAudio("missile-near-miss-sound.mp3");
-    this.flare = createAudio("flare.mp3");
-    this.midRangeFlyby = createAudio("fighter-jet-overhead.mp3");
-    this.closeFlyby = createAudio("f-106-fly-by-loud.mp3");
+  constructor(
+    private readonly onError: (error: unknown) => void,
+    private readonly audio: AudioManager = new AudioManager()
+  ) {
+    this.incomingWarning = this.audio.createTrack("incoming_warning");
+    this.lockAlert = this.audio.createTrack("target_lock");
+    this.missileLaunch = this.audio.createTrack("missile_launch");
+    this.missileNearMiss = this.audio.createTrack("missile_near_miss");
+    this.flare = this.audio.createTrack("flare");
+    this.midRangeFlyby = this.audio.createTrack("enemy_flyby_mid");
+    this.closeFlyby = this.audio.createTrack("enemy_flyby_close");
     this.setMix(8);
-    window.addEventListener("click", this.unlockPlayback);
-    window.addEventListener("keydown", this.unlockPlayback);
+    this.audio.onUnlock(this.unlockPlayback);
   }
 
   public setMix(mix: number): void {
-    const soundShare = (10 - Math.max(0, Math.min(10, mix))) / 10;
-    this.incomingWarning.volume = 0.65 * soundShare;
-    this.lockAlert.volume = 0.65 * soundShare;
-    this.missileLaunch.volume = 0.8 * soundShare;
-    this.missileNearMiss.volume = 0.75 * soundShare;
-    this.flare.volume = 0.65 * soundShare;
-    this.midRangeFlyby.volume = 0.5 * soundShare;
-    this.closeFlyby.volume = 0.7 * soundShare;
+    this.audio.setMix(mix);
   }
 
   public setEnabled(enabled: boolean): void {
@@ -56,8 +44,7 @@ export class CombatAudio {
       this.updateIncomingPlayback();
     } else {
       for (const audio of this.audioElements) {
-        audio.pause();
-        audio.currentTime = 0;
+        this.audio.stop(audio);
       }
     }
   }
@@ -125,18 +112,14 @@ export class CombatAudio {
   }
 
   private unlockPlayback = (): void => {
-    this.playbackUnlocked = true;
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
     if (this.pendingStart) this.updateIncomingPlayback();
   };
 
   private playCue(audio: HTMLAudioElement, message: string): void {
     if (!this.enabled) return;
-    audio.pause();
-    audio.currentTime = 0;
-    void audio.play().catch((error: unknown) => {
-      if (!this.playbackUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+    this.audio.stop(audio);
+    void this.audio.play(audio).catch((error: unknown) => {
+      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
         return;
       }
       this.onError(new Error(message, { cause: error }));
@@ -147,14 +130,13 @@ export class CombatAudio {
     const generation = ++this.generation;
     this.pendingStart = false;
     if (!this.enabled || !this.incoming) {
-      this.incomingWarning.pause();
-      this.incomingWarning.currentTime = 0;
+      this.audio.stop(this.incomingWarning);
       return;
     }
 
-    void this.incomingWarning.play().catch((error: unknown) => {
+    void this.audio.play(this.incomingWarning).catch((error: unknown) => {
       if (generation !== this.generation) return;
-      if (!this.playbackUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
         this.pendingStart = true;
         return;
       }

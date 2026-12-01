@@ -1,23 +1,23 @@
+import { AudioManager } from "./audio/AudioManager";
+
 export class StallAudio {
   private readonly warning: HTMLAudioElement;
   private enabled = true;
   private stalled = false;
-  private playbackUnlocked = false;
   private pendingStart = false;
   private generation = 0;
 
-  constructor(private readonly onError: (error: unknown) => void) {
-    const audioBase = new URL(`${import.meta.env.BASE_URL}audio/`, document.baseURI);
-    this.warning = new Audio(new URL("warning-beeping-sound.mp3", audioBase).href);
-    this.warning.preload = "auto";
-    this.warning.loop = true;
+  constructor(
+    private readonly onError: (error: unknown) => void,
+    private readonly audio: AudioManager = new AudioManager()
+  ) {
+    this.warning = this.audio.createTrack("stall_warning");
     this.setMix(8);
-    window.addEventListener("click", this.unlockPlayback);
-    window.addEventListener("keydown", this.unlockPlayback);
+    this.audio.onUnlock(this.unlockPlayback);
   }
 
   public setMix(mix: number): void {
-    this.warning.volume = 0.65 * (10 - Math.max(0, Math.min(10, mix))) / 10;
+    this.audio.setMix(mix);
   }
 
   public setEnabled(enabled: boolean): void {
@@ -33,9 +33,6 @@ export class StallAudio {
   }
 
   private unlockPlayback = (): void => {
-    this.playbackUnlocked = true;
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
     if (this.pendingStart) this.updatePlayback();
   };
 
@@ -43,14 +40,13 @@ export class StallAudio {
     const generation = ++this.generation;
     this.pendingStart = false;
     if (!this.enabled || !this.stalled) {
-      this.warning.pause();
-      this.warning.currentTime = 0;
+      this.audio.stop(this.warning);
       return;
     }
 
-    void this.warning.play().catch((error: unknown) => {
+    void this.audio.play(this.warning).catch((error: unknown) => {
       if (generation !== this.generation) return;
-      if (!this.playbackUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
         this.pendingStart = true;
         return;
       }

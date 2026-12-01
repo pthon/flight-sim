@@ -1,3 +1,5 @@
+import { AudioManager } from "./audio/AudioManager";
+
 export class SoundtrackAudio {
   private readonly filenames: string[];
   private readonly tracks: HTMLAudioElement[];
@@ -12,7 +14,8 @@ export class SoundtrackAudio {
     private readonly onError: (error: unknown) => void,
     filenames: readonly string[],
     soundtrackBase: URL,
-    random: () => number = Math.random
+    random: () => number = Math.random,
+    private readonly audio: AudioManager = new AudioManager()
   ) {
     this.filenames = filenames
       .filter((filename) => /\.mp3$/i.test(filename))
@@ -26,19 +29,20 @@ export class SoundtrackAudio {
       this.filenames.length - 1,
       Math.floor(random() * this.filenames.length)
     );
-    this.tracks = this.filenames.map((filename) => {
-      const track = new Audio(new URL(filename, soundtrackBase).href);
-      track.preload = "auto";
-      return track;
-    });
+    this.tracks = this.filenames.map((filename) =>
+      this.audio.createExternalTrack(
+        new URL(filename, soundtrackBase).href,
+        "music",
+        0.35
+      )
+    );
 
     this.setMix(this.mix);
     this.tracks.forEach((track, index) => {
       track.addEventListener("ended", () => this.onTrackEnded(index));
     });
 
-    window.addEventListener("click", this.unlockPlayback);
-    window.addEventListener("keydown", this.unlockPlayback);
+    this.audio.onUnlock(this.unlockPlayback);
   }
 
   public get isEnabled(): boolean {
@@ -57,10 +61,7 @@ export class SoundtrackAudio {
 
   public setMix(mix: number): void {
     this.mix = Math.max(0, Math.min(10, mix));
-    const musicShare = this.mix / 10;
-    for (const track of this.tracks) {
-      track.volume = 0.35 * musicShare;
-    }
+    this.audio.setMix(this.mix);
   }
 
   public async setEnabled(enabled: boolean): Promise<boolean> {
@@ -112,13 +113,10 @@ export class SoundtrackAudio {
   }
 
   private unlockPlayback = (): void => {
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
-
     if (!this.pendingStart || !this.enabled || !this.playing) return;
     this.pendingStart = false;
     const track = this.tracks[this.currentTrack];
-    void track.play().then(
+    void this.audio.play(track).then(
       () => this.onChange(),
       (error: unknown) => this.handlePlaybackRejection(error, track)
     );
@@ -127,7 +125,7 @@ export class SoundtrackAudio {
   private async startOrDefer(): Promise<void> {
     const track = this.tracks[this.currentTrack];
     try {
-      await track.play();
+      await this.audio.play(track);
       this.pendingStart = false;
     } catch (error) {
       if (!this.enabled || !this.playing || track !== this.tracks[this.currentTrack]) return;
@@ -161,7 +159,7 @@ export class SoundtrackAudio {
     this.currentTrack = (this.currentTrack + 1) % this.tracks.length;
     const nextTrack = this.tracks[this.currentTrack];
     nextTrack.currentTime = 0;
-    void nextTrack.play().then(
+    void this.audio.play(nextTrack).then(
       () => this.onChange(),
       (error: unknown) => this.handlePlaybackRejection(error, nextTrack)
     );
@@ -184,13 +182,12 @@ export class SoundtrackAudio {
   }
 
   private pauseTracks(): void {
-    for (const track of this.tracks) track.pause();
+    for (const track of this.tracks) this.audio.pause(track);
   }
 
   private stopTracks(): void {
     for (const track of this.tracks) {
-      track.pause();
-      track.currentTime = 0;
+      this.audio.stop(track);
     }
   }
 

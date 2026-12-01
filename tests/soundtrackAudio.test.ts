@@ -79,6 +79,7 @@ test("soundtracks sort alphabetically, start randomly, and navigate in order", a
     expect(sound.isPlaying).toBe(false);
     windowListeners.get("click")?.();
     await Promise.resolve();
+    await Promise.resolve();
     expect(sound.isPlaying).toBe(false);
     expect(errors).toHaveLength(0);
     await sound.togglePlayback();

@@ -1,30 +1,28 @@
+import { AudioManager } from "./audio/AudioManager";
+
 const RADIO_PAUSE_MS = 20_000;
 const INITIAL_CHATTER_DELAY_MS = 5_000;
 
 export class RadioChatterAudio {
   private readonly chatter: HTMLAudioElement;
   private enabled = false;
-  private playbackUnlocked = false;
   private pendingStart = false;
   private delayTimer: number | undefined;
   private generation = 0;
   private startRequested = false;
   private firstPlaybackStarted = false;
 
-  constructor(private readonly onError: (error: unknown) => void) {
-    const audioBase = new URL(`${import.meta.env.BASE_URL}audio/`, document.baseURI);
-    this.chatter = new Audio(
-      new URL("military-radio-communication-chatter.mp3", audioBase).href
-    );
-    this.chatter.preload = "auto";
+  constructor(
+    private readonly onError: (error: unknown) => void,
+    private readonly audio: AudioManager = new AudioManager()
+  ) {
+    this.chatter = this.audio.createTrack("radio_chatter");
     this.chatter.addEventListener("ended", this.onTrackEnded);
-    window.addEventListener("click", this.unlockPlayback);
-    window.addEventListener("keydown", this.unlockPlayback);
+    this.audio.onUnlock(this.unlockPlayback);
   }
 
   public setMix(mix: number): void {
-    const soundShare = (10 - Math.max(0, Math.min(10, mix))) / 10;
-    this.chatter.volume = 0.65 * soundShare;
+    this.audio.setMix(mix);
   }
 
   public setEnabled(enabled: boolean): void {
@@ -53,8 +51,7 @@ export class RadioChatterAudio {
       window.clearTimeout(this.delayTimer);
       this.delayTimer = undefined;
     }
-    this.chatter.pause();
-    this.chatter.currentTime = 0;
+    this.audio.stop(this.chatter);
   }
 
   private readonly onTrackEnded = (): void => {
@@ -73,9 +70,6 @@ export class RadioChatterAudio {
   }
 
   private readonly unlockPlayback = (): void => {
-    this.playbackUnlocked = true;
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
     if (this.pendingStart && this.enabled) {
       this.pendingStart = false;
       this.startPlayback(this.generation);
@@ -84,7 +78,7 @@ export class RadioChatterAudio {
 
   private startPlayback(generation: number): void {
     this.chatter.currentTime = 0;
-    void this.chatter.play().then(
+    void this.audio.play(this.chatter).then(
       () => {
         if (generation !== this.generation) return;
         this.pendingStart = false;
@@ -92,7 +86,7 @@ export class RadioChatterAudio {
       },
       (error: unknown) => {
         if (generation !== this.generation) return;
-        if (!this.playbackUnlocked && this.isAutoplayBlocked(error)) {
+        if (!this.audio.isUnlocked && this.isAutoplayBlocked(error)) {
           this.pendingStart = true;
           return;
         }

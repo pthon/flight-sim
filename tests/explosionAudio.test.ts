@@ -16,6 +16,7 @@ test("explosion sounds are selected per crash and follow mix, mute, and reset", 
     plays = 0;
     pauses = 0;
     error?: Error;
+    addEventListener(): void {}
     constructor(public url: string) { FakeAudio.tracks.push(this); }
     play(): Promise<void> {
       this.plays++;
@@ -73,12 +74,14 @@ test("explosion sounds are selected per crash and follow mix, mute, and reset", 
     Math.random = () => 0;
     sound.play();
     await Promise.resolve();
+    await Promise.resolve();
     expect(errors).toHaveLength(0);
     first.error = undefined;
     listeners.get("keydown")?.();
     expect(first.plays).toBe(3);
     first.error = new Error("Media failure");
     sound.play();
+    await Promise.resolve();
     await Promise.resolve();
     expect(errors).toHaveLength(1);
     expect((errors[0] as Error).message).toBe("Explosion audio playback failed");
@@ -101,6 +104,7 @@ test("reset cancels a pending autoplay retry", async () => {
     preload = "";
     volume = 0;
     currentTime = 0;
+    addEventListener(): void {}
     play(): Promise<void> {
       BlockedAudio.plays++;
       return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));

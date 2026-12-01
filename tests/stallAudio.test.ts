@@ -14,6 +14,7 @@ test("stall audio loops while active and follows sound, mix, and recovery", asyn
     plays = 0;
     pauses = 0;
     rejectNext = false;
+    addEventListener(): void {}
     constructor(public url: string) { FakeAudio.instance = this; }
     play(): Promise<void> {
       this.plays++;
@@ -45,6 +46,7 @@ test("stall audio loops while active and follows sound, mix, and recovery", asyn
     expect(audio.volume).toBe(0);
     audio.rejectNext = true;
     alarm.setStalled(true);
+    await Promise.resolve();
     await Promise.resolve();
     expect(audio.plays).toBe(1);
     expect(errors).toHaveLength(0);

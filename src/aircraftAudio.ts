@@ -1,11 +1,11 @@
 import type { AircraftPresetId } from "./aircraftConfig";
+import { AudioManager } from "./audio/AudioManager";
 
 export class AircraftAudio {
   private readonly startup: HTMLAudioElement;
   private readonly idle: HTMLAudioElement;
   private readonly powerDown: HTMLAudioElement;
   private enabled = true;
-  private playbackUnlocked = false;
   private pendingStart = false;
   private engineStartRequested = false;
   private throttleDownActive = false;
@@ -14,32 +14,23 @@ export class AircraftAudio {
   private activePreset: AircraftPresetId = "f22";
   private mix = 8;
 
-  constructor(private readonly onError: (error: unknown) => void) {
-    const audioBase = new URL(
-      `${import.meta.env.BASE_URL}models/F22-Raptor/`,
-      document.baseURI
-    );
-    const effectsBase = new URL(`${import.meta.env.BASE_URL}audio/`, document.baseURI);
-    this.startup = new Audio(
-      new URL("f16-fighter-jet-start-up.mp3", audioBase).href
-    );
-    this.idle = new Audio(new URL("idle-f-22-jet-plane.mp3", audioBase).href);
-    this.powerDown = new Audio(new URL("jet-engine-powering-down.mp3", effectsBase).href);
-    this.startup.preload = "auto";
-    this.idle.preload = "auto";
-    this.powerDown.preload = "auto";
-    this.idle.loop = true;
+  constructor(
+    private readonly onError: (error: unknown) => void,
+    private readonly audio: AudioManager = new AudioManager()
+  ) {
+    this.startup = this.audio.createTrack("engine_startup");
+    this.idle = this.audio.createTrack("engine_idle");
+    this.powerDown = this.audio.createTrack("engine_power_down");
     this.setMix(this.mix);
 
     this.startup.addEventListener("ended", () => {
       if (!this.enabled || !this.engineStartRequested || this.activePreset !== "f22") return;
-      void this.idle
-        .play()
+      void this.audio
+        .play(this.idle)
         .catch((error: unknown) => this.onError(this.createPlaybackError(error)));
     });
 
-    window.addEventListener("click", this.unlockPlayback);
-    window.addEventListener("keydown", this.unlockPlayback);
+    this.audio.onUnlock(this.unlockPlayback);
   }
 
   public get isEnabled(): boolean {
@@ -48,10 +39,7 @@ export class AircraftAudio {
 
   public setMix(mix: number): void {
     this.mix = Math.max(0, Math.min(10, mix));
-    const soundShare = (10 - this.mix) / 10;
-    this.startup.volume = 0.65 * soundShare;
-    this.idle.volume = 0.4 * soundShare;
-    this.powerDown.volume = 0.65 * soundShare;
+    this.audio.setMix(this.mix);
   }
 
   public async setAircraft(preset: AircraftPresetId): Promise<void> {
@@ -106,18 +94,16 @@ export class AircraftAudio {
   public rearmEngineStart(): void {
     this.engineStartRequested = false;
     this.pendingStart = false;
-    this.startup.pause();
-    this.startup.currentTime = 0;
-    this.idle.pause();
-    this.idle.currentTime = 0;
+    this.audio.stop(this.startup);
+    this.audio.stop(this.idle);
   }
 
   public playThrottleDown(): void {
     if (!this.enabled) return;
-    this.powerDown.pause();
-    this.powerDown.currentTime = 0;
-    void this.powerDown.play().catch((error: unknown) => {
-      if (!this.playbackUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+    if (this.audio.isPlaying(this.startup)) this.rearmEngineStart();
+    this.audio.stop(this.powerDown);
+    void this.audio.play(this.powerDown).catch((error: unknown) => {
+      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
         return;
       }
       this.onError(this.createPlaybackError(error));
@@ -142,10 +128,6 @@ export class AircraftAudio {
   }
 
   private unlockPlayback = (): void => {
-    this.playbackUnlocked = true;
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
-
     const shouldStart =
       this.pendingStart &&
       this.engineStartRequested &&
@@ -166,7 +148,7 @@ export class AircraftAudio {
       this.pendingStart = false;
     } catch (error) {
       if (
-        !this.playbackUnlocked &&
+        !this.audio.isUnlocked &&
         error instanceof DOMException &&
         error.name === "NotAllowedError"
       ) {
@@ -178,19 +160,15 @@ export class AircraftAudio {
   }
 
   private async playStartup(): Promise<void> {
-    this.idle.pause();
-    this.idle.currentTime = 0;
+    this.audio.stop(this.idle);
     this.startup.currentTime = 0;
-    await this.startup.play();
+    await this.audio.play(this.startup);
   }
 
   private stopTracks(): void {
-    this.startup.pause();
-    this.startup.currentTime = 0;
-    this.idle.pause();
-    this.idle.currentTime = 0;
-    this.powerDown.pause();
-    this.powerDown.currentTime = 0;
+    this.audio.stop(this.startup);
+    this.audio.stop(this.idle);
+    this.audio.stop(this.powerDown);
   }
 
   private createPlaybackError(error: unknown): Error {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { CombatAudio } from "../src/combatAudio";
+import { AudioManager } from "../src/audio/AudioManager";
 
 test("incoming missiles use the warning while locks, launches, near misses, and flares use their cues", () => {
   const saved = ["window", "document", "Audio"].map(
@@ -7,6 +8,7 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
   );
   const listeners = new Map<string, () => void>();
   const errors: unknown[] = [];
+  let now = 0;
   class FakeAudio {
     static tracks: FakeAudio[] = [];
     loop = false;
@@ -15,6 +17,7 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
     currentTime = 0;
     plays = 0;
     pauses = 0;
+    addEventListener(): void {}
     constructor(public url: string) { FakeAudio.tracks.push(this); }
     play(): Promise<void> { this.plays++; return Promise.resolve(); }
     pause(): void { this.pauses++; }
@@ -32,7 +35,10 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
   });
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
-    const sound = new CombatAudio((error) => errors.push(error));
+    const sound = new CombatAudio(
+      (error) => errors.push(error),
+      new AudioManager(() => now)
+    );
     const [incoming, lock, launch, nearMiss, flare, midFlyby, closeFlyby] = FakeAudio.tracks;
     expect(incoming.url).toEndWith("audio/warning-beeping-sound.mp3");
     expect(incoming.loop).toBe(true);
@@ -67,6 +73,7 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
     sound.updateEnemyFlybys([enemy(1_000)], snapshot);
     expect(closeFlyby.plays).toBe(1);
     sound.updateEnemyFlybys([], snapshot);
+    now = 401;
     sound.updateEnemyFlybys([enemy(4_000)], snapshot);
     expect(midFlyby.plays).toBe(2);
     expect(errors).toHaveLength(0);

@@ -2,6 +2,7 @@ import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
+import { AudioManager } from "./audio/AudioManager";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
 import { CombatSystem } from "./combat";
@@ -247,18 +248,19 @@ async function start(): Promise<void> {
   );
   sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
   const hud = new FighterHud(hudCanvas);
-  const stallAudio = new StallAudio(showError);
-  const combatAudio = new CombatAudio(showError);
-  const explosionAudio = new ExplosionAudio(showError);
-  const missionAudio = new MissionAudio(showError);
-  const radioChatterAudio = new RadioChatterAudio(showError);
+  const audioManager = new AudioManager();
+  const stallAudio = new StallAudio(showError, audioManager);
+  const combatAudio = new CombatAudio(showError, audioManager);
+  const explosionAudio = new ExplosionAudio(showError, audioManager);
+  const missionAudio = new MissionAudio(showError, audioManager);
+  const radioChatterAudio = new RadioChatterAudio(showError, audioManager);
   missionAudio.onComplete = () => radioChatterAudio.startAfterStartup();
   const aircraftAudio = new AircraftAudio((error) => {
     showError(error);
-  });
+  }, audioManager);
   const soundtrackAudio = new SoundtrackAudio((error) => {
     showError(error);
-  }, __SOUNDTRACK_FILES__, new URL(`${import.meta.env.BASE_URL}soundtracks/`, document.baseURI));
+  }, __SOUNDTRACK_FILES__, new URL(`${import.meta.env.BASE_URL}soundtracks/`, document.baseURI), Math.random, audioManager);
   function updateMusicPlayer(): void {
     const active = soundtrackAudio.isEnabled && soundtrackAudio.isPlaying;
     musicTrackNameEl.textContent =
@@ -499,13 +501,10 @@ async function start(): Promise<void> {
   showHelpTemporarily();
 
   const initialMix = Number(audioMixEl.value);
-  aircraftAudio.setMix(initialMix);
-  soundtrackAudio.setMix(initialMix);
-  missionAudio.setMix(initialMix);
-  stallAudio.setMix(initialMix);
-  combatAudio.setMix(initialMix);
-  explosionAudio.setMix(initialMix);
-  radioChatterAudio.setMix(initialMix);
+  audioManager.setMix(initialMix);
+  audioManager.setBusEnabled("effects", audioEnabled);
+  audioManager.setBusEnabled("radio", audioEnabled && radioEnabled);
+  audioManager.setBusEnabled("music", audioEnabled);
   audioMixValueEl.value = String(initialMix);
   updateAudioButton(audioEnabled);
   updateRadioButton(radioEnabled);
@@ -595,6 +594,9 @@ async function start(): Promise<void> {
   function toggleAudio(): void {
     audioEnabled = !audioEnabled;
     updateAudioButton(audioEnabled);
+    audioManager.setBusEnabled("effects", audioEnabled);
+    audioManager.setBusEnabled("radio", audioEnabled && radioEnabled);
+    audioManager.setBusEnabled("music", audioEnabled);
     stallAudio.setEnabled(audioEnabled);
     combatAudio.setEnabled(audioEnabled);
     explosionAudio.setEnabled(audioEnabled);
@@ -611,6 +613,7 @@ async function start(): Promise<void> {
   radioBtn.addEventListener("click", () => {
     radioEnabled = !radioEnabled;
     updateRadioButton(radioEnabled);
+    audioManager.setBusEnabled("radio", audioEnabled && radioEnabled);
     missionAudio.setEnabled(audioEnabled && radioEnabled);
     radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
   });
@@ -622,13 +625,7 @@ async function start(): Promise<void> {
 
   audioMixEl.addEventListener("input", () => {
     const mix = Number(audioMixEl.value);
-    aircraftAudio.setMix(mix);
-    soundtrackAudio.setMix(mix);
-    missionAudio.setMix(mix);
-    stallAudio.setMix(mix);
-    combatAudio.setMix(mix);
-    explosionAudio.setMix(mix);
-    radioChatterAudio.setMix(mix);
+    audioManager.setMix(mix);
     audioMixValueEl.value = String(mix);
   });
 
