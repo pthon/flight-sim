@@ -64,7 +64,7 @@ export class ExplosionAudio {
     const generation = this.generation;
     void this.audio.play(track).catch((error: unknown) => {
       if (generation !== this.generation) return;
-      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+      if (this.audio.isAutoplayBlocked(error)) {
         this.pendingStart = true;
         return;
       }

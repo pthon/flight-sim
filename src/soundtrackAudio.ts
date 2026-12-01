@@ -129,7 +129,7 @@ export class SoundtrackAudio {
       this.pendingStart = false;
     } catch (error) {
       if (!this.enabled || !this.playing || track !== this.tracks[this.currentTrack]) return;
-      if (this.isAutoplayBlocked(error)) {
+      if (this.audio.isAutoplayBlocked(error)) {
         this.pendingStart = true;
         this.onChange();
         return;
@@ -168,17 +168,12 @@ export class SoundtrackAudio {
 
   private handlePlaybackRejection(error: unknown, track: HTMLAudioElement): void {
     if (!this.enabled || !this.playing || track !== this.tracks[this.currentTrack]) return;
-    if (this.isAutoplayBlocked(error)) {
+    if (this.audio.isAutoplayBlocked(error)) {
       this.pendingStart = true;
       this.onChange();
       return;
     }
     this.onError(this.createPlaybackError(error));
-  }
-
-  private isAutoplayBlocked(error: unknown): boolean {
-    return typeof error === "object" && error !== null &&
-      "name" in error && error.name === "NotAllowedError";
   }
 
   private pauseTracks(): void {

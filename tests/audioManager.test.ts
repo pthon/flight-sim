@@ -6,6 +6,7 @@ test("audio manager applies mix, distance, exclusivity, cooldown, and concurrenc
     (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const
   );
   const errors: unknown[] = [];
+  const windowListeners = new Map<string, () => void>();
   let now = 0;
   class FakeAudio {
     static tracks: FakeAudio[] = [];
@@ -23,7 +24,10 @@ test("audio manager applies mix, distance, exclusivity, cooldown, and concurrenc
   }
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { addEventListener: () => {}, removeEventListener: () => {} },
+    value: {
+      addEventListener: (name: string, handler: () => void) => windowListeners.set(name, handler),
+      removeEventListener: (name: string) => windowListeners.delete(name),
+    },
   });
   Object.defineProperty(globalThis, "document", {
     configurable: true,
@@ -32,6 +36,12 @@ test("audio manager applies mix, distance, exclusivity, cooldown, and concurrenc
   Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
   try {
     const audio = new AudioManager(() => now, () => 0.5);
+    let unlockNotifications = 0;
+    audio.onUnlock(() => { unlockNotifications++; });
+    windowListeners.get("keydown")?.();
+    windowListeners.get("click")?.();
+    expect(unlockNotifications).toBe(2);
+    expect(audio.isAutoplayBlocked(new DOMException("Denied", "NotAllowedError"))).toBe(true);
     audio.setMix(0);
     const powerDown = audio.createTrack("engine_power_down");
     const startup = audio.createTrack("engine_startup");

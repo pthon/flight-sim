@@ -119,9 +119,7 @@ export class CombatAudio {
     if (!this.enabled) return;
     this.audio.stop(audio);
     void this.audio.play(audio).catch((error: unknown) => {
-      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
-        return;
-      }
+      if (this.audio.isAutoplayBlocked(error)) return;
       this.onError(new Error(message, { cause: error }));
     });
   }
@@ -136,7 +134,7 @@ export class CombatAudio {
 
     void this.audio.play(this.incomingWarning).catch((error: unknown) => {
       if (generation !== this.generation) return;
-      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+      if (this.audio.isAutoplayBlocked(error)) {
         this.pendingStart = true;
         return;
       }

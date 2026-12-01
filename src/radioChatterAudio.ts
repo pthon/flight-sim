@@ -86,7 +86,7 @@ export class RadioChatterAudio {
       },
       (error: unknown) => {
         if (generation !== this.generation) return;
-        if (!this.audio.isUnlocked && this.isAutoplayBlocked(error)) {
+        if (this.audio.isAutoplayBlocked(error)) {
           this.pendingStart = true;
           return;
         }
@@ -95,8 +95,4 @@ export class RadioChatterAudio {
     );
   }
 
-  private isAutoplayBlocked(error: unknown): boolean {
-    return typeof error === "object" && error !== null &&
-      "name" in error && error.name === "NotAllowedError";
-  }
 }

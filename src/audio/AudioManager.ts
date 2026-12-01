@@ -40,16 +40,17 @@ export class AudioManager {
     window.addEventListener("keydown", this.unlockPlayback);
   }
 
-  public get isUnlocked(): boolean {
-    return this.unlocked;
-  }
-
   public onUnlock(listener: () => void): void {
     if (this.unlocked) {
       listener();
       return;
     }
     this.unlockListeners.add(listener);
+  }
+
+  public isAutoplayBlocked(error: unknown): boolean {
+    return typeof error === "object" && error !== null &&
+      "name" in error && error.name === "NotAllowedError";
   }
 
   public createTrack(id: SoundId): HTMLAudioElement {
@@ -202,11 +203,7 @@ export class AudioManager {
   }
 
   private unlockPlayback = (): void => {
-    if (this.unlocked) return;
     this.unlocked = true;
-    window.removeEventListener("click", this.unlockPlayback);
-    window.removeEventListener("keydown", this.unlockPlayback);
     for (const listener of this.unlockListeners) listener();
-    this.unlockListeners.clear();
   };
 }

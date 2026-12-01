@@ -76,7 +76,7 @@ export class MissionAudio {
   private startPlayback(track: HTMLAudioElement, generation: number): void {
     void this.audio.play(track).catch((error: unknown) => {
       if (generation !== this.generation) return;
-      if (!this.audio.isUnlocked && this.isAutoplayBlocked(error)) {
+      if (this.audio.isAutoplayBlocked(error)) {
         this.pendingTrack = track;
         return;
       }
@@ -84,8 +84,4 @@ export class MissionAudio {
     });
   }
 
-  private isAutoplayBlocked(error: unknown): boolean {
-    return typeof error === "object" && error !== null &&
-      "name" in error && error.name === "NotAllowedError";
-  }
 }

@@ -27,7 +27,13 @@ export class AircraftAudio {
       if (!this.enabled || !this.engineStartRequested || this.activePreset !== "f22") return;
       void this.audio
         .play(this.idle)
-        .catch((error: unknown) => this.onError(this.createPlaybackError(error)));
+        .catch((error: unknown) => {
+          if (this.audio.isAutoplayBlocked(error)) {
+            this.pendingStart = true;
+            return;
+          }
+          this.onError(this.createPlaybackError(error));
+        });
     });
 
     this.audio.onUnlock(this.unlockPlayback);
@@ -103,9 +109,7 @@ export class AircraftAudio {
     if (this.audio.isPlaying(this.startup)) this.rearmEngineStart();
     this.audio.stop(this.powerDown);
     void this.audio.play(this.powerDown).catch((error: unknown) => {
-      if (!this.audio.isUnlocked && error instanceof DOMException && error.name === "NotAllowedError") {
-        return;
-      }
+      if (this.audio.isAutoplayBlocked(error)) return;
       this.onError(this.createPlaybackError(error));
     });
   }
@@ -135,9 +139,7 @@ export class AircraftAudio {
       this.activePreset === "f22";
     this.pendingStart = false;
     if (shouldStart) {
-      void this.playStartup().catch((error: unknown) => {
-        this.onError(this.createPlaybackError(error));
-      });
+      void this.startOrDefer().catch(this.onError);
     }
   };
 
@@ -147,11 +149,7 @@ export class AircraftAudio {
       await this.playStartup();
       this.pendingStart = false;
     } catch (error) {
-      if (
-        !this.audio.isUnlocked &&
-        error instanceof DOMException &&
-        error.name === "NotAllowedError"
-      ) {
+      if (this.audio.isAutoplayBlocked(error)) {
         this.pendingStart = true;
         return;
       }

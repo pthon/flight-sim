@@ -85,3 +85,69 @@ test("mission briefing cues play in order with a one-second pause", async () => 
     }
   }
 });
+
+test("retries autoplay-blocked mission audio on subsequent user gestures", async () => {
+  const saved = ["window", "document", "Audio"].map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const
+  );
+  const windowListeners = new Map<string, () => void>();
+  const errors: unknown[] = [];
+  class FakeAudio {
+    static tracks: FakeAudio[] = [];
+    preload = "";
+    volume = 0;
+    currentTime = 0;
+    plays = 0;
+    blockedPlays = 2;
+    listeners = new Map<string, () => void>();
+    constructor(public url: string) { FakeAudio.tracks.push(this); }
+    play(): Promise<void> {
+      this.plays++;
+      if (this.blockedPlays > 0) {
+        this.blockedPlays--;
+        return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
+      }
+      return Promise.resolve();
+    }
+    pause(): void {}
+    addEventListener(name: string, handler: () => void): void {
+      this.listeners.set(name, handler);
+    }
+  }
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      addEventListener: (name: string, handler: () => void) => windowListeners.set(name, handler),
+      removeEventListener: (name: string) => windowListeners.delete(name),
+    },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { baseURI: "http://localhost/" },
+  });
+  Object.defineProperty(globalThis, "Audio", { configurable: true, value: FakeAudio });
+  try {
+    const sound = new MissionAudio((error) => errors.push(error));
+    sound.playBriefing();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(errors).toHaveLength(0);
+
+    windowListeners.get("keydown")?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(FakeAudio.tracks[0].plays).toBe(2);
+    expect(errors).toHaveLength(0);
+
+    windowListeners.get("click")?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(FakeAudio.tracks[0].plays).toBe(3);
+    expect(errors).toHaveLength(0);
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
