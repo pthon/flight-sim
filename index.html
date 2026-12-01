@@ -559,6 +559,9 @@
             <label for="timerate">Timerate (hours/min):
               <input id="timerate" type="number" min="0" step="0.1" value="2">
             </label>
+            <label for="scene-update-interval">Scene update interval (seconds):
+              <input id="scene-update-interval" type="number" min="0.01" step="any" value="0.3">
+            </label>
             <button id="view-btn" type="button">View: Rear</button>
           </div>
         </div>
@@ -593,7 +596,7 @@
           throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
           Hold Space + mouse: free view · Mission menu: aircraft, start, map, reset, enemies, missile guidance ·
-          Graphics menu: time, timerate, view · Audio menu: playlist, sound, radio, mix
+          Graphics menu: time, timerate, scene update interval, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>
       </div>

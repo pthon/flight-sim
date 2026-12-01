@@ -41,6 +41,7 @@ const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElement;
 const timeOfDayClock = document.getElementById("time-of-day-clock") as HTMLOutputElement;
 const timerateInput = document.getElementById("timerate") as HTMLInputElement;
+const sceneUpdateIntervalInput = document.getElementById("scene-update-interval") as HTMLInputElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const missionMenuBtn = document.getElementById("mission-menu-btn") as HTMLButtonElement;
 const missionPanel = document.getElementById("mission-panel") as HTMLDivElement;
@@ -243,8 +244,10 @@ async function start(): Promise<void> {
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   const renderer = new FlightRenderer(sceneCanvas, configs);
   let sceneRefreshAccumulator = 0;
+  let sceneUpdateInterval = SCENE_TIME_SAMPLING_RATE;
   const initialHour = randomSceneHour();
   timerateInput.value = String(timerate);
+  sceneUpdateIntervalInput.value = String(sceneUpdateInterval);
   timeOfDayInput.value = String(initialHour);
   timeOfDayClock.value = formatClock(initialHour);
   renderer.setTimeOfDay(initialHour);
@@ -598,6 +601,16 @@ async function start(): Promise<void> {
       showError(error);
     }
   });
+  sceneUpdateIntervalInput.addEventListener("change", () => {
+    const rawValue = sceneUpdateIntervalInput.value.trim();
+    const value = Number(rawValue);
+    if (rawValue.length === 0 || !Number.isFinite(value) || value < 0.01) {
+      showError(new RangeError("Scene update interval must be at least 0.01 seconds"));
+      return;
+    }
+    sceneUpdateInterval = value;
+    setStatus("");
+  });
   mapSelectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
     rememberSelection();
@@ -765,8 +778,8 @@ async function start(): Promise<void> {
     combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);
     if (!crashed) renderer.advanceSceneClock(rawDt, timerate);
     sceneRefreshAccumulator += rawDt;
-    if (sceneRefreshAccumulator >= SCENE_TIME_SAMPLING_RATE) {
-      sceneRefreshAccumulator %= SCENE_TIME_SAMPLING_RATE;
+    if (sceneRefreshAccumulator >= sceneUpdateInterval) {
+      sceneRefreshAccumulator %= sceneUpdateInterval;
       timeOfDayClock.value = formatClock(renderer.applyCurrentTimeOfDay());
     }
     renderer.render(
