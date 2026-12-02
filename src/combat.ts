@@ -6,6 +6,7 @@ import {
 } from "./sim";
 import { DEFAULT_MISSION } from "./mission";
 import type { MissionConfig } from "./mission";
+import type { AircraftConfig } from "./aircraftConfig";
 
 const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
 const MISSILE_HIT_RADIUS_M = 24;
@@ -22,6 +23,7 @@ const ENEMY_EXPLOSION_TTL_SEC = 5;
 const GUN_ROUNDS_PER_SECOND = 3300 / 60;
 export const GUN_MUZZLE_SPEED_MPS = 970;
 export const GUN_MUZZLE_OFFSET_M = 8;
+export const GUN_PROJECTILE_MASS_KG = 0.223;
 const GUN_GRAVITY_MPS2 = 9.80665;
 export const GUN_LIFETIME_SEC = 6;
 
@@ -107,6 +109,12 @@ export interface CombatLoadout {
   gunRounds?: number;
 }
 
+export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout): number {
+  return loadout.missileCount * (config.missiles?.massKg ?? 0) +
+    loadout.flareCount * (config.flares?.massKg ?? 0) +
+    (loadout.gunRounds ?? 0) * GUN_PROJECTILE_MASS_KG;
+}
+
 interface Enemy extends CombatContact {
   fireCooldown: number;
   trackingTimeSec: number;
@@ -149,7 +157,7 @@ function normalized(x: number, y: number, z: number): Vector3 {
 export function integrateGunProjectile(projectile: CombatProjectile, dt: number): void {
   const speed = Math.hypot(projectile.vx, projectile.vy, projectile.vz);
   const density = 1.225 * Math.exp(-Math.max(0, projectile.y) / 8500);
-  const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / 0.223;
+  const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / GUN_PROJECTILE_MASS_KG;
   const accelerationX = -drag * speed * projectile.vx;
   const accelerationY = -GUN_GRAVITY_MPS2 - drag * speed * projectile.vy;
   const accelerationZ = -drag * speed * projectile.vz;

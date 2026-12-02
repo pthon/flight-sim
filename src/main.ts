@@ -5,7 +5,7 @@ import { AircraftAudio } from "./aircraftAudio";
 import { AudioManager } from "./audio/AudioManager";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
-import { CombatSystem } from "./combat";
+import { CombatSystem, getStoresMassKg } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
@@ -155,14 +155,6 @@ function getCombatLoadout(config: AircraftConfig): CombatLoadout {
     flareCount: config.flares?.count ?? 0,
     gunRounds: config.id === "f35a" ? 181 : 0,
   };
-}
-
-function getStoresMassKg(
-  config: AircraftConfig,
-  loadout: CombatLoadout
-): number {
-  return loadout.missileCount * (config.missiles?.massKg ?? 0) +
-    loadout.flareCount * (config.flares?.massKg ?? 0);
 }
 
 function updateAudioButton(enabled: boolean): void {
@@ -800,6 +792,7 @@ async function start(): Promise<void> {
         sim.setPayloadMassKg(getStoresMassKg(aircraft, {
           missileCount: combatFrame.ammo,
           flareCount: combatFrame.flares,
+          gunRounds: combatFrame.gunAmmo,
         }));
         if (resupplyDetector.check(
           sim.snapshot,
@@ -817,6 +810,7 @@ async function start(): Promise<void> {
           sim.setPayloadMassKg(getStoresMassKg(aircraft, {
             missileCount: combatFrame.ammo,
             flareCount: combatFrame.flares,
+            gunRounds: combatFrame.gunAmmo,
           }));
         }
         pendingMissileFire = false;

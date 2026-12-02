@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { CombatSystem } from "../src/combat";
+import { CombatSystem, GUN_PROJECTILE_MASS_KG, getStoresMassKg } from "../src/combat";
 import {
   BTN_FLARE_DROP,
   BTN_GUN_FIRE,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
+  FlightSim,
 } from "../src/sim";
 
 function playerSnapshot(): Float64Array {
@@ -51,6 +52,38 @@ test("F-35 gun fires at its configured cadence, exhausts ammunition, and resuppl
   combat.reset(snapshot, true, { missileCount: 4, flareCount: 5 });
   step(combat, snapshot, BTN_GUN_FIRE, 120);
   expect(combat.getFrame(snapshot).gunProjectiles).toHaveLength(0);
+});
+
+test("fired gun rounds reduce payload mass and resupply restores it", async () => {
+  const config = await Bun.file(new URL("../public/models/f35a.json", import.meta.url)).json();
+  const loadout = { missileCount: 4, flareCount: 5, gunRounds: 181 };
+  const sim = new FlightSim(config.physics, "fl100");
+  sim.setAircraft(config.physics, "fl100", undefined, getStoresMassKg(config, loadout));
+  const combat = new CombatSystem();
+  combat.reset(sim.snapshot, true, loadout);
+  const fullMass = sim.currentMassKg;
+  const fullStallSpeed = sim.currentStallSpeedMps;
+  const syncMass = () => {
+    const frame = combat.getFrame(sim.snapshot);
+    sim.setPayloadMassKg(getStoresMassKg(config, {
+      missileCount: frame.ammo, flareCount: frame.flares, gunRounds: frame.gunAmmo,
+    }));
+    return frame.gunAmmo;
+  };
+
+  step(combat, sim.snapshot, BTN_GUN_FIRE);
+  expect(syncMass()).toBe(180);
+  expect(sim.currentMassKg).toBeCloseTo(fullMass - GUN_PROJECTILE_MASS_KG);
+  step(combat, sim.snapshot, BTN_GUN_FIRE, 480);
+  expect(syncMass()).toBe(0);
+  expect(sim.currentMassKg).toBeCloseTo(fullMass - 181 * GUN_PROJECTILE_MASS_KG);
+  expect(sim.currentStallSpeedMps).toBeLessThan(fullStallSpeed);
+
+  combat.resupply();
+  expect(syncMass()).toBe(181);
+  expect(sim.currentMassKg).toBeCloseTo(fullMass);
+  expect(sim.currentStallSpeedMps).toBeCloseTo(fullStallSpeed);
+  expect(getStoresMassKg(config, { missileCount: 4, flareCount: 5 })).toBeCloseTo(4 * 152 + 5 * 0.45);
 });
 
 test("gun projectiles inherit aircraft velocity, travel over time, drop and slow down", () => {
