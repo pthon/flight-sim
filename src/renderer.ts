@@ -15,6 +15,19 @@ import {
 } from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
+export function projectGunAim(
+  camera: THREE.Camera,
+  aircraftPosition: THREE.Vector3,
+  aircraftOrientation: THREE.Quaternion
+): { x: number; y: number } | null {
+  const point = new THREE.Vector3(0, 0, -10_000)
+    .applyQuaternion(aircraftOrientation)
+    .add(aircraftPosition)
+    .project(camera);
+  if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
+  return { x: point.x, y: point.y };
+}
+
 function createWaterNormals(): THREE.DataTexture {
   const size = 128;
   const data = new Uint8Array(size * size * 4);
@@ -260,6 +273,10 @@ export class FlightRenderer {
   public toggleView(): "rear" | "front" {
     this.view = this.view === "rear" ? "front" : "rear";
     return this.view;
+  }
+
+  public getGunAimPoint(): { x: number; y: number } | null {
+    return projectGunAim(this.camera, this.rig.root.position, this.rig.root.quaternion);
   }
 
   public render(

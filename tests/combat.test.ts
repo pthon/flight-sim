@@ -95,6 +95,30 @@ test("gun hits are swept against enemies, apply damage, and score one destructio
   expect(frame.hitConfirmedRemainingSec).toBeGreaterThan(0);
 });
 
+test("gun proximity radius is configurable and applies to swept projectile paths", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  combat.reset(snapshot, true, { missileCount: 4, flareCount: 5, gunRounds: 1 });
+  combat["enemies"].push({
+    id: "test-enemy", x: 25.1, y: 1000, z: -100, heading: 0, state: "PATROL",
+    health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
+  });
+  const shot = () => ({ x: 0, y: 1000, z: -80, vx: 0, vy: 0, vz: -970, age: 0 });
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(true);
+  combat["enemies"][0].x = 24.9;
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(false);
+  combat["enemies"][0].x = 25.1;
+  combat.setGunHitRadius(26);
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(false);
+  expect(combat["enemies"][0].health).toBeCloseTo(0.6);
+  combat.setGunHitRadius(7);
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(true);
+  for (const invalid of [-1, 0, 6, 251, Infinity, NaN]) {
+    expect(() => combat.setGunHitRadius(invalid)).toThrow(RangeError);
+  }
+});
+
 test("target lock acquires enemies in the forward cone and cycles on a press edge", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();

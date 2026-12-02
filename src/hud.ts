@@ -42,7 +42,8 @@ export class FighterHud {
     resupply?: ResupplyHudData,
     hasAfterburner = false,
     missionMessage?: MissionHudMessage,
-    carrierCatapultReady = false
+    carrierCatapultReady = false,
+    gunAimPoint?: { x: number; y: number } | null
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -70,23 +71,30 @@ export class FighterHud {
     ctx.lineWidth = 1.5;
     ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
 
-    ctx.beginPath();
-    ctx.moveTo(cx - 16, cy);
-    ctx.lineTo(cx - 5, cy);
-    ctx.moveTo(cx + 5, cy);
-    ctx.lineTo(cx + 16, cy);
-    ctx.moveTo(cx, cy - 10);
-    ctx.lineTo(cx, cy - 4);
-    ctx.stroke();
+    if (gunAimPoint !== null) {
+      const aimX = gunAimPoint ? (gunAimPoint.x + 1) * cx : cx;
+      const aimY = gunAimPoint ? (1 - gunAimPoint.y) * cy : cy;
+      ctx.beginPath();
+      ctx.moveTo(aimX - 16, aimY);
+      ctx.lineTo(aimX - 5, aimY);
+      ctx.moveTo(aimX + 5, aimY);
+      ctx.lineTo(aimX + 16, aimY);
+      ctx.moveTo(aimX, aimY - 10);
+      ctx.lineTo(aimX, aimY - 4);
+      ctx.stroke();
+    }
 
     const knots = speed * 1.94384;
-    ctx.strokeRect(24, leftHudCy - 55, 124, 110);
+    ctx.strokeRect(24, leftHudCy - 55, 124, combat && combat.gunCapacity > 0 ? 128 : 110);
     ctx.textAlign = "center";
     ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 86, leftHudCy - 22);
     ctx.fillText(`MCH ${mach.toFixed(2)}`, 86, leftHudCy - 2);
     ctx.fillText(`G   ${gLoad.toFixed(1)}`, 86, leftHudCy + 18);
     if (resupply) {
       ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 86, leftHudCy + 43);
+    }
+    if (combat && combat.gunCapacity > 0) {
+      ctx.fillText(`GUN ${combat.gunAmmo}`, 86, leftHudCy + 62);
     }
     ctx.textAlign = "start";
 
@@ -432,7 +440,7 @@ export class FighterHud {
     ctx.textAlign = "center";
     ctx.fillText("RADAR 15 KM", cx, cy + radius + 13);
     ctx.fillText(
-      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}${combat.gunCapacity > 0 ? `  GUN ${combat.gunAmmo}` : ""}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
+      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
       width / 2,
       height - 20
     );

@@ -16,6 +16,9 @@ export interface MissionConfig {
     evasionRangeM: number;
     evasionAccelerationMps2: number;
   };
+  gun: {
+    hitRadiusM: number;
+  };
   waves: {
     initialAirborneSpawnDelaySec: number;
     spawnDelayAfterTakeoffSec: number;
@@ -50,6 +53,9 @@ export const CARRIER_DEFENSE_MISSION: MissionConfig = {
     maxLateralAccelerationMps2: 40 * 9.81,
     evasionRangeM: 9_000,
     evasionAccelerationMps2: 35,
+  },
+  gun: {
+    hitRadiusM: 25,
   },
   waves: {
     initialAirborneSpawnDelaySec: 8,

@@ -19,6 +19,7 @@ test("stall warning blinks red only while stalled", () => {
     },
   });
   const labels: { text: string; color: string; x: number; y: number; align: string }[] = [];
+  const moves: { x: number; y: number }[] = [];
   const missileStatusHeaders: { x: number; y: number }[] = [];
   const ctx = {
     fillStyle: "",
@@ -30,7 +31,7 @@ test("stall warning blinks red only while stalled", () => {
     clearRect() {},
     beginPath() {},
     arc() {},
-    moveTo() {},
+    moveTo(x: number, y: number) { moves.push({ x, y }); },
     lineTo() {},
     closePath() {},
     fill() {},
@@ -104,7 +105,16 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "LOCKED | GUIDANCE 80% | PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
-    expect(labels.some((label) => label.text.includes("GUN 100"))).toBe(true);
+    expect(labels.some((label) =>
+      label.text === "GUN 100" && label.x === 86 && label.align === "center"
+    )).toBe(true);
+
+    moves.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, { x: 0.25, y: 0.5 });
+    expect(moves[0]).toEqual({ x: 484, y: 100 });
+    moves.length = 0;
+    hud.draw(snapshot, false, 2000, undefined, undefined, false, undefined, false, null);
+    expect(moves.some((point) => point.x === 384 && point.y === 200)).toBe(false);
 
     labels.length = 0;
     const missilesInFlightFrame: CombatFrame = {

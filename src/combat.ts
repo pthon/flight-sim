@@ -23,7 +23,6 @@ const GUN_ROUNDS_PER_SECOND = 3300 / 60;
 const GUN_MUZZLE_SPEED_MPS = 970;
 const GUN_GRAVITY_MPS2 = 9.80665;
 const GUN_LIFETIME_SEC = 6;
-const GUN_HIT_RADIUS_M = 7;
 
 export interface CombatContact {
   id: string;
@@ -241,6 +240,7 @@ export class CombatSystem {
   private guaranteePlayerMissileHits = false;
   private playerGuidance: number;
   private enemyGuidance: number;
+  private gunHitRadiusM: number;
   private enemiesEnabled = true;
   private hasTakenOff = false;
   private wave = 0;
@@ -253,6 +253,7 @@ export class CombatSystem {
     this.mission = mission;
     this.playerGuidance = mission.missiles.playerGuidance;
     this.enemyGuidance = mission.missiles.enemyGuidance;
+    this.gunHitRadiusM = mission.gun.hitRadiusM;
   }
 
   public reset(
@@ -342,6 +343,13 @@ export class CombatSystem {
     }
     if (team === "player") this.playerGuidance = chance;
     else this.enemyGuidance = chance;
+  }
+
+  public setGunHitRadius(radiusM: number): void {
+    if (!Number.isFinite(radiusM) || radiusM < 7 || radiusM > 250) {
+      throw new RangeError("Gun hit radius must be between 7 and 250 meters");
+    }
+    this.gunHitRadiusM = radiusM;
   }
 
   public resupply(): boolean {
@@ -631,7 +639,7 @@ export class CombatSystem {
       const t = lengthSquared > 0
         ? Math.max(0, Math.min(1, -(x * dx + y * dy + z * dz) / lengthSquared))
         : 0;
-      if (Math.hypot(x + t * dx, y + t * dy, z + t * dz) <= GUN_HIT_RADIUS_M) {
+      if (Math.hypot(x + t * dx, y + t * dy, z + t * dz) <= this.gunHitRadiusM) {
         enemy.health = Math.max(0, enemy.health - 0.2);
         this.hitConfirmedRemainingSec = 2.5;
         if (enemy.health <= 0.000001) this.destroyEnemy(enemy);

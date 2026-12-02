@@ -63,6 +63,7 @@ const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
 const playerGuidanceEl = document.getElementById("player-guidance") as HTMLSelectElement;
 const enemyGuidanceEl = document.getElementById("enemy-guidance") as HTMLSelectElement;
+const gunHitRadiusEl = document.getElementById("gun-hit-radius") as HTMLSelectElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const radioBtn = document.getElementById("radio-btn") as HTMLButtonElement;
@@ -245,6 +246,7 @@ async function start(): Promise<void> {
   combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
   playerGuidanceEl.value = String(mission.missiles.playerGuidance);
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
+  gunHitRadiusEl.value = String(mission.gun.hitRadiusM);
   const renderer = new FlightRenderer(sceneCanvas, configs);
   let sceneRefreshAccumulator = 0;
   let sceneUpdateInterval = SCENE_TIME_SAMPLING_RATE;
@@ -469,6 +471,9 @@ async function start(): Promise<void> {
   });
   enemyGuidanceEl.addEventListener("change", () => {
     combat.setGuidanceChance("enemy", Number(enemyGuidanceEl.value));
+  });
+  gunHitRadiusEl.addEventListener("change", () => {
+    combat.setGunHitRadius(Number(gunHitRadiusEl.value));
   });
 
   function updateMissileAssistButton(): void {
@@ -886,7 +891,8 @@ async function start(): Promise<void> {
         resupplyHud,
         aircraft.physics.abThrustN > 0,
         missionMessage,
-        sim.isCarrierCatapultReady
+        sim.isCarrierCatapultReady,
+        combatFrame.gunCapacity > 0 ? renderer.getGunAimPoint() : undefined
       );
     }
     requestAnimationFrame(frame);
