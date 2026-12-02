@@ -20,6 +20,7 @@ const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
 const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
+const CRAZY_ENEMY_SPEED_MPS = 150;
 const GUN_ROUNDS_PER_SECOND = 3300 / 60;
 export const GUN_MUZZLE_SPEED_MPS = 970;
 export const GUN_MUZZLE_OFFSET_M = 8;
@@ -87,6 +88,7 @@ export interface CombatFrame {
   gunProjectiles: readonly CombatProjectile[];
   gunAmmo: number;
   gunCapacity: number;
+  gunShotCount: number;
   lockedTargetId: string | null;
   lockProgress: number;
   lockGuidanceChance: number;
@@ -255,6 +257,7 @@ export class CombatSystem {
   private gunAmmo = 0;
   private initialGunAmmo = 0;
   private gunCooldown = 0;
+  private gunShotCount = 0;
   private playerHealth = 3;
   private score = 0;
   private hitConfirmedRemainingSec = 0;
@@ -267,6 +270,7 @@ export class CombatSystem {
   private enemyGuidance: number;
   private gunHitRadiusM: number;
   private enemiesEnabled = true;
+  private crazyMode = false;
   private hasTakenOff = false;
   private wave = 0;
   private waveSpawnTimer: number | null = null;
@@ -319,6 +323,7 @@ export class CombatSystem {
     this.initialGunAmmo = isArmed ? (loadout.gunRounds ?? 0) : 0;
     this.gunAmmo = this.initialGunAmmo;
     this.gunCooldown = 0;
+    this.gunShotCount = 0;
     this.playerHealth = 3;
     this.score = 0;
     this.hitConfirmedRemainingSec = 0;
@@ -338,6 +343,17 @@ export class CombatSystem {
   public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
     if (this.enemiesEnabled === enabled) return;
     this.enemiesEnabled = enabled;
+    this.resetEncounter(snapshot);
+  }
+
+  public setCrazyMode(enabled: boolean, snapshot: Float64Array): void {
+    if (this.crazyMode === enabled) return;
+    this.crazyMode = enabled;
+    if (enabled) this.resupply();
+    this.resetEncounter(snapshot);
+  }
+
+  private resetEncounter(snapshot: Float64Array): void {
     this.enemies.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
@@ -351,7 +367,7 @@ export class CombatSystem {
     this.previousFlare = false;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
-    this.waveSpawnTimer = enabled && this.hasTakenOff
+    this.waveSpawnTimer = this.enemiesEnabled && this.hasTakenOff
       ? this.mission.waves.spawnDelayAfterTakeoffSec
       : null;
     this.awaitingWaveResupply = false;
@@ -386,9 +402,9 @@ export class CombatSystem {
     this.lockProgress = 0;
     this.lockTrackingTimeSec = 0;
     const reloadRequiredBeforeWaves = this.mission.waves.reloadRequiredBeforeWaves;
-    const furtherEnemiesInbound =
+    const furtherEnemiesInbound = !this.crazyMode && (
       this.awaitingWaveResupply ||
-      reloadRequiredBeforeWaves.includes(this.wave + 1);
+      reloadRequiredBeforeWaves.includes(this.wave + 1));
     if (furtherEnemiesInbound) {
       this.waveResupplySatisfied = true;
       if (this.awaitingWaveResupply) {
@@ -465,6 +481,7 @@ export class CombatSystem {
       gunProjectiles: this.gunProjectiles.map((projectile) => ({ ...projectile })),
       gunAmmo: this.gunAmmo,
       gunCapacity: this.initialGunAmmo,
+      gunShotCount: this.gunShotCount,
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
       lockGuidanceChance: this.lockTargetId
@@ -480,7 +497,7 @@ export class CombatSystem {
       nearMissCount: this.nearMissCount,
       nearestThreatDistM,
       incomingBearingRad,
-      missionComplete: this.enemiesEnabled &&
+      missionComplete: this.enemiesEnabled && !this.crazyMode &&
         this.wave >= this.mission.waves.enemyCounts.length &&
         this.enemies.length === 0,
     };
@@ -591,7 +608,7 @@ export class CombatSystem {
       assisted: this.guaranteePlayerMissileHits,
       previousTargetVelocity: null,
     });
-    this.ammo--;
+    if (!this.crazyMode) this.ammo--;
     this.missileLaunchCount++;
   }
 
@@ -623,7 +640,8 @@ export class CombatSystem {
         vz: snapshot[5] + forward.z * GUN_MUZZLE_SPEED_MPS,
         age: 0,
       };
-      this.gunAmmo--;
+      if (!this.crazyMode) this.gunAmmo--;
+      this.gunShotCount++;
       if (this.advanceGunProjectile(projectile, dt - shotTime, groundHeight)) {
         this.gunProjectiles.push(projectile);
       }
@@ -690,7 +708,7 @@ export class CombatSystem {
       vz: snapshot[5] + nose.z * 120,
       age: 0,
     });
-    this.flaresRemaining--;
+    if (!this.crazyMode) this.flaresRemaining--;
     this.flareDropCount++;
   }
 
@@ -718,7 +736,7 @@ export class CombatSystem {
       const desiredHeading = headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
       const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
       enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
-      const speed = enemy.state === "EVADE" ? 390 : 300;
+      const speed = this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : enemy.state === "EVADE" ? 390 : 300;
       const oldY = enemy.y;
       enemy.vx = -Math.sin(enemy.heading) * speed;
       enemy.vz = -Math.cos(enemy.heading) * speed;
@@ -758,12 +776,13 @@ export class CombatSystem {
       if (this.waveSpawnTimer <= 0) this.spawnWave(1, snapshot, groundHeight);
       return;
     }
-    if (this.enemies.length > 0 || this.wave >= this.mission.waves.enemyCounts.length) {
+    if (this.enemies.length > 0 ||
+        (!this.crazyMode && this.wave >= this.mission.waves.enemyCounts.length)) {
       this.waveSpawnTimer = null;
       return;
     }
     const nextWave = this.wave + 1;
-    const requiresReload =
+    const requiresReload = !this.crazyMode &&
       this.mission.waves.reloadRequiredBeforeWaves.includes(nextWave);
     if (requiresReload && !this.waveResupplySatisfied) {
       this.awaitingWaveResupply = true;
@@ -791,7 +810,9 @@ export class CombatSystem {
     const forward = playerForward(snapshot);
     const horizontalForward = normalized(forward.x, 0, forward.z);
     const horizontalRight = { x: -horizontalForward.z, y: 0, z: horizontalForward.x };
-    const enemyCount = this.mission.waves.enemyCounts[wave - 1];
+    const enemyCount = this.mission.waves.enemyCounts[
+      this.crazyMode ? Math.min(wave - 1, this.mission.waves.enemyCounts.length - 1) : wave - 1
+    ];
     if (enemyCount === undefined) {
       throw new RangeError(`Mission wave ${wave} is not configured`);
     }
@@ -817,12 +838,14 @@ export class CombatSystem {
         z,
         heading: headingOf(snapshot[0] - x, snapshot[2] - z),
         state: "PATROL",
-        health: 1,
+        health: this.crazyMode ? 0.2 : 1,
         fireCooldown: 10,
         trackingTimeSec: 0,
-        vx: -Math.sin(headingOf(snapshot[0] - x, snapshot[2] - z)) * 300,
+        vx: -Math.sin(headingOf(snapshot[0] - x, snapshot[2] - z)) *
+          (this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : 300),
         vy: 0,
-        vz: -Math.cos(headingOf(snapshot[0] - x, snapshot[2] - z)) * 300,
+        vz: -Math.cos(headingOf(snapshot[0] - x, snapshot[2] - z)) *
+          (this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : 300),
       });
     }
   }
@@ -1021,7 +1044,7 @@ export class CombatSystem {
           if (enemy && enemy.health > 0) {
             this.destroyEnemy(enemy);
           }
-        } else if (missile.targetId === "player") {
+        } else if (missile.targetId === "player" && !this.crazyMode) {
           this.playerHealth = Math.max(0, this.playerHealth - 1);
         }
         this.missiles.splice(i, 1);

@@ -62,6 +62,7 @@ const mouseControlStatus = document.getElementById("mouse-control-enabled") as H
 const mouseControlButton = document.getElementById("mouse-control-btn") as HTMLButtonElement;
 const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
+const crazyModeBtn = document.getElementById("crazy-mode-btn") as HTMLButtonElement;
 const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
 const playerGuidanceEl = document.getElementById("player-guidance") as HTMLSelectElement;
 const enemyGuidanceEl = document.getElementById("enemy-guidance") as HTMLSelectElement;
@@ -496,6 +497,18 @@ async function start(): Promise<void> {
     combatAudio.setIncoming(false);
   });
 
+  let crazyMode = false;
+  crazyModeBtn.addEventListener("click", () => {
+    crazyMode = !crazyMode;
+    combat.setCrazyMode(crazyMode, sim.snapshot);
+    sim.setUnlimitedFuel(crazyMode);
+    crazyModeBtn.textContent = `Crazy Mode: ${crazyMode ? "On" : "Off"}`;
+    crazyModeBtn.setAttribute("aria-pressed", String(crazyMode));
+    previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+    combatAudio.setIncoming(false);
+    missionMessage = undefined;
+  });
+
   playerGuidanceEl.addEventListener("change", () => {
     combat.setGuidanceChance("player", Number(playerGuidanceEl.value));
   });
@@ -843,7 +856,7 @@ async function start(): Promise<void> {
     combatAudio.setGunFiring(
       !crashed && currentPreset() === "f35a" &&
       (((ctrl.mouseGunHeld || ctrl.touchGunHeld) && combatFrame.gunAmmo > 0) ||
-        combatFrame.gunAmmo < previousCombatAudioFrame.gunAmmo)
+        combatFrame.gunShotCount > previousCombatAudioFrame.gunShotCount)
     );
     if (combatFrame.wave > previousCombatAudioFrame.wave) {
       showMissionMessage({

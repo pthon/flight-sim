@@ -544,6 +544,8 @@
             </label>
             <button id="reset-btn" type="button">Reset</button>
             <button id="enemies-btn" type="button" aria-pressed="true">Enemies: On</button>
+            <button id="crazy-mode-btn" type="button" aria-pressed="false" aria-describedby="crazy-mode-help">Crazy Mode: Off</button>
+            <small id="crazy-mode-help">Endless waves of weak, slow enemies; enemy missiles cannot damage you. Equipped stores and fuel are unlimited. Changing this setting restarts the encounter.</small>
             <label for="player-guidance">Your missile guidance:
               <select id="player-guidance" aria-describedby="guidance-help">
                 <option value="1">100%</option>
@@ -631,7 +633,7 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · R: reset · P: pause / resume · M: toggle mouse pitch/roll control ·
           T: cycle target · F: fire locked missile · G: drop flare · left click: missile on other aircraft ·
-          Hold Space + mouse: free view · F-35A: hold left mouse for gun, right mouse for missile, middle mouse for flare · Mission menu: aircraft, start, map, reset, enemies, missile guidance ·
+          Hold Space + mouse: free view · F-35A: hold left mouse for gun, right mouse for missile, middle mouse for flare · Mission menu: aircraft, start, map, reset, enemies, crazy mode, missile guidance ·
           Graphics menu: time, timerate, scene update interval, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>

@@ -38,6 +38,114 @@ function realisticCombat(random: () => number): CombatSystem {
   return combat;
 }
 
+test("crazy mode repeats weak waves without reload or mission completion", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  combat.setCrazyMode(true, snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  for (let wave = 1; wave <= 6; wave++) {
+    const frame = combat.getFrame(snapshot);
+    expect(frame.wave).toBe(wave);
+    expect(frame.enemies).toHaveLength(Math.min(wave, 4));
+    expect(frame.missionComplete).toBe(false);
+    for (const enemy of frame.enemies) {
+      expect(enemy.health).toBeCloseTo(0.2);
+      expect(Math.hypot(enemy.vx, enemy.vz)).toBeCloseTo(150);
+    }
+    for (const enemy of combat["enemies"]) enemy.health = 0;
+    step(combat, snapshot, 0, 970);
+  }
+  combat.setCrazyMode(false, snapshot);
+  expect(combat.getFrame(snapshot).wave).toBe(0);
+  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+  step(combat, snapshot, 0, 730);
+  expect(combat.getFrame(snapshot).enemies[0].health).toBe(1);
+});
+
+test("crazy mode refills and preserves equipped stores while weapons still fire", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot, true, { missileCount: 1, flareCount: 1, gunRounds: 1 });
+  step(combat, snapshot, BTN_GUN_FIRE | BTN_FLARE_DROP);
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(0);
+  expect(combat.getFrame(snapshot).flares).toBe(0);
+  combat.setCrazyMode(true, snapshot);
+  step(combat, snapshot, 0, 730);
+  const enemy = combat["enemies"][0];
+  combat["lockTargetId"] = enemy.id;
+  combat["lockProgress"] = 1;
+  step(combat, snapshot, BTN_MISSILE_FIRE | BTN_FLARE_DROP | BTN_GUN_FIRE, 120);
+  let frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(1);
+  expect(frame.flares).toBe(1);
+  expect(frame.gunAmmo).toBe(1);
+  expect(frame.missileLaunchCount).toBeGreaterThan(0);
+  expect(frame.flareDropCount).toBe(2);
+  expect(frame.gunShotCount).toBeGreaterThan(1);
+  expect(frame.gunProjectiles.length).toBeGreaterThan(1);
+  combat["lockTargetId"] = enemy.id;
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  step(combat, snapshot, 0);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(1);
+  expect(frame.flares).toBe(1);
+  expect(frame.missileLaunchCount).toBe(2);
+  expect(frame.flareDropCount).toBe(3);
+  combat.setCrazyMode(false, snapshot);
+  step(combat, snapshot, 0);
+  step(combat, snapshot, BTN_FLARE_DROP | BTN_GUN_FIRE, 3);
+  frame = combat.getFrame(snapshot);
+  expect(frame.flares).toBe(0);
+  expect(frame.gunAmmo).toBe(0);
+
+  combat.reset(snapshot, false, { missileCount: 0, flareCount: 0 });
+  combat.setCrazyMode(true, snapshot);
+  step(combat, snapshot, BTN_GUN_FIRE | BTN_FLARE_DROP, 120);
+  expect(combat.getFrame(snapshot).gunProjectiles).toHaveLength(0);
+  expect(combat.getFrame(snapshot).flareDropCount).toBe(0);
+});
+
+test("crazy mode respects the enemies switch and survives a flight reset", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot);
+  combat.setEnemiesEnabled(false, snapshot);
+  combat.setCrazyMode(true, snapshot);
+  combat.reset(snapshot, true, { missileCount: 1, flareCount: 1, gunRounds: 1 });
+  step(combat, snapshot, BTN_GUN_FIRE, 1_000);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(1);
+  combat.setEnemiesEnabled(true, snapshot);
+  step(combat, snapshot, 0, 730);
+  expect(combat.getFrame(snapshot).enemies[0].health).toBe(0.2);
+});
+
+test("crazy mode enemies still launch missiles but cannot damage the player", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  combat.setCrazyMode(true, snapshot);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  step(combat, snapshot, 0, 1_250);
+  const missile = combat["missiles"].find((item) => item.team === "enemy");
+  expect(missile).toBeDefined();
+  if (!missile) throw new Error("Expected enemy missile");
+  missile.x = snapshot[0];
+  missile.y = snapshot[1];
+  missile.z = snapshot[2];
+  missile.vx = 0;
+  missile.vy = 0;
+  missile.vz = 0;
+  combat["updateMissiles"](1 / 120, snapshot);
+  expect(combat.getFrame(snapshot).playerHealth).toBe(3);
+  expect(combat["missiles"]).not.toContain(missile);
+});
+
 test("F-35 gun fires at its configured cadence, exhausts ammunition, and resupplies", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();

@@ -107,6 +107,7 @@ function rotateToBody(
 export class FlightSim {
   private spec: AircraftPhysics;
   private fuelKg = 0;
+  private unlimitedFuel = false;
   private payloadMassKg = 0;
 
   private s0 = new Float64Array(13);
@@ -373,8 +374,13 @@ export class FlightSim {
     this.fuelKg = this.spec.fuelCapacityKg;
   }
 
+  public setUnlimitedFuel(enabled: boolean): void {
+    this.unlimitedFuel = enabled;
+    if (enabled) this.refuel();
+  }
+
   private consumeFuel(dt: number): void {
-    if (this.fuelKg <= 0) return;
+    if (this.unlimitedFuel || this.fuelKg <= 0) return;
     const flow = this.spec.fuelFlowKgPerHour;
     const idleFlow = flow.idle / 3600;
     const militaryFlow = flow.military / 3600;

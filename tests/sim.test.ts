@@ -268,6 +268,26 @@ test("fuel burn reduces aircraft mass and empty tanks remove engine thrust", asy
   expect(sim.snapshot[5]).toBeGreaterThan(velocityBefore);
 });
 
+test("unlimited fuel refills, survives aircraft reset, and resumes burning when disabled", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics);
+  const advance = () => {
+    for (let i = 0; i < 120; i++) {
+      sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 0, 1);
+    }
+  };
+  advance();
+  expect(sim.remainingFuelKg).toBeLessThan(sim.fuelCapacityKg);
+  sim.setUnlimitedFuel(true);
+  expect(sim.remainingFuelKg).toBe(sim.fuelCapacityKg);
+  sim.setAircraft(config.physics, "fl100");
+  advance();
+  expect(sim.remainingFuelKg).toBe(sim.fuelCapacityKg);
+  sim.setUnlimitedFuel(false);
+  advance();
+  expect(sim.remainingFuelKg).toBeLessThan(sim.fuelCapacityKg);
+});
+
 test("payload mass contributes to aircraft weight and decreases when stores are released", async () => {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   const sim = new FlightSim(config.physics);

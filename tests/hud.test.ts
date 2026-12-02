@@ -83,6 +83,7 @@ test("stall warning blinks red only while stalled", () => {
       enemyExplosions: [],
       gunProjectiles: [],
       gunAmmo: 100,
+      gunShotCount: 0,
       gunCapacity: 181,
       lockedTargetId: "enemy-1",
       lockProgress: 1,
