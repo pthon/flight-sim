@@ -43,7 +43,8 @@ export class FighterHud {
     hasAfterburner = false,
     missionMessage?: MissionHudMessage,
     carrierCatapultReady = false,
-    gunAimPoint?: { x: number; y: number } | null
+    gunAimPoint?: { x: number; y: number } | null,
+    gunLeadPoint?: { x: number; y: number } | null
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -82,6 +83,23 @@ export class FighterHud {
       ctx.moveTo(aimX, aimY - 10);
       ctx.lineTo(aimX, aimY - 4);
       ctx.stroke();
+    }
+
+    if (gunLeadPoint) {
+      const leadX = (gunLeadPoint.x + 1) * cx;
+      const leadY = (1 - gunLeadPoint.y) * cy;
+      ctx.strokeStyle = "#fde047";
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(leadX, leadY, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("GUN LEAD", leadX, leadY + 25);
+      ctx.textAlign = "start";
+      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.strokeStyle = "#34d399";
+      ctx.fillStyle = "#34d399";
     }
 
     const knots = speed * 1.94384;

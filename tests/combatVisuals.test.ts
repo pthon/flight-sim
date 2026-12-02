@@ -8,7 +8,7 @@ test("enemy brackets track all contacts and preserve the selected lock cue", () 
   const camera = new THREE.PerspectiveCamera();
   camera.rotation.y = 0.5;
   const enemy = (id: string, x: number): CombatContact => ({
-    id, x, y: 100, z: -1000, heading: 0, state: "PATROL", health: 1,
+    id, x, y: 100, z: -1000, vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: 1,
   });
   const first = enemy("first", 0);
   const second = enemy("second", 200);

@@ -20,6 +20,7 @@ test("stall warning blinks red only while stalled", () => {
   });
   const labels: { text: string; color: string; x: number; y: number; align: string }[] = [];
   const moves: { x: number; y: number }[] = [];
+  const arcs: { x: number; y: number; radius: number; color: string }[] = [];
   const missileStatusHeaders: { x: number; y: number }[] = [];
   const ctx = {
     fillStyle: "",
@@ -30,7 +31,7 @@ test("stall warning blinks red only while stalled", () => {
     setTransform() {},
     clearRect() {},
     beginPath() {},
-    arc() {},
+    arc(x: number, y: number, radius: number) { arcs.push({ x, y, radius, color: this.strokeStyle }); },
     moveTo(x: number, y: number) { moves.push({ x, y }); },
     lineTo() {},
     closePath() {},
@@ -72,7 +73,7 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     const combatFrame: CombatFrame = {
       enemies: [{
-        id: "enemy-1", x: 0, y: 0, z: -5000, heading: 0, state: "ENGAGE", health: 1,
+        id: "enemy-1", x: 0, y: 0, z: -5000, vx: 0, vy: 0, vz: 0, heading: 0, state: "ENGAGE", health: 1,
       }],
       missiles: [{
         id: "missile-1", team: "enemy", targetId: "player",
@@ -115,6 +116,15 @@ test("stall warning blinks red only while stalled", () => {
     moves.length = 0;
     hud.draw(snapshot, false, 2000, undefined, undefined, false, undefined, false, null);
     expect(moves.some((point) => point.x === 384 && point.y === 200)).toBe(false);
+
+    labels.length = 0;
+    arcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, { x: 0.25, y: 0.5 });
+    expect(arcs).toContainEqual({ x: 500, y: 100, radius: 12, color: "#fde047" });
+    expect(labels).toContainEqual({ text: "GUN LEAD", color: "#fde047", x: 500, y: 125, align: "center" });
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, null);
+    expect(labels.some((label) => label.text === "GUN LEAD")).toBe(false);
 
     labels.length = 0;
     const missilesInFlightFrame: CombatFrame = {

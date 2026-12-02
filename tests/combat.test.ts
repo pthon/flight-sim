@@ -74,6 +74,16 @@ test("gun projectiles inherit aircraft velocity, travel over time, drop and slow
   expect(projectile.vz).toBeGreaterThan(-970);
 });
 
+test("combat frames include target velocity for gun lead prediction", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat["enemies"].push({
+    id: "moving", x: 0, y: 1000, z: -1000, heading: 0, state: "PATROL",
+    health: 1, vx: 120, vy: -10, vz: -250, fireCooldown: 10, trackingTimeSec: 0,
+  });
+  expect(combat.getFrame(snapshot).enemies[0]).toMatchObject({ vx: 120, vy: -10, vz: -250 });
+});
+
 test("gun hits are swept against enemies, apply damage, and score one destruction", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();

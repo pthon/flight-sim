@@ -20,15 +20,19 @@ const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
 const GUN_ROUNDS_PER_SECOND = 3300 / 60;
-const GUN_MUZZLE_SPEED_MPS = 970;
+export const GUN_MUZZLE_SPEED_MPS = 970;
+export const GUN_MUZZLE_OFFSET_M = 8;
 const GUN_GRAVITY_MPS2 = 9.80665;
-const GUN_LIFETIME_SEC = 6;
+export const GUN_LIFETIME_SEC = 6;
 
 export interface CombatContact {
   id: string;
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vy: number;
+  vz: number;
   heading: number;
   state: "PATROL" | "ENGAGE" | "EVADE";
   health: number;
@@ -106,9 +110,6 @@ export interface CombatLoadout {
 interface Enemy extends CombatContact {
   fireCooldown: number;
   trackingTimeSec: number;
-  vx: number;
-  vy: number;
-  vz: number;
 }
 
 interface Missile extends CombatMissile {
@@ -143,6 +144,22 @@ interface Vector3 {
 function normalized(x: number, y: number, z: number): Vector3 {
   const length = Math.hypot(x, y, z) || 1;
   return { x: x / length, y: y / length, z: z / length };
+}
+
+export function integrateGunProjectile(projectile: CombatProjectile, dt: number): void {
+  const speed = Math.hypot(projectile.vx, projectile.vy, projectile.vz);
+  const density = 1.225 * Math.exp(-Math.max(0, projectile.y) / 8500);
+  const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / 0.223;
+  const accelerationX = -drag * speed * projectile.vx;
+  const accelerationY = -GUN_GRAVITY_MPS2 - drag * speed * projectile.vy;
+  const accelerationZ = -drag * speed * projectile.vz;
+  projectile.x += projectile.vx * dt + 0.5 * accelerationX * dt * dt;
+  projectile.y += projectile.vy * dt + 0.5 * accelerationY * dt * dt;
+  projectile.z += projectile.vz * dt + 0.5 * accelerationZ * dt * dt;
+  projectile.vx += accelerationX * dt;
+  projectile.vy += accelerationY * dt;
+  projectile.vz += accelerationZ * dt;
+  projectile.age += dt;
 }
 
 function rotateByQuaternion(
@@ -429,7 +446,8 @@ export class CombatSystem {
     return {
       enemies: this.enemies
         .filter((enemy) => enemy.health > 0)
-        .map(({ id, x, y, z, heading, state, health }) => ({ id, x, y, z, heading, state, health })),
+        .map(({ id, x, y, z, vx, vy, vz, heading, state, health }) =>
+          ({ id, x, y, z, vx, vy, vz, heading, state, health })),
       wave: this.wave,
       missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz }) => ({
         id, team, targetId, x, y, z, vx, vy, vz,
@@ -589,9 +607,9 @@ export class CombatSystem {
     const forward = playerForward(snapshot);
     while (shotTime < dt - 1e-10 && this.gunAmmo > 0) {
       const projectile: CombatProjectile = {
-        x: snapshot[0] + forward.x * 8,
-        y: snapshot[1] + forward.y * 8,
-        z: snapshot[2] + forward.z * 8,
+        x: snapshot[0] + forward.x * GUN_MUZZLE_OFFSET_M,
+        y: snapshot[1] + forward.y * GUN_MUZZLE_OFFSET_M,
+        z: snapshot[2] + forward.z * GUN_MUZZLE_OFFSET_M,
         vx: snapshot[3] + forward.x * GUN_MUZZLE_SPEED_MPS,
         vy: snapshot[4] + forward.y * GUN_MUZZLE_SPEED_MPS,
         vz: snapshot[5] + forward.z * GUN_MUZZLE_SPEED_MPS,
@@ -614,19 +632,7 @@ export class CombatSystem {
     const startX = projectile.x;
     const startY = projectile.y;
     const startZ = projectile.z;
-    const speed = Math.hypot(projectile.vx, projectile.vy, projectile.vz);
-    const density = 1.225 * Math.exp(-Math.max(0, projectile.y) / 8500);
-    const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / 0.223;
-    const accelerationX = -drag * speed * projectile.vx;
-    const accelerationY = -GUN_GRAVITY_MPS2 - drag * speed * projectile.vy;
-    const accelerationZ = -drag * speed * projectile.vz;
-    projectile.x += projectile.vx * dt + 0.5 * accelerationX * dt * dt;
-    projectile.y += projectile.vy * dt + 0.5 * accelerationY * dt * dt;
-    projectile.z += projectile.vz * dt + 0.5 * accelerationZ * dt * dt;
-    projectile.vx += accelerationX * dt;
-    projectile.vy += accelerationY * dt;
-    projectile.vz += accelerationZ * dt;
-    projectile.age += dt;
+    integrateGunProjectile(projectile, dt);
     for (const enemy of this.enemies) {
       if (enemy.health <= 0) continue;
       const x = startX - (enemy.x - enemy.vx * dt);

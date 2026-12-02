@@ -7,6 +7,7 @@ import type { CombatFrame } from "./combat";
 import { CombatVisuals } from "./combatVisuals";
 import type { CollisionWorld } from "./crash";
 import { Explosion } from "./explosion";
+import { calculateGunLead } from "./gunLead";
 import type { ControlFrame } from "./input";
 import { MapEnvironmentController, type MapPresetId, type MapStartPosition } from "./maps";
 import {
@@ -29,6 +30,25 @@ export function projectGunAim(
   aircraftOrientation: THREE.Quaternion
 ): { x: number; y: number } | null {
   const point = gunAimWorldPoint(aircraftPosition, aircraftOrientation, new THREE.Vector3())
+    .project(camera);
+  if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
+  return { x: point.x, y: point.y };
+}
+
+export function projectGunLead(
+  camera: THREE.Camera,
+  aircraftPosition: THREE.Vector3,
+  snapshot: Float64Array,
+  combat: CombatFrame
+): { x: number; y: number } | null {
+  if (combat.gunCapacity <= 0 || combat.lockProgress < 1 || !combat.lockedTargetId) return null;
+  const target = combat.enemies.find((enemy) => enemy.id === combat.lockedTargetId);
+  if (!target) return null;
+  const lead = calculateGunLead(snapshot, target);
+  if (!lead) return null;
+  const point = new THREE.Vector3(lead.x, lead.y, lead.z)
+    .multiplyScalar(10_000)
+    .add(aircraftPosition)
     .project(camera);
   if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
   return { x: point.x, y: point.y };
@@ -283,6 +303,10 @@ export class FlightRenderer {
 
   public getGunAimPoint(): { x: number; y: number } | null {
     return projectGunAim(this.camera, this.rig.root.position, this.rig.root.quaternion);
+  }
+
+  public getGunLeadPoint(snapshot: Float64Array, combat: CombatFrame): { x: number; y: number } | null {
+    return projectGunLead(this.camera, this.rig.root.position, snapshot, combat);
   }
 
   public render(

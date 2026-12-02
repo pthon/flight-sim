@@ -936,7 +936,8 @@ async function start(): Promise<void> {
         aircraft.physics.abThrustN > 0,
         missionMessage,
         sim.isCarrierCatapultReady,
-        combatFrame.gunCapacity > 0 ? renderer.getGunAimPoint() : undefined
+        combatFrame.gunCapacity > 0 ? renderer.getGunAimPoint() : undefined,
+        renderer.getGunLeadPoint(sim.snapshot, combatFrame)
       );
     }
     requestAnimationFrame(frame);
