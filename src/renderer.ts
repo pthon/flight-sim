@@ -15,14 +15,20 @@ import {
 } from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
+export function gunAimWorldPoint(
+  aircraftPosition: THREE.Vector3,
+  aircraftOrientation: THREE.Quaternion,
+  target: THREE.Vector3
+): THREE.Vector3 {
+  return target.set(0, 0, -10_000).applyQuaternion(aircraftOrientation).add(aircraftPosition);
+}
+
 export function projectGunAim(
   camera: THREE.Camera,
   aircraftPosition: THREE.Vector3,
   aircraftOrientation: THREE.Quaternion
 ): { x: number; y: number } | null {
-  const point = new THREE.Vector3(0, 0, -10_000)
-    .applyQuaternion(aircraftOrientation)
-    .add(aircraftPosition)
+  const point = gunAimWorldPoint(aircraftPosition, aircraftOrientation, new THREE.Vector3())
     .project(camera);
   if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
   return { x: point.x, y: point.y };
@@ -336,10 +342,14 @@ export class FlightRenderer {
     // Exponential damping keeps camera follow consistent across frame rates; 15/s matches ~0.22 at 60 FPS.
     const cameraFollowAlpha = 1 - Math.exp(-15 * frameDelta);
     this.camera.position.lerp(this.tmpDesiredPos, cameraFollowAlpha);
-    this.tmpLookTarget
-      .set(0, 1, this.crashed || freeView?.active ? 0 : -25 * cameraSide)
-      .applyQuaternion(this.tmpQuat)
-      .add(this.rig.root.position);
+    if (combat && combat.gunCapacity > 0 && cameraSide === 1 && !this.crashed && !freeView?.active) {
+      gunAimWorldPoint(this.rig.root.position, this.tmpQuat, this.tmpLookTarget);
+    } else {
+      this.tmpLookTarget
+        .set(0, 1, this.crashed || freeView?.active ? 0 : -25 * cameraSide)
+        .applyQuaternion(this.tmpQuat)
+        .add(this.rig.root.position);
+    }
     this.camera.lookAt(this.tmpLookTarget);
 
     const target = this.sunLight.target.position;
