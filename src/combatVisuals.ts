@@ -60,6 +60,12 @@ export class CombatVisuals {
   private readonly flareVisuals = new Map<string, FlareVisual>();
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
   private readonly enemyExplosionPool: Explosion[] = [];
+  private readonly gunTracerGroup = new THREE.Group();
+  private readonly gunTracerPositions = new Float32Array(181 * 6);
+  private readonly gunTracers = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xffc45a, toneMapped: false })
+  );
   private enemyModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
@@ -129,6 +135,12 @@ export class CombatVisuals {
 
   constructor() {
     this.enemyExplosionPool.push(new Explosion());
+    this.gunTracers.geometry.setAttribute(
+      "position", new THREE.BufferAttribute(this.gunTracerPositions, 3)
+    );
+    this.gunTracers.frustumCulled = false;
+    this.gunTracerGroup.add(this.gunTracers);
+    this.group.add(this.gunTracerGroup);
   }
 
   private createEnemyJet(): THREE.Group {
@@ -154,6 +166,19 @@ export class CombatVisuals {
   }
 
   public update(combat: CombatFrame, camera: THREE.Camera, deltaSeconds: number): void {
+    const tracerCount = Math.min(combat.gunProjectiles.length, this.gunTracerPositions.length / 6);
+    for (let i = 0; i < tracerCount; i++) {
+      const projectile = combat.gunProjectiles[i];
+      const offset = i * 6;
+      this.gunTracerPositions[offset] = projectile.x;
+      this.gunTracerPositions[offset + 1] = projectile.y;
+      this.gunTracerPositions[offset + 2] = projectile.z;
+      this.gunTracerPositions[offset + 3] = projectile.x - projectile.vx * 0.015;
+      this.gunTracerPositions[offset + 4] = projectile.y - projectile.vy * 0.015;
+      this.gunTracerPositions[offset + 5] = projectile.z - projectile.vz * 0.015;
+    }
+    this.gunTracers.geometry.getAttribute("position").needsUpdate = true;
+    this.gunTracers.geometry.setDrawRange(0, tracerCount * 2);
     const activeEnemies = new Set(combat.enemies.map((enemy) => enemy.id));
     for (const [id, visual] of this.enemyVisuals) {
       if (activeEnemies.has(id)) continue;

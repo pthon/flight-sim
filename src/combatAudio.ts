@@ -10,6 +10,7 @@ export class CombatAudio {
   private readonly missileLaunch: HTMLAudioElement;
   private readonly missileNearMiss: HTMLAudioElement;
   private readonly flare: HTMLAudioElement;
+  private readonly gunFire: HTMLAudioElement;
   private readonly midRangeFlyby: HTMLAudioElement;
   private readonly closeFlyby: HTMLAudioElement;
   private readonly enemyFlybyBands = new Map<string, "far" | "mid" | "close">();
@@ -17,6 +18,9 @@ export class CombatAudio {
   private incoming = false;
   private pendingStart = false;
   private generation = 0;
+  private gunFiring = false;
+  private gunGeneration = 0;
+  private gunPendingStart = false;
 
   constructor(
     private readonly onError: (error: unknown) => void,
@@ -27,6 +31,7 @@ export class CombatAudio {
     this.missileLaunch = this.audio.createTrack("missile_launch");
     this.missileNearMiss = this.audio.createTrack("missile_near_miss");
     this.flare = this.audio.createTrack("flare");
+    this.gunFire = this.audio.createTrack("gun_fire");
     this.midRangeFlyby = this.audio.createTrack("enemy_flyby_mid");
     this.closeFlyby = this.audio.createTrack("enemy_flyby_close");
     this.setMix(8);
@@ -42,7 +47,9 @@ export class CombatAudio {
     this.enabled = enabled;
     if (enabled) {
       this.updateIncomingPlayback();
+      this.updateGunPlayback();
     } else {
+      this.gunGeneration++;
       for (const audio of this.audioElements) {
         this.audio.stop(audio);
       }
@@ -69,6 +76,12 @@ export class CombatAudio {
 
   public playFlare(): void {
     this.playCue(this.flare, "Flare audio playback failed");
+  }
+
+  public setGunFiring(firing: boolean): void {
+    if (this.gunFiring === firing) return;
+    this.gunFiring = firing;
+    this.updateGunPlayback();
   }
 
   public updateEnemyFlybys(enemies: readonly CombatContact[], snapshot: Float64Array): void {
@@ -106,6 +119,7 @@ export class CombatAudio {
       this.missileLaunch,
       this.missileNearMiss,
       this.flare,
+      this.gunFire,
       this.midRangeFlyby,
       this.closeFlyby,
     ];
@@ -113,7 +127,25 @@ export class CombatAudio {
 
   private unlockPlayback = (): void => {
     if (this.pendingStart) this.updateIncomingPlayback();
+    if (this.gunPendingStart) this.updateGunPlayback();
   };
+
+  private updateGunPlayback(): void {
+    const generation = ++this.gunGeneration;
+    this.gunPendingStart = false;
+    if (!this.enabled || !this.gunFiring) {
+      this.audio.stop(this.gunFire);
+      return;
+    }
+    void this.audio.play(this.gunFire).catch((error: unknown) => {
+      if (generation !== this.gunGeneration) return;
+      if (this.audio.isAutoplayBlocked(error)) {
+        this.gunPendingStart = true;
+        return;
+      }
+      this.onError(new Error("Gun audio playback failed", { cause: error }));
+    });
+  }
 
   private playCue(audio: HTMLAudioElement, message: string): void {
     if (!this.enabled) return;

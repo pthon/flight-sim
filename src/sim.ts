@@ -10,6 +10,7 @@ export const BTN_THROTTLE_DN = 1 << 7;
 export const BTN_LOCK_CYCLE = 1 << 9;
 export const BTN_MISSILE_FIRE = 1 << 10;
 export const BTN_FLARE_DROP = 1 << 11;
+export const BTN_GUN_FIRE = 1 << 12;
 export const THROTTLE_MIL_DETENT = 0.8;
 export const CARRIER_CATAPULT_THROTTLE = 0.9;
 

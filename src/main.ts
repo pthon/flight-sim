@@ -19,7 +19,7 @@ import {
   SCENE_TIME_SAMPLING_RATE,
 } from "./scenes";
 import type { CombatLoadout } from "./combat";
-import { BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
+import { BTN_FLARE_DROP, BTN_GUN_FIRE, BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
 import { ResupplyPassDetector } from "./resupply";
 import { DEFAULT_MISSION } from "./mission";
 import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
@@ -149,6 +149,7 @@ function getCombatLoadout(config: AircraftConfig): CombatLoadout {
   return {
     missileCount: config.missiles?.count ?? 0,
     flareCount: config.flares?.count ?? 0,
+    gunRounds: config.id === "f35a" ? 181 : 0,
   };
 }
 
@@ -348,6 +349,7 @@ async function start(): Promise<void> {
     startMissionBriefing();
     resupplyDetector.reset();
     combatAudio.setIncoming(false);
+    combatAudio.setGunFiring(false);
     previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
     crashed = false;
@@ -376,6 +378,7 @@ async function start(): Promise<void> {
     hudCanvas.style.visibility = "hidden";
     stallAudio.setStalled(false);
     combatAudio.setIncoming(false);
+    combatAudio.setGunFiring(false);
     void aircraftAudio.setEnabled(false).catch(showError);
   }
   const stick = new KeyboardStick(
@@ -390,7 +393,8 @@ async function start(): Promise<void> {
       stick: touchStickEl,
       throttle: touchThrottleEl,
     },
-    () => !crashed
+    () => !crashed,
+    () => currentPreset() === "f35a"
   );
   const setMousePointerLock = createMousePointerLock(
     sceneCanvas,
@@ -549,6 +553,9 @@ async function start(): Promise<void> {
         stick.sample(0.001);
         stick.resetTargetCycles();
         pendingMissileFire = false;
+        pendingGunFire = false;
+        pendingMouseFlare = false;
+        combatAudio.setGunFiring(false);
       } else if (event.code === "KeyH") {
         if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
         else {
@@ -705,6 +712,8 @@ async function start(): Promise<void> {
   let accumulator = 0;
   let lastTime = performance.now();
   let pendingMissileFire = false;
+  let pendingGunFire = false;
+  let pendingMouseFlare = false;
 
   function frame(now: number): void {
     const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
@@ -713,6 +722,9 @@ async function start(): Promise<void> {
       stick.sample(rawDt);
       stick.resetTargetCycles();
       pendingMissileFire = false;
+      pendingGunFire = false;
+      pendingMouseFlare = false;
+      combatAudio.setGunFiring(false);
       requestAnimationFrame(frame);
       return;
     }
@@ -720,6 +732,8 @@ async function start(): Promise<void> {
 
     const ctrl = stick.sample(rawDt);
     pendingMissileFire ||= ctrl.mouseFireRequested || ctrl.touchFireRequested;
+    pendingGunFire ||= ctrl.mouseGunRequested;
+    pendingMouseFlare ||= ctrl.mouseFlareRequested;
     while (accumulator >= fixedDt) {
       if (!crashed) {
         previous.set(sim.snapshot);
@@ -729,7 +743,9 @@ async function start(): Promise<void> {
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
         aircraftAudio.updateThrottle(previousThrottle, sim.snapshot[14]);
         const combatButtons = stick.consumeTargetCycle(
-          ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0)
+          ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0) |
+          (pendingMouseFlare ? BTN_FLARE_DROP : 0) |
+          ((ctrl.mouseGunHeld || pendingGunFire) ? BTN_GUN_FIRE : 0)
         );
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
         const aircraft = configs[currentPreset()];
@@ -757,6 +773,8 @@ async function start(): Promise<void> {
           }));
         }
         pendingMissileFire = false;
+        pendingGunFire = false;
+        pendingMouseFlare = false;
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
           previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact
@@ -773,10 +791,17 @@ async function start(): Promise<void> {
     }
     if (crashed) {
       pendingMissileFire = false;
+      pendingGunFire = false;
+      pendingMouseFlare = false;
       stick.resetTargetCycles();
     }
 
     const combatFrame = combat.getFrame(sim.snapshot);
+    combatAudio.setGunFiring(
+      !crashed && currentPreset() === "f35a" &&
+      ((ctrl.mouseGunHeld && combatFrame.gunAmmo > 0) ||
+        combatFrame.gunAmmo < previousCombatAudioFrame.gunAmmo)
+    );
     if (combatFrame.wave > previousCombatAudioFrame.wave) {
       showMissionMessage({
         text: `wave ${combatFrame.wave} inbound`,
@@ -838,7 +863,8 @@ async function start(): Promise<void> {
         hasLowConsumable:
           fuelPercent <= 25 ||
           (missileCapacity > 0 && combatFrame.ammo / missileCapacity <= 0.25) ||
-          (flareCapacity > 0 && combatFrame.flares / flareCapacity <= 0.25),
+          (flareCapacity > 0 && combatFrame.flares / flareCapacity <= 0.25) ||
+          (combatFrame.gunCapacity > 0 && combatFrame.gunAmmo / combatFrame.gunCapacity <= 0.25),
         siteName: currentMap() === "carrier" ? "carrier" : "runway",
         maxSpeedKt: sim.currentStallSpeedMps * mission.resupply.maxStallSpeedRatio * 1.94384,
         minHeightAglM: mission.resupply.minHeightAglM,

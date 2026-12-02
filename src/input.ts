@@ -13,6 +13,9 @@ export interface ControlFrame extends NormalizedFlightControls {
   throttle: number | undefined;
   mouseControlEnabled: boolean;
   mouseFireRequested: boolean;
+  mouseGunHeld: boolean;
+  mouseGunRequested: boolean;
+  mouseFlareRequested: boolean;
   touchFireRequested: boolean;
   freeView: {
     active: boolean;
@@ -135,6 +138,9 @@ export class KeyboardStick {
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private mouseFireRequested = false;
+  private mouseGunHeld = false;
+  private mouseGunRequested = false;
+  private mouseFlareRequested = false;
   private touchFireRequested = false;
   private touchFlareRequested = false;
   private pendingTargetCycles = 0;
@@ -150,7 +156,8 @@ export class KeyboardStick {
     mouseTarget: HTMLElement | Window = window,
     onMouseControlChange: (enabled: boolean) => void = () => {},
     touchControls?: TouchControls,
-    shouldInterceptBrowserShortcuts: () => boolean = () => true
+    shouldInterceptBrowserShortcuts: () => boolean = () => true,
+    hasMouseGun: () => boolean = () => false
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
@@ -196,7 +203,22 @@ export class KeyboardStick {
       }
     });
     mouseTarget.addEventListener("mousedown", (event) => {
-      if ((event as MouseEvent).button === 0) this.mouseFireRequested = true;
+      const e = event as MouseEvent;
+      if (hasMouseGun()) {
+        if (e.button === 0) {
+          this.mouseGunHeld = true;
+          this.mouseGunRequested = true;
+        } else if (e.button === 1) {
+          e.preventDefault();
+          this.mouseFlareRequested = true;
+        } else if (e.button === 2) {
+          this.mouseFireRequested = true;
+        }
+      } else if (e.button === 0) this.mouseFireRequested = true;
+    });
+
+    window.addEventListener("mouseup", (event) => {
+      if (event.button === 0) this.mouseGunHeld = false;
     });
 
     window.addEventListener("blur", () => {
@@ -207,6 +229,9 @@ export class KeyboardStick {
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
       this.mouseFireRequested = false;
+      this.mouseGunHeld = false;
+      this.mouseGunRequested = false;
+      this.mouseFlareRequested = false;
       this.resetFreeView();
     });
 
@@ -310,6 +335,10 @@ export class KeyboardStick {
   public sample(dt: number): ControlFrame {
     const mouseFireRequested = this.mouseFireRequested;
     this.mouseFireRequested = false;
+    const mouseGunRequested = this.mouseGunRequested;
+    this.mouseGunRequested = false;
+    const mouseFlareRequested = this.mouseFlareRequested;
+    this.mouseFlareRequested = false;
     const touchFireRequested = this.touchFireRequested;
     this.touchFireRequested = false;
     const touchFlareRequested = this.touchFlareRequested;
@@ -356,6 +385,9 @@ export class KeyboardStick {
       throttle: this.touchThrottle,
       mouseControlEnabled: this.mouseControlEnabled,
       mouseFireRequested,
+      mouseGunHeld: this.mouseGunHeld,
+      mouseGunRequested,
+      mouseFlareRequested,
       touchFireRequested,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {

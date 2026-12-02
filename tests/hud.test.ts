@@ -79,6 +79,9 @@ test("stall warning blinks red only while stalled", () => {
       }],
       flareEffects: [],
       enemyExplosions: [],
+      gunProjectiles: [],
+      gunAmmo: 100,
+      gunCapacity: 181,
       lockedTargetId: "enemy-1",
       lockProgress: 1,
       lockGuidanceChance: 0.8,
@@ -101,6 +104,7 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "LOCKED | GUIDANCE 80% | PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
+    expect(labels.some((label) => label.text.includes("GUN 100"))).toBe(true);
 
     labels.length = 0;
     const missilesInFlightFrame: CombatFrame = {

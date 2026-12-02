@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { CombatSystem } from "../src/combat";
 import {
   BTN_FLARE_DROP,
+  BTN_GUN_FIRE,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
 } from "../src/sim";
@@ -35,6 +36,64 @@ function realisticCombat(random: () => number): CombatSystem {
   combat.setGuaranteedPlayerMissileHits(false);
   return combat;
 }
+
+test("F-35 gun fires at its configured cadence, exhausts ammunition, and resupplies", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot, true, { missileCount: 4, flareCount: 5, gunRounds: 181 });
+  step(combat, snapshot, BTN_GUN_FIRE, 120);
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(126);
+  step(combat, snapshot, BTN_GUN_FIRE, 480);
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(0);
+  combat.resupply();
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(181);
+  combat.reset(snapshot, true, { missileCount: 4, flareCount: 5 });
+  step(combat, snapshot, BTN_GUN_FIRE, 120);
+  expect(combat.getFrame(snapshot).gunProjectiles).toHaveLength(0);
+});
+
+test("gun projectiles inherit aircraft velocity, travel over time, drop and slow down", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  snapshot[3] = 100;
+  combat.reset(snapshot, true, { missileCount: 0, flareCount: 0, gunRounds: 1 });
+  step(combat, snapshot, BTN_GUN_FIRE);
+  const first = combat.getFrame(snapshot).gunProjectiles[0];
+  expect(first).toBeDefined();
+  expect(first.x).toBeGreaterThan(0);
+  expect(first.z).toBeLessThan(-8);
+  expect(first.z).toBeGreaterThan(-20);
+  step(combat, snapshot, 0, 119);
+  const projectile = combat.getFrame(snapshot).gunProjectiles[0];
+  expect(projectile.x).toBeGreaterThan(80);
+  expect(projectile.y).toBeLessThan(996);
+  expect(projectile.z).toBeLessThan(-700);
+  expect(projectile.z).toBeGreaterThan(-978);
+  expect(projectile.vz).toBeGreaterThan(-970);
+});
+
+test("gun hits are swept against enemies, apply damage, and score one destruction", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  combat.reset(snapshot, true, { missileCount: 4, flareCount: 5, gunRounds: 5 });
+  combat["enemies"].push({
+    id: "test-enemy", x: 0, y: 1000, z: -100, heading: 0, state: "PATROL",
+    health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
+  });
+  const enemy = combat["enemies"][0];
+  for (let i = 0; i < 5; i++) {
+    const projectile = { x: 0, y: 1000, z: -80, vx: 0, vy: 0, vz: -970, age: 0 };
+    expect(combat["advanceGunProjectile"](projectile, 0.05, () => 0)).toBe(false);
+    if (i < 4) expect(enemy.health).toBeCloseTo(1 - (i + 1) * 0.2);
+  }
+  const frame = combat.getFrame(snapshot);
+  expect(frame.score).toBe(1);
+  expect(frame.enemyExplosions).toHaveLength(1);
+  expect(frame.hitConfirmedRemainingSec).toBeGreaterThan(0);
+});
 
 test("target lock acquires enemies in the forward cone and cycles on a press edge", () => {
   const combat = new CombatSystem();

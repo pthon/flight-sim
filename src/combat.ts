@@ -1,5 +1,6 @@
 import {
   BTN_FLARE_DROP,
+  BTN_GUN_FIRE,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
 } from "./sim";
@@ -18,6 +19,11 @@ const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
 const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
+const GUN_ROUNDS_PER_SECOND = 3300 / 60;
+const GUN_MUZZLE_SPEED_MPS = 970;
+const GUN_GRAVITY_MPS2 = 9.80665;
+const GUN_LIFETIME_SEC = 6;
+const GUN_HIT_RADIUS_M = 7;
 
 export interface CombatContact {
   id: string;
@@ -57,12 +63,25 @@ export interface CombatExplosion {
   age: number;
 }
 
+export interface CombatProjectile {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+}
+
 export interface CombatFrame {
   wave: number;
   enemies: readonly CombatContact[];
   missiles: readonly CombatMissile[];
   flareEffects: readonly CombatFlare[];
   enemyExplosions: readonly CombatExplosion[];
+  gunProjectiles: readonly CombatProjectile[];
+  gunAmmo: number;
+  gunCapacity: number;
   lockedTargetId: string | null;
   lockProgress: number;
   lockGuidanceChance: number;
@@ -82,6 +101,7 @@ export interface CombatFrame {
 export interface CombatLoadout {
   missileCount: number;
   flareCount: number;
+  gunRounds?: number;
 }
 
 interface Enemy extends CombatContact {
@@ -190,6 +210,7 @@ export class CombatSystem {
   private readonly missiles: Missile[] = [];
   private readonly flares: Flare[] = [];
   private readonly enemyExplosions: CombatExplosion[] = [];
+  private readonly gunProjectiles: CombatProjectile[] = [];
   private readonly random: () => number;
   private readonly mission: MissionConfig;
   private nextMissileId = 1;
@@ -207,6 +228,9 @@ export class CombatSystem {
   private flaresRemaining = INITIAL_FLARES;
   private initialAmmo = INITIAL_AMMO;
   private initialFlares = INITIAL_FLARES;
+  private gunAmmo = 0;
+  private initialGunAmmo = 0;
+  private gunCooldown = 0;
   private playerHealth = 3;
   private score = 0;
   private hitConfirmedRemainingSec = 0;
@@ -240,7 +264,9 @@ export class CombatSystem {
       !Number.isInteger(loadout.missileCount) ||
       loadout.missileCount < 0 ||
       !Number.isInteger(loadout.flareCount) ||
-      loadout.flareCount < 0
+      loadout.flareCount < 0 ||
+      !Number.isInteger(loadout.gunRounds ?? 0) ||
+      (loadout.gunRounds ?? 0) < 0
     ) {
       throw new RangeError("Combat loadout counts must be non-negative integers");
     }
@@ -248,6 +274,7 @@ export class CombatSystem {
     this.missiles.length = 0;
     this.flares.length = 0;
     this.enemyExplosions.length = 0;
+    this.gunProjectiles.length = 0;
     this.nextMissileId = 1;
     this.nextFlareId = 1;
     this.nextEnemyId = 1;
@@ -263,6 +290,9 @@ export class CombatSystem {
     this.initialFlares = isArmed ? loadout.flareCount : 0;
     this.ammo = this.initialAmmo;
     this.flaresRemaining = this.initialFlares;
+    this.initialGunAmmo = isArmed ? (loadout.gunRounds ?? 0) : 0;
+    this.gunAmmo = this.initialGunAmmo;
+    this.gunCooldown = 0;
     this.playerHealth = 3;
     this.score = 0;
     this.hitConfirmedRemainingSec = 0;
@@ -317,6 +347,7 @@ export class CombatSystem {
   public resupply(): boolean {
     this.ammo = this.initialAmmo;
     this.flaresRemaining = this.initialFlares;
+    this.gunAmmo = this.initialGunAmmo;
     this.lockIndex = 0;
     this.lockTargetId = null;
     this.lockProgress = 0;
@@ -358,6 +389,7 @@ export class CombatSystem {
     this.previousFlare = dropFlare;
 
     this.updateEnemies(h, snapshot, groundHeight);
+    this.updateGun(h, snapshot, (buttons & BTN_GUN_FIRE) !== 0, groundHeight);
     this.updateLock(h, snapshot);
     this.fireEnemyMissiles(snapshot);
     this.updateFlares(h);
@@ -396,6 +428,9 @@ export class CombatSystem {
       })),
       flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
+      gunProjectiles: this.gunProjectiles.map((projectile) => ({ ...projectile })),
+      gunAmmo: this.gunAmmo,
+      gunCapacity: this.initialGunAmmo,
       lockedTargetId: this.lockTargetId,
       lockProgress: this.lockProgress,
       lockGuidanceChance: this.lockTargetId
@@ -524,6 +559,100 @@ export class CombatSystem {
     });
     this.ammo--;
     this.missileLaunchCount++;
+  }
+
+  private updateGun(
+    dt: number,
+    snapshot: Float64Array,
+    firing: boolean,
+    groundHeight: (x: number, z: number) => number
+  ): void {
+    for (let i = this.gunProjectiles.length - 1; i >= 0; i--) {
+      if (!this.advanceGunProjectile(this.gunProjectiles[i], dt, groundHeight)) {
+        this.gunProjectiles.splice(i, 1);
+      }
+    }
+
+    if (!firing || this.gunAmmo <= 0) {
+      this.gunCooldown = Math.max(0, this.gunCooldown - dt);
+      return;
+    }
+    let shotTime = this.gunCooldown;
+    const forward = playerForward(snapshot);
+    while (shotTime < dt - 1e-10 && this.gunAmmo > 0) {
+      const projectile: CombatProjectile = {
+        x: snapshot[0] + forward.x * 8,
+        y: snapshot[1] + forward.y * 8,
+        z: snapshot[2] + forward.z * 8,
+        vx: snapshot[3] + forward.x * GUN_MUZZLE_SPEED_MPS,
+        vy: snapshot[4] + forward.y * GUN_MUZZLE_SPEED_MPS,
+        vz: snapshot[5] + forward.z * GUN_MUZZLE_SPEED_MPS,
+        age: 0,
+      };
+      this.gunAmmo--;
+      if (this.advanceGunProjectile(projectile, dt - shotTime, groundHeight)) {
+        this.gunProjectiles.push(projectile);
+      }
+      shotTime += 1 / GUN_ROUNDS_PER_SECOND;
+    }
+    this.gunCooldown = Math.max(0, shotTime - dt);
+  }
+
+  private advanceGunProjectile(
+    projectile: CombatProjectile,
+    dt: number,
+    groundHeight: (x: number, z: number) => number
+  ): boolean {
+    const startX = projectile.x;
+    const startY = projectile.y;
+    const startZ = projectile.z;
+    const speed = Math.hypot(projectile.vx, projectile.vy, projectile.vz);
+    const density = 1.225 * Math.exp(-Math.max(0, projectile.y) / 8500);
+    const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / 0.223;
+    const accelerationX = -drag * speed * projectile.vx;
+    const accelerationY = -GUN_GRAVITY_MPS2 - drag * speed * projectile.vy;
+    const accelerationZ = -drag * speed * projectile.vz;
+    projectile.x += projectile.vx * dt + 0.5 * accelerationX * dt * dt;
+    projectile.y += projectile.vy * dt + 0.5 * accelerationY * dt * dt;
+    projectile.z += projectile.vz * dt + 0.5 * accelerationZ * dt * dt;
+    projectile.vx += accelerationX * dt;
+    projectile.vy += accelerationY * dt;
+    projectile.vz += accelerationZ * dt;
+    projectile.age += dt;
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0) continue;
+      const x = startX - (enemy.x - enemy.vx * dt);
+      const y = startY - (enemy.y - enemy.vy * dt);
+      const z = startZ - (enemy.z - enemy.vz * dt);
+      const dx = projectile.x - startX - enemy.vx * dt;
+      const dy = projectile.y - startY - enemy.vy * dt;
+      const dz = projectile.z - startZ - enemy.vz * dt;
+      const lengthSquared = dx * dx + dy * dy + dz * dz;
+      const t = lengthSquared > 0
+        ? Math.max(0, Math.min(1, -(x * dx + y * dy + z * dz) / lengthSquared))
+        : 0;
+      if (Math.hypot(x + t * dx, y + t * dy, z + t * dz) <= GUN_HIT_RADIUS_M) {
+        enemy.health = Math.max(0, enemy.health - 0.2);
+        this.hitConfirmedRemainingSec = 2.5;
+        if (enemy.health <= 0.000001) this.destroyEnemy(enemy);
+        return false;
+      }
+    }
+    return projectile.age < GUN_LIFETIME_SEC &&
+      projectile.y > groundHeight(projectile.x, projectile.z);
+  }
+
+  private destroyEnemy(enemy: Enemy): void {
+    enemy.health = 0;
+    this.score++;
+    this.hitConfirmedRemainingSec = 2.5;
+    this.enemyExplosions.push({
+      id: `enemy-explosion-${this.nextExplosionId++}`,
+      x: enemy.x,
+      y: enemy.y,
+      z: enemy.z,
+      age: 0,
+    });
   }
 
   private dropFlare(snapshot: Float64Array): void {
@@ -868,16 +997,7 @@ export class CombatSystem {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
           if (enemy && enemy.health > 0) {
-            enemy.health = 0;
-            this.score++;
-            this.hitConfirmedRemainingSec = 2.5;
-            this.enemyExplosions.push({
-              id: `enemy-explosion-${this.nextExplosionId++}`,
-              x: enemy.x,
-              y: enemy.y,
-              z: enemy.z,
-              age: 0,
-            });
+            this.destroyEnemy(enemy);
           }
         } else if (missile.targetId === "player") {
           this.playerHealth = Math.max(0, this.playerHealth - 1);

@@ -67,6 +67,12 @@ const soundRegistry = {
     cooldownMs: 100,
     maxConcurrent: 1,
   },
+  gun_fire: {
+    file: "audio/GAU22A_fire_1p.wav",
+    baseVolume: 0.8,
+    bus: "effects",
+    loop: true,
+  },
   enemy_flyby_mid: {
     file: "audio/fighter-jet-overhead.mp3",
     baseVolume: 0.5,

@@ -294,6 +294,50 @@ test("left-click missile fire is queued as a one-shot request", () => {
   }
 });
 
+test("F-35 mouse buttons map to a held gun, a missile, and a flare", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const windowHandlers = new Map<string, (event: MouseEvent) => void>();
+  const canvasHandlers = new Map<string, (event: MouseEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: MouseEvent) => void) =>
+      windowHandlers.set(name, handler) },
+  });
+  const canvas = {
+    addEventListener: (name: string, handler: (event: MouseEvent) => void) =>
+      canvasHandlers.set(name, handler),
+  } as unknown as HTMLElement;
+  let gunAircraft = true;
+  let prevented = false;
+  const mouse = (button: number) => ({
+    button, preventDefault() { prevented = true; },
+  } as MouseEvent);
+  try {
+    const stick = new KeyboardStick(undefined, canvas, undefined, undefined, undefined, () => gunAircraft);
+    canvasHandlers.get("mousedown")?.(mouse(0));
+    let frame = stick.sample(0);
+    expect(frame.mouseGunHeld).toBe(true);
+    expect(frame.mouseGunRequested).toBe(true);
+    expect(frame.mouseFireRequested).toBe(false);
+    expect(stick.sample(0).mouseGunRequested).toBe(false);
+    windowHandlers.get("mouseup")?.(mouse(0));
+    expect(stick.sample(0).mouseGunHeld).toBe(false);
+    canvasHandlers.get("mousedown")?.(mouse(2));
+    canvasHandlers.get("mousedown")?.(mouse(1));
+    frame = stick.sample(0);
+    expect(frame.mouseFireRequested).toBe(true);
+    expect(frame.mouseFlareRequested).toBe(true);
+    expect(prevented).toBe(true);
+    expect(stick.sample(0).mouseFlareRequested).toBe(false);
+    gunAircraft = false;
+    canvasHandlers.get("mousedown")?.(mouse(0));
+    expect(stick.sample(0).mouseFireRequested).toBe(true);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("WASD and arrows control the aircraft, not the camera, while Space is held", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   const handlers = new Map<string, (event: { code: string; preventDefault(): void }) => void>();

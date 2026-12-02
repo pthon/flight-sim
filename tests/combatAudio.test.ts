@@ -39,13 +39,15 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
       (error) => errors.push(error),
       new AudioManager(() => now)
     );
-    const [incoming, lock, launch, nearMiss, flare, midFlyby, closeFlyby] = FakeAudio.tracks;
+    const [incoming, lock, launch, nearMiss, flare, gun, midFlyby, closeFlyby] = FakeAudio.tracks;
     expect(incoming.url).toEndWith("audio/warning-beeping-sound.mp3");
     expect(incoming.loop).toBe(true);
     expect(lock.url).toEndWith("audio/alert.mp3");
     expect(launch.url).toEndWith("audio/missile-launch-blast.mp3");
     expect(nearMiss.url).toEndWith("audio/missile-near-miss-sound.mp3");
     expect(flare.url).toEndWith("audio/flare.mp3");
+    expect(gun.url).toEndWith("audio/GAU22A_fire_1p.wav");
+    expect(gun.loop).toBe(true);
     expect(midFlyby.url).toEndWith("audio/fighter-jet-overhead.mp3");
     expect(closeFlyby.url).toEndWith("audio/f-106-fly-by-loud.mp3");
 
@@ -54,6 +56,11 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
     sound.playMissileLaunch();
     sound.playMissileNearMiss();
     sound.playFlare();
+    sound.setGunFiring(true);
+    sound.setGunFiring(true);
+    expect(gun.plays).toBe(1);
+    sound.setGunFiring(false);
+    expect(gun.pauses).toBe(1);
     expect([incoming.plays, lock.plays, launch.plays, nearMiss.plays, flare.plays]).toEqual([1, 1, 1, 1, 1]);
     const snapshot = new Float64Array(16);
     const enemy = (x: number) => ({
