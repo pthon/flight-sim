@@ -17,6 +17,8 @@ export interface ControlFrame extends NormalizedFlightControls {
   mouseGunRequested: boolean;
   mouseFlareRequested: boolean;
   touchFireRequested: boolean;
+  touchGunHeld: boolean;
+  touchGunRequested: boolean;
   freeView: {
     active: boolean;
     yaw: number;
@@ -142,6 +144,8 @@ export class KeyboardStick {
   private mouseGunRequested = false;
   private mouseFlareRequested = false;
   private touchFireRequested = false;
+  private touchGunHeld = false;
+  private touchGunRequested = false;
   private touchFlareRequested = false;
   private pendingTargetCycles = 0;
   private previousCyclePressed = false;
@@ -232,6 +236,7 @@ export class KeyboardStick {
       this.mouseGunHeld = false;
       this.mouseGunRequested = false;
       this.mouseFlareRequested = false;
+      this.cancelTouchGun();
       this.resetFreeView();
     });
 
@@ -296,6 +301,16 @@ export class KeyboardStick {
     this.touchFireRequested = true;
   }
 
+  public setTouchGunFiring(firing: boolean): void {
+    if (firing && !this.touchGunHeld) this.touchGunRequested = true;
+    this.touchGunHeld = firing;
+  }
+
+  public cancelTouchGun(): void {
+    this.touchGunHeld = false;
+    this.touchGunRequested = false;
+  }
+
   public requestTargetCycle(): void {
     this.pendingTargetCycles++;
   }
@@ -341,6 +356,8 @@ export class KeyboardStick {
     this.mouseFlareRequested = false;
     const touchFireRequested = this.touchFireRequested;
     this.touchFireRequested = false;
+    const touchGunRequested = this.touchGunRequested;
+    this.touchGunRequested = false;
     const touchFlareRequested = this.touchFlareRequested;
     this.touchFlareRequested = false;
     const rollL = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
@@ -389,6 +406,8 @@ export class KeyboardStick {
       mouseGunRequested,
       mouseFlareRequested,
       touchFireRequested,
+      touchGunHeld: this.touchGunHeld,
+      touchGunRequested,
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,

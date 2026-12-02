@@ -371,6 +371,14 @@
           touch-action: manipulation;
         }
 
+        #touch-actions button[hidden] {
+          display: none;
+        }
+
+        #touch-actions #mobile-gun-btn {
+          touch-action: none;
+        }
+
         #mobile-fullscreen-btn svg {
           display: block;
           width: 22px;
@@ -490,6 +498,7 @@
           <button id="mobile-target-btn" type="button" aria-label="Cycle target" title="Cycle target">TGT</button>
           <button id="mobile-fire-btn" type="button" aria-label="Fire locked missile" title="Fire locked missile">FIRE</button>
           <button id="mobile-flare-btn" type="button" aria-label="Drop flare" title="Drop flare">FL</button>
+          <button id="mobile-gun-btn" type="button" aria-label="Hold to fire gun" title="Hold to fire gun" hidden>GUN</button>
           <label id="touch-throttle-control" for="touch-throttle">
             THR
             <input id="touch-throttle" type="range" min="-100" max="100" step="1" value="0" aria-label="Throttle and airbrake" />

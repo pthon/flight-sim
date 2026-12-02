@@ -229,6 +229,35 @@ test("touch fire requests one missile shot", () => {
   }
 });
 
+test("touch gun holds fire, preserves quick taps, and cancels safely", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const handlers = new Map<string, () => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: () => void) => handlers.set(name, handler) },
+  });
+  try {
+    const stick = new KeyboardStick();
+    stick.setTouchGunFiring(true);
+    expect(stick.sample(0)).toMatchObject({ touchGunHeld: true, touchGunRequested: true });
+    expect(stick.sample(0)).toMatchObject({ touchGunHeld: true, touchGunRequested: false });
+    stick.setTouchGunFiring(false);
+    expect(stick.sample(0).touchGunHeld).toBe(false);
+    stick.setTouchGunFiring(true);
+    stick.setTouchGunFiring(false);
+    expect(stick.sample(0)).toMatchObject({ touchGunHeld: false, touchGunRequested: true });
+    stick.setTouchGunFiring(true);
+    stick.cancelTouchGun();
+    expect(stick.sample(0)).toMatchObject({ touchGunHeld: false, touchGunRequested: false });
+    stick.setTouchGunFiring(true);
+    handlers.get("blur")?.();
+    expect(stick.sample(0)).toMatchObject({ touchGunHeld: false, touchGunRequested: false });
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("touch target cycles survive render frames and produce separate fixed-step presses", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {

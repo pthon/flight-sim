@@ -71,6 +71,7 @@ const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const radioBtn = document.getElementById("radio-btn") as HTMLButtonElement;
 const mobileAudioBtn = document.getElementById("mobile-audio-btn") as HTMLButtonElement;
 const mobileFireBtn = document.getElementById("mobile-fire-btn") as HTMLButtonElement;
+const mobileGunBtn = document.getElementById("mobile-gun-btn") as HTMLButtonElement;
 const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
 const mobileTargetBtn = document.getElementById("mobile-target-btn") as HTMLButtonElement;
 const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
@@ -328,12 +329,26 @@ async function start(): Promise<void> {
   previous.set(sim.snapshot);
   const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
   let syncTouchThrottle = (_value: number): void => { };
+  let touchGunPointerId: number | undefined;
+
+  function cancelTouchGun(): void {
+    const pointerId = touchGunPointerId;
+    touchGunPointerId = undefined;
+    stick.cancelTouchGun();
+    pendingTouchGunFire = false;
+    if (pointerId !== undefined && mobileGunBtn.hasPointerCapture(pointerId)) {
+      mobileGunBtn.releasePointerCapture(pointerId);
+    }
+  }
 
   function resetFlight(): void {
     if (!validateSelection()) return;
+    cancelTouchGun();
+    pendingGunFire = false;
     explosionAudio.stop();
     const aircraft = configs[currentPreset()];
     const loadout = getCombatLoadout(aircraft);
+    mobileGunBtn.hidden = (loadout.gunRounds ?? 0) <= 0;
     sim.setAircraft(
       aircraft.physics,
       currentStartMode(),
@@ -373,6 +388,7 @@ async function start(): Promise<void> {
   function triggerCrash(): void {
     if (crashed) return;
     crashed = true;
+    cancelTouchGun();
     setFlightUnloadGuard(false);
     renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
     explosionAudio.play();
@@ -406,6 +422,26 @@ async function start(): Promise<void> {
     showError
   );
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
+  mobileGunBtn.hidden = (initialLoadout.gunRounds ?? 0) <= 0;
+  mobileGunBtn.addEventListener("pointerdown", (event) => {
+    if (touchGunPointerId !== undefined || crashed || pausedAt !== undefined || mobileGunBtn.hidden) return;
+    event.preventDefault();
+    mobileGunBtn.setPointerCapture(event.pointerId);
+    touchGunPointerId = event.pointerId;
+    stick.setTouchGunFiring(true);
+    if (combat.getFrame(sim.snapshot).gunAmmo > 0) combatAudio.setGunFiring(true);
+  });
+  mobileGunBtn.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== touchGunPointerId) return;
+    touchGunPointerId = undefined;
+    stick.setTouchGunFiring(false);
+  });
+  for (const type of ["pointercancel", "lostpointercapture"] as const) {
+    mobileGunBtn.addEventListener(type, (event) => {
+      if (event.pointerId === touchGunPointerId) cancelTouchGun();
+    });
+  }
+  window.addEventListener("blur", cancelTouchGun);
   if (isTouchDevice) {
     touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
     stick.setTouchThrottle(sim.snapshot[14]);
@@ -558,6 +594,7 @@ async function start(): Promise<void> {
           lastTime = now;
         }
         stick.sample(0.001);
+        cancelTouchGun();
         stick.resetTargetCycles();
         pendingMissileFire = false;
         pendingGunFire = false;
@@ -720,6 +757,7 @@ async function start(): Promise<void> {
   let lastTime = performance.now();
   let pendingMissileFire = false;
   let pendingGunFire = false;
+  let pendingTouchGunFire = false;
   let pendingMouseFlare = false;
 
   function frame(now: number): void {
@@ -730,6 +768,7 @@ async function start(): Promise<void> {
       stick.resetTargetCycles();
       pendingMissileFire = false;
       pendingGunFire = false;
+      pendingTouchGunFire = false;
       pendingMouseFlare = false;
       combatAudio.setGunFiring(false);
       requestAnimationFrame(frame);
@@ -740,6 +779,7 @@ async function start(): Promise<void> {
     const ctrl = stick.sample(rawDt);
     pendingMissileFire ||= ctrl.mouseFireRequested || ctrl.touchFireRequested;
     pendingGunFire ||= ctrl.mouseGunRequested;
+    pendingTouchGunFire ||= ctrl.touchGunRequested;
     pendingMouseFlare ||= ctrl.mouseFlareRequested;
     while (accumulator >= fixedDt) {
       if (!crashed) {
@@ -752,7 +792,7 @@ async function start(): Promise<void> {
         const combatButtons = stick.consumeTargetCycle(
           ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0) |
           (pendingMouseFlare ? BTN_FLARE_DROP : 0) |
-          ((ctrl.mouseGunHeld || pendingGunFire) ? BTN_GUN_FIRE : 0)
+          ((ctrl.mouseGunHeld || ctrl.touchGunHeld || pendingGunFire || pendingTouchGunFire) ? BTN_GUN_FIRE : 0)
         );
         combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
         const aircraft = configs[currentPreset()];
@@ -781,6 +821,7 @@ async function start(): Promise<void> {
         }
         pendingMissileFire = false;
         pendingGunFire = false;
+        pendingTouchGunFire = false;
         pendingMouseFlare = false;
         const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
         const contact = crashDetector.check(
@@ -799,6 +840,7 @@ async function start(): Promise<void> {
     if (crashed) {
       pendingMissileFire = false;
       pendingGunFire = false;
+      pendingTouchGunFire = false;
       pendingMouseFlare = false;
       stick.resetTargetCycles();
     }
@@ -806,7 +848,7 @@ async function start(): Promise<void> {
     const combatFrame = combat.getFrame(sim.snapshot);
     combatAudio.setGunFiring(
       !crashed && currentPreset() === "f35a" &&
-      ((ctrl.mouseGunHeld && combatFrame.gunAmmo > 0) ||
+      (((ctrl.mouseGunHeld || ctrl.touchGunHeld) && combatFrame.gunAmmo > 0) ||
         combatFrame.gunAmmo < previousCombatAudioFrame.gunAmmo)
     );
     if (combatFrame.wave > previousCombatAudioFrame.wave) {
