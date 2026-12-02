@@ -84,6 +84,35 @@ function createRippleFlameMaterial(color: number, opacity: number): THREE.Shader
   });
 }
 
+function findWingVaporAnchors(model: THREE.Object3D, root: THREE.Object3D, bounds: THREE.Box3): THREE.Vector3[] {
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const inverseRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const localMatrix = new THREE.Matrix4();
+  const vertex = new THREE.Vector3();
+  const sums = [new THREE.Vector3(), new THREE.Vector3()];
+  const counts = [0, 0];
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const positions = object.geometry.getAttribute("position");
+    if (!positions) return;
+    localMatrix.multiplyMatrices(inverseRoot, object.matrixWorld);
+    for (let i = 0; i < positions.count; i++) {
+      vertex.fromBufferAttribute(positions, i).applyMatrix4(localMatrix);
+      const spanFraction = (vertex.x - center.x) / (size.x * 0.5);
+      if (Math.abs(spanFraction) < 0.84 || Math.abs(spanFraction) > 0.94 ||
+          Math.abs(vertex.y - center.y) > size.y * 0.3) continue;
+      const side = spanFraction < 0 ? 0 : 1;
+      sums[side].add(vertex);
+      counts[side]++;
+    }
+  });
+  return sums.map((sum, i) => counts[i] > 0
+    ? sum.multiplyScalar(1 / counts[i]).add(new THREE.Vector3(0, size.y * 0.02, 0))
+    : new THREE.Vector3(center.x + (i === 0 ? -1 : 1) * size.x * 0.45,
+      center.y, center.z + size.z * 0.2));
+}
+
 export class AircraftRig {
   public readonly root = new THREE.Group();
 
@@ -105,6 +134,11 @@ export class AircraftRig {
   private f35Afterburner = false;
   private activePreset: AircraftPresetId | null = null;
   private targetMaxDimensionMeters = 18.9;
+  private vaporBounds = new THREE.Box3(
+    new THREE.Vector3(-6, -1.4, -7),
+    new THREE.Vector3(6, 1.4, 7)
+  );
+  private vaporAnchors = [new THREE.Vector3(-6, 0, 1.5), new THREE.Vector3(6, 0, 1.5)];
 
   private elevL?: THREE.Object3D;
   private elevR?: THREE.Object3D;
@@ -382,6 +416,13 @@ export class AircraftRig {
     this.activePreset = config.id;
     this.targetMaxDimensionMeters = config.targetMaxDimensionMeters;
     this.placeholder.scale.setScalar(config.targetMaxDimensionMeters / 14);
+    const scale = config.targetMaxDimensionMeters / 14;
+    this.vaporBounds.set(
+      new THREE.Vector3(-6 * scale, -1.4 * scale, -7 * scale),
+      new THREE.Vector3(6 * scale, 1.4 * scale, 7 * scale)
+    );
+    this.vaporAnchors[0].set(-6 * scale, 0, 1.5 * scale);
+    this.vaporAnchors[1].set(6 * scale, 0, 1.5 * scale);
     this.placeholder.visible = true;
     if (this.loadedGroup) this.root.remove(this.loadedGroup);
     if (this.missileRack) this.root.remove(this.missileRack);
@@ -409,8 +450,24 @@ export class AircraftRig {
     this.missileRack = missileRack;
     this.bindControlSurfaces(model);
     this.placeholder.visible = false;
+    this.vaporBounds.setFromObject(model);
     this.root.add(model);
+    this.root.updateWorldMatrix(true, true);
+    const fallbackAnchors = findWingVaporAnchors(model, this.root, this.vaporBounds);
+    for (let i = 0; i < 2; i++) {
+      const namedAnchor = model.getObjectByName(i === 0 ? "Wingtip_L" : "Wingtip_R");
+      if (namedAnchor) {
+        namedAnchor.getWorldPosition(this.vaporAnchors[i]);
+        this.root.worldToLocal(this.vaporAnchors[i]);
+      } else {
+        this.vaporAnchors[i].copy(fallbackAnchors[i]);
+      }
+    }
     if (missileRack) this.root.add(missileRack);
+  }
+
+  public getVaporGeometry(): { bounds: THREE.Box3; left: THREE.Vector3; right: THREE.Vector3 } {
+    return { bounds: this.vaporBounds, left: this.vaporAnchors[0], right: this.vaporAnchors[1] };
   }
 
   public updateVisuals(

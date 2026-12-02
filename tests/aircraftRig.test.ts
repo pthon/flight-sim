@@ -2,6 +2,51 @@ import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { AircraftRig } from "../src/aircraftRig";
 
+test("vapor anchors use model-local bounds or named wingtips after moving the aircraft", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  delete config.missiles;
+  const rig = new AircraftRig();
+  const model = new THREE.Group();
+  model.add(new THREE.Mesh(new THREE.BoxGeometry(12, 4, 20)));
+  const left = new THREE.Object3D();
+  left.name = "Wingtip_L";
+  left.position.set(-5, 1, 2);
+  model.add(left);
+  rig["loadModel"] = async () => model;
+  rig.root.position.set(1000, 500, -200);
+  rig.root.rotation.y = Math.PI / 2;
+  await rig.setPreset(config);
+  const geometry = rig.getVaporGeometry();
+  expect(geometry.bounds.getSize(new THREE.Vector3()).toArray()).toEqual([12, 4, 20]);
+  expect(geometry.left.x).toBeCloseTo(-5);
+  expect(geometry.left.y).toBeCloseTo(1);
+  expect(geometry.left.z).toBeCloseTo(2);
+  expect(geometry.right.x).toBeCloseTo(5.4);
+  expect(geometry.right.z).toBeCloseTo(4);
+});
+
+test("fallback vapor anchors follow swept wing geometry instead of the fuselage center", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  delete config.missiles;
+  const rig = new AircraftRig();
+  const model = new THREE.Group();
+  model.add(new THREE.Mesh(new THREE.BoxGeometry(12, 4, 20)));
+  const wings = new THREE.BufferGeometry();
+  wings.setAttribute("position", new THREE.Float32BufferAttribute([
+    -5.3, 0, 3, -5.4, 0, 5, -5.2, 0, 4,
+    5.3, 0, 3, 5.4, 0, 5, 5.2, 0, 4,
+  ], 3));
+  model.add(new THREE.Mesh(wings));
+  rig["loadModel"] = async () => model;
+  await rig.setPreset(config);
+  const { left, right } = rig.getVaporGeometry();
+  expect(left.x).toBeCloseTo(-5.3);
+  expect(right.x).toBeCloseTo(5.3);
+  expect(left.z).toBeCloseTo(4);
+  expect(right.z).toBeCloseTo(4);
+  expect(left.y).toBeCloseTo(0.08);
+});
+
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   const rig = new AircraftRig();

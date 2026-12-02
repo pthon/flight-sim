@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FlightVapor } from "./flightVapor";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
@@ -119,6 +120,7 @@ export class FlightRenderer {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private rig: AircraftRig;
+  private vapor: FlightVapor;
   private ocean: Water;
   private sky: Sky;
   private sunLight: THREE.DirectionalLight;
@@ -203,7 +205,10 @@ export class FlightRenderer {
     this.mapCtrl.onTimeOfDay(this.sceneHour);
 
     this.rig = new AircraftRig();
-    this.scene.add(this.rig.root, this.explosion.group, this.combatVisuals.group);
+    this.vapor = new FlightVapor(this.rig.root);
+    const vaporGeometry = this.rig.getVaporGeometry();
+    this.vapor.configure(vaporGeometry.bounds, vaporGeometry.left, vaporGeometry.right);
+    this.scene.add(this.rig.root, this.vapor.trail, this.explosion.group, this.combatVisuals.group);
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -213,7 +218,16 @@ export class FlightRenderer {
   }
 
   public async setAircraftPreset(preset: AircraftPresetId): Promise<void> {
-    await this.rig.setPreset(this.configs[preset]);
+    const pending = this.rig.setPreset(this.configs[preset]);
+    let geometry = this.rig.getVaporGeometry();
+    this.vapor.configure(geometry.bounds, geometry.left, geometry.right);
+    await pending;
+    geometry = this.rig.getVaporGeometry();
+    this.vapor.configure(geometry.bounds, geometry.left, geometry.right);
+  }
+
+  public setVaporEnabled(enabled: boolean): void {
+    this.vapor.setEnabled(enabled);
   }
 
   public async loadCombatAircraft(): Promise<void> {
@@ -251,6 +265,7 @@ export class FlightRenderer {
 
   public startCrash(snap: Float64Array, aircraftSize: number): void {
     this.crashed = true;
+    this.vapor.reset();
     this.rig.root.visible = false;
     this.explosion.start(snap[0], snap[1], snap[2], aircraftSize);
     this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
@@ -263,6 +278,7 @@ export class FlightRenderer {
 
   public resetCrash(): void {
     this.crashed = false;
+    this.vapor.reset();
     this.rig.root.visible = true;
     this.explosion.reset();
   }
@@ -288,6 +304,7 @@ export class FlightRenderer {
 
   public async setMapPreset(preset: MapPresetId): Promise<void> {
     this.mapPreset = preset;
+    if (preset === "moon") this.vapor.reset();
     await this.mapCtrl.setMap(preset, this.sceneHour);
     this.sceneCtrl.applyTimeOfDay(this.sceneHour, preset === "moon");
   }
@@ -333,6 +350,10 @@ export class FlightRenderer {
     this.rig.root.position.set(x, y, z);
     this.rig.root.quaternion.copy(this.tmpQuat);
     this.rig.updateVisuals(pitch, roll, yaw, throttleEff, frameDelta);
+    if (!this.crashed) {
+      this.vapor.update(frameDelta, renderSnap[11], renderSnap[13], y,
+        this.mapPreset !== "moon", this.renderer.domElement.height);
+    }
     if (combat) {
       this.combatVisuals.update(combat, this.camera, frameDelta);
       this.rig.setMissilesRemaining(combat.ammo);

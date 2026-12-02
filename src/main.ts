@@ -67,6 +67,7 @@ const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLBu
 const playerGuidanceEl = document.getElementById("player-guidance") as HTMLSelectElement;
 const enemyGuidanceEl = document.getElementById("enemy-guidance") as HTMLSelectElement;
 const gunHitRadiusEl = document.getElementById("gun-hit-radius") as HTMLSelectElement;
+const vaporEffectsBtn = document.getElementById("vapor-effects-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
 const audioBtn = document.getElementById("audio-btn") as HTMLButtonElement;
 const radioBtn = document.getElementById("radio-btn") as HTMLButtonElement;
@@ -693,6 +694,13 @@ async function start(): Promise<void> {
     }
     sceneUpdateInterval = value;
     setStatus("");
+  });
+  let vaporEffectsEnabled = true;
+  vaporEffectsBtn.addEventListener("click", () => {
+    vaporEffectsEnabled = !vaporEffectsEnabled;
+    renderer.setVaporEnabled(vaporEffectsEnabled);
+    vaporEffectsBtn.textContent = `Vapor effects: ${vaporEffectsEnabled ? "On" : "Off"}`;
+    vaporEffectsBtn.setAttribute("aria-pressed", String(vaporEffectsEnabled));
   });
   mapSelectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
