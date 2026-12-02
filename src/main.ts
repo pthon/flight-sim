@@ -37,6 +37,8 @@ interface FullscreenElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
+const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35a";
+
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElement;
@@ -92,7 +94,7 @@ if (!window.matchMedia("(pointer: coarse)").matches) {
 }
 
 function currentPreset(): AircraftPresetId {
-  return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? "f22";
+  return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? DEFAULT_AIRCRAFT_PRESET;
 }
 
 function currentStartMode(): StartMode {
@@ -210,7 +212,7 @@ async function start(): Promise<void> {
       return option;
     })
   );
-  selectEl.value = "f22";
+  selectEl.value = DEFAULT_AIRCRAFT_PRESET;
 
   let lastValidAircraft = currentPreset();
   let lastValidStartMode = currentStartMode();
@@ -238,7 +240,7 @@ async function start(): Promise<void> {
     lastValidMap = currentMap();
   }
 
-  const initialAircraft = configs.f22;
+  const initialAircraft = configs[currentPreset()];
   const initialLoadout = getCombatLoadout(initialAircraft);
   const sim = new FlightSim(initialAircraft.physics, currentStartMode());
   const mission = DEFAULT_MISSION;

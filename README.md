@@ -8,7 +8,7 @@ Launch off an aircraft carrier in an F-35, lock on to incoming hostiles, and tea
 
 ---
 
-A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-22, B-52, and B-2 aircraft presets.
+A browser-based flight-simulation prototype with a fixed-step 6DOF flight model, keyboard controls, a Three.js chase camera, and a canvas HUD. It includes F-35A (default), F-22, B-52, B-2, and SR-71 aircraft presets.
 
 Each session starts at a random hour from 0 to 23. The scene clock advances at the configured timerate (default: two in-game hours per real minute), and time and lighting refresh every 0.3 seconds by default. Set the current hour, timerate, and scene update interval (minimum 0.01 seconds) in the Graphics menu. Choose an ocean, island, Manhattan-inspired city, moon, or aircraft-carrier map. The carrier map is the default, and environments can be switched while flying. A 2,500 m runway is available on the ocean, island, city, and moon maps; the carrier map loads the Gerald R. Ford model. Ground starts are limited to launch sites supported by the selected aircraft. The F-22 and F-35A temporarily allow carrier starts; other aircraft are runway-only. Airborne starts can use any map. Set `SIMULATION_FEATURES.enforceLaunchCompatibility` in `src/features.ts` to enable or bypass launch restrictions. Terrain, buildings, and water can be struck; lunar gravity and atmosphere still use the Earth flight model.
 
