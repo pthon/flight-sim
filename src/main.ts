@@ -9,6 +9,7 @@ import { CombatSystem } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
+import { setFlightUnloadGuard } from "./flightUnloadGuard";
 import { KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
@@ -348,6 +349,7 @@ async function start(): Promise<void> {
     previous.set(sim.snapshot);
     crashDetector.reset(sim.snapshot);
     crashed = false;
+    setFlightUnloadGuard(true);
     renderer.resetCrash();
     crashOverlay.classList.remove("active");
     crashOverlay.setAttribute("aria-hidden", "true");
@@ -363,6 +365,7 @@ async function start(): Promise<void> {
   function triggerCrash(): void {
     if (crashed) return;
     crashed = true;
+    setFlightUnloadGuard(false);
     renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
     explosionAudio.play();
     crashOverlay.classList.add("active");
@@ -829,6 +832,7 @@ async function start(): Promise<void> {
         sim.isCarrierCatapultReady
       );
     }
+    setFlightUnloadGuard(true);
     requestAnimationFrame(frame);
   }
 

@@ -48,7 +48,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - On equipped aircraft, afterburner engages automatically above 80% throttle and burns fuel at a greatly increased rate.
 - **T / F / G**: cycle target, fire a missile at a locked target, and release a flare (F-22 and F-35A). Left-click also fires.
 - **Mobile landscape**: use the left thumbstick for pitch and roll, and the throttle slider (negative values deploy airbrakes; values above 80% engage afterburner on equipped aircraft). **TGT** cycles targets; **FIRE** launches a missile and **FL** drops a flare. The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.
-- Browser navigation, refresh, zoom, context-menu, and selection shortcuts are suppressed during desktop play, except **Ctrl+W**, which remains available to close the tab.
+- Browser keyboard shortcuts remain available; leaving or refreshing during an active flight prompts for confirmation when supported by the browser. Context menus, dragging, selection, and mouse-wheel scrolling are suppressed during desktop play.
 - **R**: reset the selected aircraft
 - **Hold Space and move the mouse**: orbit the camera. Release Space to return to the selected rear or front view. Flight controls remain active during free view.
 - **M** or **Mouse control** in Settings toggles mouse pitch/roll control. When enabled, move the mouse to steer; faster movement gives more input. The help panel shows when mouse control is enabled. Mouse input is normalized and combined with keyboard controls; it does not control yaw. Left clicks do not toggle mouse control.

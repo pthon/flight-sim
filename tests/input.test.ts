@@ -24,24 +24,63 @@ test("Page Up and Page Down control yaw like Q and E", () => {
   expect(getYawInput(new Set(["PageDown"]))).toBe(-1);
 });
 
-test("desktop browser shortcuts are suppressed except Ctrl+W", () => {
+test("modified browser shortcuts are distinguished from flight controls", () => {
   const shortcut = (
     code: string,
-    modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean } = {}
+    modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean } = {}
   ) => isBrowserShortcut({
     code,
     ctrlKey: modifiers.ctrlKey ?? false,
     altKey: modifiers.altKey ?? false,
     shiftKey: modifiers.shiftKey ?? false,
+    metaKey: modifiers.metaKey ?? false,
   });
 
-  expect(shortcut("Escape")).toBe(true);
-  expect(shortcut("CapsLock")).toBe(true);
+  expect(shortcut("F11")).toBe(false);
   expect(shortcut("KeyR", { ctrlKey: true })).toBe(true);
   expect(shortcut("ArrowLeft", { altKey: true })).toBe(true);
+  expect(shortcut("KeyR", { metaKey: true })).toBe(true);
   expect(shortcut("KeyW", { ctrlKey: true })).toBe(false);
   expect(shortcut("KeyW", { ctrlKey: true, shiftKey: true })).toBe(true);
   expect(shortcut("ShiftLeft")).toBe(false);
+});
+
+test("browser shortcuts are not prevented or interpreted as flight controls", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const handlers = new Map<string, (event: KeyboardEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
+      handlers.set(name, handler) },
+  });
+  let resets = 0;
+  const key = (code: string, modifiers: Partial<KeyboardEvent> = {}) => {
+    let prevented = false;
+    handlers.get("keydown")?.({
+      code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false,
+      ...modifiers,
+      preventDefault() { prevented = true; },
+    } as KeyboardEvent);
+    return prevented;
+  };
+  try {
+    const stick = new KeyboardStick(() => resets++);
+    expect(key("F11")).toBe(false);
+    expect(key("F5")).toBe(false);
+    expect(key("KeyR", { ctrlKey: true })).toBe(false);
+    expect(key("ArrowLeft", { altKey: true })).toBe(false);
+    expect(key("KeyM", { metaKey: true })).toBe(false);
+    expect(resets).toBe(0);
+    expect(stick.sample(1).roll).toBe(0);
+    expect(stick.sample(0).mouseControlEnabled).toBe(false);
+    expect(key("ArrowLeft")).toBe(true);
+    expect(stick.sample(1).roll).toBeLessThan(0);
+    expect(key("KeyR")).toBe(false);
+    expect(resets).toBe(1);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("T, F, and G map to target cycle, missile fire, and flare buttons", () => {

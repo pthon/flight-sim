@@ -31,36 +31,21 @@ const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
 const TOUCH_STICK_RADIUS = 54;
 
 export function isBrowserShortcut(
-  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey">
+  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">
 ): boolean {
   if (
     event.ctrlKey &&
     event.code === "KeyW" &&
     !event.altKey &&
-    !event.shiftKey
+    !event.shiftKey &&
+    !event.metaKey
   ) {
     return false;
   }
-  if (["Escape", "CapsLock", "F5", "F11", "F12"].includes(event.code)) return true;
-  if (
-    event.altKey &&
-    ["ArrowLeft", "ArrowRight", "Home"].includes(event.code)
-  ) {
-    return true;
-  }
-  if (event.shiftKey && ["Tab", "F10"].includes(event.code)) return true;
-  if (
-    event.ctrlKey &&
-    [
-      "KeyR", "KeyT", "KeyN", "KeyL", "KeyP", "KeyS", "KeyO", "KeyD",
-      "KeyJ", "KeyU", "KeyH", "KeyI", "KeyC", "KeyW", "Tab", "PageUp",
-      "PageDown", "Backspace",
-    ].includes(event.code)
-  ) {
-    return true;
-  }
-  return event.ctrlKey &&
-    ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract"].includes(event.code);
+  if (["ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight",
+    "MetaLeft", "MetaRight"].includes(event.code)) return false;
+  return event.ctrlKey || event.altKey || event.metaKey ||
+    (event.shiftKey && ["Tab", "F10"].includes(event.code));
 }
 
 export function getPitchInput(keys: ReadonlySet<string>): number {
@@ -106,11 +91,7 @@ export class KeyboardStick {
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
-      const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-      if (!coarsePointer && isBrowserShortcut(e)) {
-        e.preventDefault();
-        return;
-      }
+      if (isBrowserShortcut(e)) return;
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
           e.code
@@ -127,9 +108,10 @@ export class KeyboardStick {
     });
 
     window.addEventListener("keyup", (e) => {
+      const wasPressed = this.keys.has(e.code);
       this.keys.delete(e.code);
       if (e.code === "Space") {
-        e.preventDefault();
+        if (wasPressed && !isBrowserShortcut(e)) e.preventDefault();
         this.resetFreeView();
       }
     });
