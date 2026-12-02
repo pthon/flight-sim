@@ -380,6 +380,7 @@ export class FlightRenderer {
     target.set(x, y, z);
     this.sunLight.position.copy(target).addScaledVector(this.sunDirection, 100_000);
     this.sky.position.copy(this.camera.position);
+    this.sceneCtrl.positionStars(this.camera.position, this.renderer.getPixelRatio());
 
     this.renderer.render(this.scene, this.camera);
   }

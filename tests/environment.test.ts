@@ -141,6 +141,36 @@ test("scene lighting transitions continuously as the clock advances", () => {
   expect(renderer.toneMappingExposure).toBeCloseTo((0.48 + 0.55) / 2);
 });
 
+test("stars follow the camera and fade with the night sky on Earth and the moon", () => {
+  const scene = new THREE.Scene();
+  const lighting = new SceneLightingController(
+    { toneMappingExposure: 0 } as THREE.WebGLRenderer,
+    scene, new Sky(), fakeOcean(), new THREE.DirectionalLight(),
+    new THREE.HemisphereLight(), new THREE.Vector3()
+  );
+  const stars = scene.children[0] as THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  expect(stars.geometry.getAttribute("position").count).toBeGreaterThan(0);
+  expect(stars.material.depthTest).toBe(true);
+  expect(stars.material.depthWrite).toBe(false);
+  lighting.positionStars(new THREE.Vector3(100, 200, -300), 2);
+  expect(stars.position.toArray()).toEqual([100, 200, -300]);
+  expect(stars.material.uniforms["pixelRatio"].value).toBe(2);
+
+  lighting.applyTimeOfDay(12, false);
+  expect(stars.visible).toBe(false);
+  lighting.applyTimeOfDay(21, false);
+  const duskOpacity = stars.material.uniforms["opacity"].value;
+  expect(duskOpacity).toBeGreaterThan(0);
+  expect(duskOpacity).toBeLessThan(1);
+  lighting.applyTimeOfDay(0, false);
+  expect(stars.visible).toBe(true);
+  expect(stars.material.uniforms["opacity"].value).toBe(1);
+  lighting.applyTimeOfDay(0, true);
+  expect(stars.visible).toBe(true);
+  lighting.applyTimeOfDay(12, true);
+  expect(stars.visible).toBe(false);
+});
+
 test("terrain collision height matches rendered triangles and map switches clear collision geometry", () => {
   const maps = new MapEnvironmentController(fakeOcean());
   for (const preset of ["island", "moon"] as const) {

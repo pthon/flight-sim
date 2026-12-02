@@ -114,11 +114,67 @@ function interpolateTuning(
   };
 }
 
+function createStars(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  const count = 3000;
+  const positions = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const brightness = new Float32Array(count);
+  let seed = 0x5a17;
+  const random = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  for (let i = 0; i < count; i++) {
+    const y = random() * 2 - 1;
+    const angle = random() * Math.PI * 2;
+    const horizontal = Math.sqrt(1 - y * y);
+    positions[i * 3] = 40_000 * horizontal * Math.cos(angle);
+    positions[i * 3 + 1] = 40_000 * y;
+    positions[i * 3 + 2] = 40_000 * horizontal * Math.sin(angle);
+    brightness[i] = 0.45 + random() * 0.55;
+    sizes[i] = 1.5 + Math.pow(random(), 3) * 2;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("starSize", new THREE.BufferAttribute(sizes, 1));
+  geometry.setAttribute("brightness", new THREE.BufferAttribute(brightness, 1));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { opacity: { value: 0 }, pixelRatio: { value: 1 } },
+    vertexShader: `
+      attribute float starSize;
+      attribute float brightness;
+      uniform float pixelRatio;
+      varying float vBrightness;
+      void main() {
+        vBrightness = brightness;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = starSize * pixelRatio;
+      }
+    `,
+    fragmentShader: `
+      uniform float opacity;
+      varying float vBrightness;
+      void main() {
+        float glow = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5));
+        gl_FragColor = vec4(0.86, 0.91, 1.0, opacity * vBrightness * glow);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const stars = new THREE.Points(geometry, material);
+  stars.frustumCulled = false;
+  stars.visible = false;
+  return stars;
+}
+
 export class SceneLightingController {
   private readonly skyDirection = new THREE.Vector3();
   private readonly backgroundColor = new THREE.Color();
   private readonly moonBackground = new THREE.Color(0x020307);
   private readonly earthFog = new THREE.FogExp2(0x9bbbd0, 0.0000025);
+  private readonly stars = createStars();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -128,7 +184,14 @@ export class SceneLightingController {
     private readonly sunLight: THREE.DirectionalLight,
     private readonly hemiLight: THREE.HemisphereLight,
     private readonly sunDirection: THREE.Vector3
-  ) { }
+  ) {
+    this.scene.add(this.stars);
+  }
+
+  public positionStars(cameraPosition: THREE.Vector3, pixelRatio: number): void {
+    this.stars.position.copy(cameraPosition);
+    this.stars.material.uniforms["pixelRatio"].value = pixelRatio;
+  }
 
   public applyTimeOfDay(hour: number, moon: boolean): void {
     const normalizedHour = ((hour % 24) + 24) % 24;
@@ -160,6 +223,9 @@ export class SceneLightingController {
     uniforms["mieCoefficient"].value = tuning.mie;
     uniforms["mieDirectionalG"].value = tuning.mieDirection;
     this.sky.visible = !moon;
+    const starOpacity = THREE.MathUtils.smoothstep(-tuning.elevation, 1, 8);
+    this.stars.material.uniforms["opacity"].value = starOpacity;
+    this.stars.visible = starOpacity > 0;
 
     this.renderer.toneMappingExposure = tuning.exposure;
     this.backgroundColor.setHex(tuning.fog);
