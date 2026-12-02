@@ -10,7 +10,7 @@ import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { setFlightUnloadGuard } from "./flightUnloadGuard";
-import { createMousePointerLock, KeyboardStick } from "./input";
+import { createMousePointerLock, isFlightControlShortcut, KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
 import {
@@ -389,7 +389,8 @@ async function start(): Promise<void> {
     {
       stick: touchStickEl,
       throttle: touchThrottleEl,
-    }
+    },
+    () => !crashed
   );
   const setMousePointerLock = createMousePointerLock(
     sceneCanvas,
@@ -526,7 +527,7 @@ async function start(): Promise<void> {
     const target = event.target;
     if (
       !event.repeat &&
-      !event.ctrlKey &&
+      (!event.ctrlKey || (!crashed && isFlightControlShortcut(event))) &&
       !event.altKey &&
       !event.metaKey &&
       !(target instanceof HTMLInputElement) &&

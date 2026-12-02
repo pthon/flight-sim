@@ -30,18 +30,24 @@ const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
 const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
 const TOUCH_STICK_RADIUS = 54;
 
+export function isFlightControlShortcut(
+  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">
+): boolean {
+  return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey &&
+    ["KeyA", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyM", "KeyP",
+      "KeyQ", "KeyR", "KeyS", "KeyT", "KeyW"].includes(event.code);
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement &&
+    (target.isContentEditable || target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement);
+}
+
 export function isBrowserShortcut(
   event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">
 ): boolean {
-  if (
-    event.ctrlKey &&
-    event.code === "KeyW" &&
-    !event.altKey &&
-    !event.shiftKey &&
-    !event.metaKey
-  ) {
-    return false;
-  }
+  if (isFlightControlShortcut(event)) return false;
   if (["ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight",
     "MetaLeft", "MetaRight"].includes(event.code)) return false;
   return event.ctrlKey || event.altKey || event.metaKey ||
@@ -143,11 +149,15 @@ export class KeyboardStick {
     onReset?: () => void,
     mouseTarget: HTMLElement | Window = window,
     onMouseControlChange: (enabled: boolean) => void = () => {},
-    touchControls?: TouchControls
+    touchControls?: TouchControls,
+    shouldInterceptBrowserShortcuts: () => boolean = () => true
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
-      if (isBrowserShortcut(e)) return;
+      if (isFlightControlShortcut(e)) {
+        if (!shouldInterceptBrowserShortcuts() || (e.target && isEditableTarget(e.target))) return;
+        e.preventDefault();
+      } else if (isBrowserShortcut(e)) return;
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Space"].includes(
           e.code

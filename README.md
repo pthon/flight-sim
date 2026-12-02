@@ -48,7 +48,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - On equipped aircraft, afterburner engages automatically above 80% throttle and burns fuel at a greatly increased rate.
 - **T / F / G**: cycle target, fire a missile at a locked target, and release a flare (F-22 and F-35A). Left-click also fires.
 - **Mobile landscape**: use the left thumbstick for pitch and roll, and the throttle slider (negative values deploy airbrakes; values above 80% engage afterburner on equipped aircraft). **TGT** cycles targets; **FIRE** launches a missile and **FL** drops a flare. The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.
-- Browser keyboard shortcuts remain available; leaving or refreshing during an active flight prompts for confirmation when supported by the browser. Context menus, dragging, selection, and mouse-wheel scrolling are suppressed during desktop play.
+- During flight, Ctrl+A/D/E/F/G/H/M/P/Q/R/S/T/W are suppressed as browser shortcuts so their flight controls still work with Ctrl held. Other shortcuts remain available, as do shortcuts in editable fields; browsers may reserve some combinations. Leaving or refreshing during an active flight prompts for confirmation when supported by the browser. Context menus, dragging, selection, and mouse-wheel scrolling are suppressed during desktop play.
 - **R**: reset the selected aircraft
 - **P**: pause or resume the simulation; audio continues while paused.
 - **Hold Space and move the mouse**: orbit the camera. Release Space to return to the selected rear or front view. Flight controls remain active during free view.

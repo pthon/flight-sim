@@ -39,7 +39,8 @@ test("modified browser shortcuts are distinguished from flight controls", () => 
   });
 
   expect(shortcut("F11")).toBe(false);
-  expect(shortcut("KeyR", { ctrlKey: true })).toBe(true);
+  expect(shortcut("KeyR", { ctrlKey: true })).toBe(false);
+  expect(shortcut("KeyL", { ctrlKey: true })).toBe(true);
   expect(shortcut("ArrowLeft", { altKey: true })).toBe(true);
   expect(shortcut("KeyR", { metaKey: true })).toBe(true);
   expect(shortcut("KeyW", { ctrlKey: true })).toBe(false);
@@ -69,7 +70,7 @@ test("browser shortcuts are not prevented or interpreted as flight controls", ()
     const stick = new KeyboardStick(() => resets++);
     expect(key("F11")).toBe(false);
     expect(key("F5")).toBe(false);
-    expect(key("KeyR", { ctrlKey: true })).toBe(false);
+    expect(key("KeyL", { ctrlKey: true })).toBe(false);
     expect(key("ArrowLeft", { altKey: true })).toBe(false);
     expect(key("KeyM", { metaKey: true })).toBe(false);
     expect(resets).toBe(0);
@@ -82,6 +83,89 @@ test("browser shortcuts are not prevented or interpreted as flight controls", ()
   } finally {
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("Ctrl flight shortcuts are suppressed while preserving flight controls", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const handlers = new Map<string, (event: KeyboardEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
+      handlers.set(name, handler) },
+  });
+  let active = true;
+  let resets = 0;
+  const key = (type: string, code: string, modifiers: Partial<KeyboardEvent> = {}) => {
+    let prevented = false;
+    handlers.get(type)?.({
+      code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false,
+      ...modifiers,
+      preventDefault() { prevented = true; },
+    } as KeyboardEvent);
+    return prevented;
+  };
+  try {
+    const stick = new KeyboardStick(() => resets++, undefined, undefined, undefined, () => active);
+    key("keydown", "ControlLeft", { ctrlKey: true });
+    for (const code of [
+      "KeyA", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyM", "KeyP",
+      "KeyQ", "KeyR", "KeyS", "KeyT", "KeyW",
+    ]) {
+      expect(key("keydown", code, { ctrlKey: true })).toBe(true);
+      key("keyup", code, { ctrlKey: true });
+    }
+    expect(resets).toBe(1);
+    expect(stick.sample(0).mouseControlEnabled).toBe(true);
+    key("keydown", "KeyS", { ctrlKey: true });
+    expect(stick.sample(1).pitch).toBeGreaterThan(0);
+    expect(key("keydown", "KeyL", { ctrlKey: true })).toBe(false);
+    expect(key("keydown", "KeyS", { ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(key("keydown", "KeyS", { ctrlKey: true, altKey: true })).toBe(false);
+    active = false;
+    expect(key("keydown", "KeyS", { ctrlKey: true })).toBe(false);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("Ctrl shortcuts remain available in editable fields", () => {
+  const names = ["window", "HTMLElement", "HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"] as const;
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  class ElementStub { isContentEditable = false; }
+  class InputStub extends ElementStub {}
+  class SelectStub extends ElementStub {}
+  class TextAreaStub extends ElementStub {}
+  const handlers = new Map<string, (event: KeyboardEvent) => void>();
+  const globals = {
+    window: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
+      handlers.set(name, handler) },
+    HTMLElement: ElementStub,
+    HTMLInputElement: InputStub,
+    HTMLSelectElement: SelectStub,
+    HTMLTextAreaElement: TextAreaStub,
+  };
+  for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, value: globals[name] });
+  try {
+    const stick = new KeyboardStick();
+    const contentEditable = new ElementStub();
+    contentEditable.isContentEditable = true;
+    for (const target of [new InputStub(), new SelectStub(), new TextAreaStub(), contentEditable]) {
+      let prevented = false;
+      handlers.get("keydown")?.({
+        code: "KeyS", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false,
+        target, preventDefault() { prevented = true; },
+      } as unknown as KeyboardEvent);
+      expect(prevented).toBe(false);
+      expect(stick.sample(1).pitch).toBe(0);
+    }
+  } finally {
+    names.forEach((name, index) => {
+      const descriptor = saved[index];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    });
   }
 });
 
