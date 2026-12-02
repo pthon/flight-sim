@@ -78,6 +78,7 @@ const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputEl
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
+const pauseIndicator = document.getElementById("pause-indicator") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
 let timerate = DEFAULT_TIMERATE;
@@ -290,12 +291,13 @@ async function start(): Promise<void> {
   let audioEnabled = true;
   let radioEnabled = true;
   let crashed = false;
+  let pausedAt: number | undefined;
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
 
   function showMissionMessage(message: MissionHudMessage, durationMs = 0): void {
     missionMessage = message;
-    missionMessageExpiresAt = durationMs > 0 ? performance.now() + durationMs : 0;
+    missionMessageExpiresAt = durationMs > 0 ? (pausedAt ?? performance.now()) + durationMs : 0;
   }
 
   function startMissionBriefing(): void {
@@ -517,7 +519,6 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (event) => {
     const target = event.target;
     if (
-      event.code === "KeyH" &&
       !event.repeat &&
       !event.ctrlKey &&
       !event.altKey &&
@@ -527,11 +528,27 @@ async function start(): Promise<void> {
       !(target instanceof HTMLTextAreaElement) &&
       !(target instanceof HTMLElement && target.isContentEditable)
     ) {
-      if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
-      else {
-        setHelpOpen(false);
-        if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
-        helpTimeout = undefined;
+      if (event.code === "KeyP" && !crashed) {
+        if (pausedAt === undefined) {
+          pausedAt = performance.now();
+          pauseIndicator.hidden = false;
+        } else {
+          const now = performance.now();
+          if (missionMessageExpiresAt > 0) missionMessageExpiresAt += now - pausedAt;
+          pausedAt = undefined;
+          pauseIndicator.hidden = true;
+          lastTime = now;
+        }
+        stick.sample(0.001);
+        stick.resetTargetCycles();
+        pendingMissileFire = false;
+      } else if (event.code === "KeyH") {
+        if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
+        else {
+          setHelpOpen(false);
+          if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
+          helpTimeout = undefined;
+        }
       }
     }
   });
@@ -685,6 +702,13 @@ async function start(): Promise<void> {
   function frame(now: number): void {
     const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
     lastTime = now;
+    if (pausedAt !== undefined) {
+      stick.sample(rawDt);
+      stick.resetTargetCycles();
+      pendingMissileFire = false;
+      requestAnimationFrame(frame);
+      return;
+    }
     accumulator += rawDt;
 
     const ctrl = stick.sample(rawDt);
@@ -832,10 +856,10 @@ async function start(): Promise<void> {
         sim.isCarrierCatapultReady
       );
     }
-    setFlightUnloadGuard(true);
     requestAnimationFrame(frame);
   }
 
+  setFlightUnloadGuard(true);
   requestAnimationFrame(frame);
 }
 

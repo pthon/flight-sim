@@ -284,6 +284,20 @@
         color: #fecaca;
       }
 
+      #pause-indicator {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 4;
+        padding: 8px 12px;
+        border: 1px solid rgba(110, 231, 183, 0.45);
+        border-radius: 6px;
+        background: rgba(10, 20, 32, 0.88);
+        color: #d1fae5;
+        pointer-events: none;
+      }
+
       #touch-controls {
         display: none;
       }
@@ -588,12 +602,13 @@
         </div>
       </div>
       <div id="status" role="status" aria-live="polite" hidden></div>
+      <div id="pause-indicator" role="status" aria-live="polite" hidden>PAUSED (P to resume)</div>
       <div id="help-area">
         <button id="help-toggle" type="button" aria-expanded="true" aria-controls="help">Help: H</button>
         <div id="help">
           W/S or Up/Down: pitch · A/D or Left/Right: roll · Q/E or PgUp/PgDn: yaw ·
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
-          throttle above 80% engages afterburner on equipped aircraft · R: reset · M: toggle mouse pitch/roll control ·
+          throttle above 80% engages afterburner on equipped aircraft · R: reset · P: pause / resume · M: toggle mouse pitch/roll control ·
           T: cycle target · F / left click: fire locked missile · G: drop flare ·
           Hold Space + mouse: free view · Mission menu: aircraft, start, map, reset, enemies, missile guidance ·
           Graphics menu: time, timerate, scene update interval, view · Audio menu: playlist, sound, radio, mix
