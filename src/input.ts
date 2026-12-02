@@ -63,6 +63,62 @@ export function getYawInput(keys: ReadonlySet<string>): number {
   return (yawL ? 1 : 0) - (yawR ? 1 : 0);
 }
 
+export function createMousePointerLock(
+  target: HTMLElement,
+  onLockLost: () => void,
+  onError: (error: unknown) => void
+): (enabled: boolean) => void {
+  const document = target.ownerDocument;
+  let enabled = false;
+  let pending = false;
+  let locked = false;
+  let requestId = 0;
+
+  function fail(error: unknown, id: number): void {
+    if (!pending || id !== requestId) return;
+    pending = false;
+    if (!enabled) return;
+    enabled = false;
+    onLockLost();
+    onError(error);
+  }
+
+  document.addEventListener("pointerlockchange", () => {
+    if (document.pointerLockElement === target) {
+      pending = false;
+      locked = true;
+      if (!enabled) document.exitPointerLock();
+    } else if (locked) {
+      locked = false;
+      if (enabled) {
+        enabled = false;
+        onLockLost();
+      }
+    }
+  });
+  document.addEventListener("pointerlockerror", () => {
+    fail(new Error("Unable to lock the mouse pointer"), requestId);
+  });
+
+  return (value) => {
+    enabled = value;
+    if (!enabled) {
+      if (document.pointerLockElement === target) document.exitPointerLock();
+      return;
+    }
+    if (pending || document.pointerLockElement === target) return;
+    pending = true;
+    const id = ++requestId;
+    try {
+      if (!target.requestPointerLock) throw new Error("Pointer lock is not supported by this browser");
+      const request = target.requestPointerLock();
+      if (request) void request.catch((error: unknown) => fail(error, id));
+    } catch (error) {
+      fail(error, id);
+    }
+  };
+}
+
 export class KeyboardStick {
   private keys = new Set<string>();
   private pitch = 0;

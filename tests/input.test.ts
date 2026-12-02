@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick } from "../src/input";
+import {
+  createMousePointerLock, getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick,
+} from "../src/input";
 import {
   BTN_FLARE_DROP,
   BTN_LOCK_CYCLE,
@@ -394,6 +396,88 @@ test("M toggles mouse controls and left clicks do not change their state", () =>
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("mouse pointer lock follows the setting and Escape disables mouse control", () => {
+  const document = new EventTarget() as Document;
+  let requests = 0;
+  let exits = 0;
+  const target = {
+    ownerDocument: document,
+    requestPointerLock() { requests++; },
+  } as unknown as HTMLElement;
+  Object.defineProperty(document, "pointerLockElement", { configurable: true, writable: true, value: null });
+  document.exitPointerLock = () => { exits++; };
+  let enabled = false;
+  const setLock = createMousePointerLock(target, () => { enabled = false; }, (error) => { throw error; });
+
+  enabled = true;
+  setLock(true);
+  expect(requests).toBe(1);
+  Object.defineProperty(document, "pointerLockElement", { value: target });
+  document.dispatchEvent(new Event("pointerlockchange"));
+  Object.defineProperty(document, "pointerLockElement", { value: null });
+  document.dispatchEvent(new Event("pointerlockchange"));
+  expect(enabled).toBe(false);
+
+  setLock(true);
+  Object.defineProperty(document, "pointerLockElement", { value: target });
+  document.dispatchEvent(new Event("pointerlockchange"));
+  setLock(false);
+  expect(exits).toBe(1);
+  Object.defineProperty(document, "pointerLockElement", { value: null });
+  document.dispatchEvent(new Event("pointerlockchange"));
+});
+
+test("mouse pointer lock releases a late grant after the setting is disabled", () => {
+  const document = new EventTarget() as Document;
+  let exits = 0;
+  const target = { ownerDocument: document, requestPointerLock() {} } as unknown as HTMLElement;
+  Object.defineProperty(document, "pointerLockElement", { configurable: true, writable: true, value: null });
+  document.exitPointerLock = () => { exits++; };
+  const setLock = createMousePointerLock(target, () => { throw new Error("Unexpected lock loss"); }, (error) => { throw error; });
+  setLock(true);
+  setLock(false);
+  Object.defineProperty(document, "pointerLockElement", { value: target });
+  document.dispatchEvent(new Event("pointerlockchange"));
+  expect(exits).toBe(1);
+});
+
+test("mouse pointer lock failures disable mouse control and report the error", async () => {
+  const document = new EventTarget() as Document;
+  const failure = new Error("Lock rejected");
+  const target = {
+    ownerDocument: document,
+    requestPointerLock: () => Promise.reject(failure),
+  } as unknown as HTMLElement;
+  Object.defineProperty(document, "pointerLockElement", { value: null });
+  let losses = 0;
+  const errors: unknown[] = [];
+  const setLock = createMousePointerLock(target, () => { losses++; }, (error) => errors.push(error));
+  setLock(true);
+  await Promise.resolve();
+  document.dispatchEvent(new Event("pointerlockerror"));
+  expect(losses).toBe(1);
+  expect(errors).toEqual([failure]);
+});
+
+test("legacy pointer lock errors are reported and allow a retry", () => {
+  const document = new EventTarget() as Document;
+  let requests = 0;
+  let losses = 0;
+  const errors: unknown[] = [];
+  const target = {
+    ownerDocument: document,
+    requestPointerLock() { requests++; },
+  } as unknown as HTMLElement;
+  Object.defineProperty(document, "pointerLockElement", { value: null });
+  const setLock = createMousePointerLock(target, () => { losses++; }, (error) => errors.push(error));
+  setLock(true);
+  document.dispatchEvent(new Event("pointerlockerror"));
+  expect(losses).toBe(1);
+  expect(errors[0]).toBeInstanceOf(Error);
+  setLock(true);
+  expect(requests).toBe(2);
 });
 
 test("touch controls combine thumbstick axes and direct throttle input", () => {

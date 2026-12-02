@@ -10,7 +10,7 @@ import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { setFlightUnloadGuard } from "./flightUnloadGuard";
-import { KeyboardStick } from "./input";
+import { createMousePointerLock, KeyboardStick } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
 import {
@@ -384,11 +384,17 @@ async function start(): Promise<void> {
     (enabled) => {
       mouseControlStatus.hidden = !enabled;
       mouseControlButton.textContent = `Mouse control: ${enabled ? "On" : "Off"} (M)`;
+      setMousePointerLock(enabled);
     },
     {
       stick: touchStickEl,
       throttle: touchThrottleEl,
     }
+  );
+  const setMousePointerLock = createMousePointerLock(
+    sceneCanvas,
+    () => stick.toggleMouseControl(),
+    showError
   );
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
   if (isTouchDevice) {
