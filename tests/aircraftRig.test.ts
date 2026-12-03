@@ -92,6 +92,13 @@ test("F-35 exhaust ramps orange before adding blue, with independent flicker", a
   const outerMaterial = rig["plumeMaterial"] as THREE.ShaderMaterial;
   const innerMaterial = rig["plumeCoreMaterial"] as THREE.ShaderMaterial;
 
+  outerCone.geometry.computeBoundingBox();
+  innerCone.geometry.computeBoundingBox();
+  const outerWidth = outerCone.geometry.boundingBox!.getSize(new THREE.Vector3()).x;
+  const innerWidth = innerCone.geometry.boundingBox!.getSize(new THREE.Vector3()).x;
+  expect(outerWidth).toBeGreaterThan(0.75);
+  expect(outerWidth).toBeLessThan(0.85);
+  expect(innerWidth / outerWidth).toBeCloseTo(0.4);
   expect(outerCone.position.z).toBeCloseTo(config.exhaust.z);
   expect(outerCone.position.y).toBe(config.exhaust.y);
   expect(innerCone.position.z).toBeCloseTo(config.exhaust.z);

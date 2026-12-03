@@ -199,7 +199,7 @@ export class AircraftRig {
     if (config.exhaust.count === 0) return;
 
     this.plumeGeometry = createFlameGeometry(
-      this.f35Afterburner ? 0.72 : this.animatedAfterburner ? 0.4 : 0.75,
+      this.f35Afterburner ? 0.3 : this.animatedAfterburner ? 0.4 : 0.75,
       this.f35Afterburner ? 5.5 : this.animatedAfterburner ? 3.6 : 5.5,
       this.animatedAfterburner
     );
@@ -259,7 +259,7 @@ export class AircraftRig {
       });
     if (this.animatedAfterburner) {
       this.plumeCoreGeometry = createFlameGeometry(
-        this.f35Afterburner ? 0.24 : 0.22,
+        this.f35Afterburner ? 0.12 : 0.22,
         this.f35Afterburner ? 4.1 : 3.6,
         true
       );
