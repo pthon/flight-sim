@@ -45,7 +45,7 @@ test("incoming missiles use the warning while locks, launches, near misses, and 
     expect(lock.url).toEndWith("audio/alert.mp3");
     expect(launch.url).toEndWith("audio/missile-launch-blast.mp3");
     expect(nearMiss.url).toEndWith("audio/missile-near-miss-sound.mp3");
-    expect(flare.url).toEndWith("audio/flare.mp3");
+    expect(flare.url).toEndWith("audio/road-flare.mp3");
     expect(gun.url).toEndWith("audio/GAU22A_fire_1p.wav");
     expect(gun.loop).toBe(true);
     expect(midFlyby.url).toEndWith("audio/fighter-jet-overhead.mp3");

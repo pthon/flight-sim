@@ -38,3 +38,38 @@ test("enemy brackets track all contacts and preserve the selected lock cue", () 
   visuals.update({ ...frame, enemies: [], lockedTargetId: null }, camera, 0);
   expect(markers()).toHaveLength(0);
 });
+
+test("flare smoke follows the moving flare, lingers, and clears on reset", () => {
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = new CombatSystem().getFrame(new Float64Array(18));
+  const smoke = visuals["flareSmoke"];
+  const opacities = smoke.geometry.getAttribute("opacity") as THREE.BufferAttribute;
+  const positions = smoke.geometry.getAttribute("position") as THREE.BufferAttribute;
+  const activePuffs = () => Array.from(opacities.array).filter((opacity) => opacity > 0).length;
+  const flare = { id: "flare-1", x: 0, y: 100, z: 0, age: 0 };
+
+  visuals.update({ ...frame, flareEffects: [flare] }, camera, 0, 800);
+  expect(activePuffs()).toBe(1);
+  const glow = visuals.group.children.find((child) => child instanceof THREE.Sprite) as THREE.Sprite;
+  expect(glow.material.map).not.toBeNull();
+  expect((smoke.material as THREE.ShaderMaterial).uniforms["viewportHeight"].value).toBe(800);
+
+  visuals.update({
+    ...frame, flareEffects: [{ ...flare, x: 30, y: 90, age: 0.2 }],
+  }, camera, 0.2, 800);
+  expect(activePuffs()).toBe(17);
+  expect(positions.getX(0)).toBe(0);
+  expect(Math.abs(positions.getX(16) - 30)).toBeLessThan(1);
+  visuals.update({ ...frame, flareEffects: [] }, camera, 0.1, 800);
+  expect(activePuffs()).toBe(17);
+  expect(visuals.group.children).not.toContain(glow);
+
+  visuals.update(frame, camera, 3, 800);
+  expect(activePuffs()).toBe(0);
+  visuals.update({ ...frame, flareEffects: [flare] }, camera, 0, 800);
+  expect(activePuffs()).toBe(1);
+  visuals.resetFlares();
+  expect(activePuffs()).toBe(0);
+  expect(visuals.group.children.some((child) => child instanceof THREE.Sprite)).toBe(false);
+});

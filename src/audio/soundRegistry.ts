@@ -61,7 +61,7 @@ const soundRegistry = {
     maxConcurrent: 1,
   },
   flare: {
-    file: "audio/flare.mp3",
+    file: "audio/road-flare.mp3",
     baseVolume: 0.65,
     bus: "effects",
     cooldownMs: 100,

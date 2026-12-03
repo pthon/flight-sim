@@ -312,6 +312,7 @@ export class FlightRenderer {
   public resetCrash(): void {
     this.crashed = false;
     this.vapor.reset();
+    this.combatVisuals.resetFlares();
     this.rig.root.visible = true;
     this.explosion.reset();
   }
@@ -393,7 +394,7 @@ export class FlightRenderer {
         this.mapPreset !== "moon", this.renderer.domElement.height);
     }
     if (combat) {
-      this.combatVisuals.update(combat, this.camera, frameDelta);
+      this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
       this.rig.setMissilesRemaining(combat.ammo);
     }
 

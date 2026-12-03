@@ -15,7 +15,11 @@ const MISSILE_MAX_RANGE_M = 20_000;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
-const INITIAL_FLARES = 5;
+const INITIAL_FLARES = 6;
+const FLARES_PER_DROP = 5;
+const FLARE_INTERVAL_SEC = 0.5;
+const FLARE_SPREAD_SPEED_MPS = 10;
+const FLARE_DROP_SPEED_MPS = 25;
 const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
 const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
@@ -25,7 +29,7 @@ const GUN_ROUNDS_PER_SECOND = 3300 / 60;
 export const GUN_MUZZLE_SPEED_MPS = 970;
 export const GUN_MUZZLE_OFFSET_M = 8;
 export const GUN_PROJECTILE_MASS_KG = 0.223;
-const GUN_GRAVITY_MPS2 = 9.80665;
+const GRAVITY_MPS2 = 9.80665;
 export const GUN_LIFETIME_SEC = 6;
 
 export interface CombatContact {
@@ -161,7 +165,7 @@ export function integrateGunProjectile(projectile: CombatProjectile, dt: number)
   const density = 1.225 * Math.exp(-Math.max(0, projectile.y) / 8500);
   const drag = 0.5 * density * 0.3 * Math.PI * 0.0125 ** 2 / GUN_PROJECTILE_MASS_KG;
   const accelerationX = -drag * speed * projectile.vx;
-  const accelerationY = -GUN_GRAVITY_MPS2 - drag * speed * projectile.vy;
+  const accelerationY = -GRAVITY_MPS2 - drag * speed * projectile.vy;
   const accelerationZ = -drag * speed * projectile.vz;
   projectile.x += projectile.vx * dt + 0.5 * accelerationX * dt * dt;
   projectile.y += projectile.vy * dt + 0.5 * accelerationY * dt * dt;
@@ -241,6 +245,8 @@ export class CombatSystem {
   private readonly mission: MissionConfig;
   private nextMissileId = 1;
   private nextFlareId = 1;
+  private pendingFlares = 0;
+  private flareCooldownSec = 0;
   private nextEnemyId = 1;
   private nextExplosionId = 1;
   private previousCycle = false;
@@ -303,6 +309,8 @@ export class CombatSystem {
     this.enemies.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
+    this.pendingFlares = 0;
+    this.flareCooldownSec = 0;
     this.enemyExplosions.length = 0;
     this.gunProjectiles.length = 0;
     this.nextMissileId = 1;
@@ -357,6 +365,8 @@ export class CombatSystem {
     this.enemies.length = 0;
     this.missiles.length = 0;
     this.flares.length = 0;
+    this.pendingFlares = 0;
+    this.flareCooldownSec = 0;
     this.enemyExplosions.length = 0;
     this.lockIndex = 0;
     this.lockTargetId = null;
@@ -426,6 +436,7 @@ export class CombatSystem {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
     this.hitConfirmedRemainingSec = Math.max(0, this.hitConfirmedRemainingSec - h);
+    this.updateFlareSequence(h, snapshot);
 
     const cycle = (buttons & BTN_LOCK_CYCLE) !== 0;
     const fire = (buttons & BTN_MISSILE_FIRE) !== 0;
@@ -697,19 +708,38 @@ export class CombatSystem {
 
   private dropFlare(snapshot: Float64Array): void {
     if (!this.isArmed || this.flaresRemaining <= 0) return;
-    const nose = playerForward(snapshot);
-    this.flares.push({
-      id: `flare-${this.nextFlareId++}`,
-      x: snapshot[0] + nose.x * 8,
-      y: snapshot[1] + nose.y * 8,
-      z: snapshot[2] + nose.z * 8,
-      vx: snapshot[3] + nose.x * 120,
-      vy: snapshot[4] + nose.y * 120,
-      vz: snapshot[5] + nose.z * 120,
-      age: 0,
-    });
+    this.pendingFlares += FLARES_PER_DROP;
+    if (this.flareCooldownSec <= 0) this.deployFlare(snapshot);
     if (!this.crazyMode) this.flaresRemaining--;
     this.flareDropCount++;
+  }
+
+  private updateFlareSequence(dt: number, snapshot: Float64Array): void {
+    const remaining = this.flareCooldownSec - dt;
+    if (this.pendingFlares > 0 && remaining < 1e-9) {
+      this.deployFlare(snapshot);
+      this.flareCooldownSec += Math.min(remaining, 0);
+    } else {
+      this.flareCooldownSec = Math.max(0, remaining);
+    }
+  }
+
+  private deployFlare(snapshot: Float64Array): void {
+    const angle = (this.nextFlareId - 1) % FLARES_PER_DROP * 2 * Math.PI / FLARES_PER_DROP;
+    const x = Math.cos(angle);
+    const z = Math.sin(angle);
+    this.flares.push({
+      id: `flare-${this.nextFlareId++}`,
+      x: snapshot[0] + x * 2,
+      y: snapshot[1] - 2,
+      z: snapshot[2] + z * 2,
+      vx: snapshot[3] + x * FLARE_SPREAD_SPEED_MPS,
+      vy: Math.min(snapshot[4], 0) - FLARE_DROP_SPEED_MPS,
+      vz: snapshot[5] + z * FLARE_SPREAD_SPEED_MPS,
+      age: 0,
+    });
+    this.pendingFlares--;
+    this.flareCooldownSec = FLARE_INTERVAL_SEC;
   }
 
   private updateEnemies(
@@ -901,6 +931,7 @@ export class CombatSystem {
     for (let i = this.flares.length - 1; i >= 0; i--) {
       const flare = this.flares[i];
       flare.age += dt;
+      flare.vy -= GRAVITY_MPS2 * dt;
       flare.x += flare.vx * dt;
       flare.y += flare.vy * dt;
       flare.z += flare.vz * dt;

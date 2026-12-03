@@ -687,6 +687,108 @@ test("a close enemy missile miss emits one near-miss event without damaging the 
   expect(closestApproachDistance).toBeLessThanOrEqual(250);
 });
 
+test("flare charges deploy five falling decoys at half-second intervals", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  snapshot[3] = 70;
+  snapshot[4] = 150;
+  snapshot[5] = -200;
+  snapshot[6] = Math.SQRT1_2;
+  snapshot[8] = Math.SQRT1_2;
+  combat.reset(snapshot);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  const first = combat.getFrame(snapshot);
+  expect(first.flares).toBe(5);
+  expect(first.flareDropCount).toBe(1);
+  expect(first.flareEffects).toHaveLength(1);
+  expect(first.flareEffects[0].y).toBeLessThan(snapshot[1]);
+  for (let i = 1; i < 5; i++) {
+    step(combat, snapshot, BTN_FLARE_DROP, 59);
+    expect(combat.getFrame(snapshot).flareEffects).toHaveLength(i);
+    snapshot[0] += 100;
+    step(combat, snapshot, BTN_FLARE_DROP);
+    const frame = combat.getFrame(snapshot);
+    expect(frame.flareEffects).toHaveLength(i + 1);
+    expect(frame.flareEffects[i].x).toBeGreaterThan(snapshot[0] - 3);
+    expect(frame.flareEffects[i].y).toBeLessThan(snapshot[1]);
+  }
+  const next = combat.getFrame(snapshot);
+  expect(next.flares).toBe(5);
+  expect(next.flareDropCount).toBe(1);
+  expect(next.flareEffects).toHaveLength(5);
+  expect(new Set(next.flareEffects.map((flare) => flare.id)).size).toBe(5);
+  expect(next.flareEffects[0].y).toBeLessThan(first.flareEffects[0].y);
+  step(combat, snapshot, 0, 730);
+  expect(combat.getFrame(snapshot).flareEffects).toHaveLength(0);
+});
+
+test("fighter loadouts provide six flare charges and resupply restores them", async () => {
+  for (const aircraft of ["f22", "f35a"]) {
+    const config = await Bun.file(new URL(`../public/models/${aircraft}.json`, import.meta.url)).json();
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    combat.reset(snapshot, true, { missileCount: 0, flareCount: config.flares.count });
+    expect(combat.getFrame(snapshot).flares).toBe(6);
+    for (let i = 0; i < 6; i++) {
+      step(combat, snapshot, BTN_FLARE_DROP);
+      const frame = combat.getFrame(snapshot);
+      expect(frame.flares).toBe(5 - i);
+      expect(frame.flareEffects).toHaveLength(1);
+      expect(frame.flareDropCount).toBe(i + 1);
+      step(combat, snapshot);
+    }
+    step(combat, snapshot, BTN_FLARE_DROP);
+    const empty = combat.getFrame(snapshot);
+    expect(empty.flares).toBe(0);
+    expect(empty.flareEffects).toHaveLength(1);
+    expect(empty.flareDropCount).toBe(6);
+    const deployed = new Set(empty.flareEffects.map((flare) => flare.id));
+    for (let i = 0; i < 1_800; i++) {
+      step(combat, snapshot);
+      for (const flare of combat.getFrame(snapshot).flareEffects) deployed.add(flare.id);
+    }
+    expect(deployed.size).toBe(30);
+    combat.resupply();
+    expect(combat.getFrame(snapshot).flares).toBe(6);
+  }
+});
+
+test("rapid flare charges queue without shortening the interval", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  step(combat, snapshot);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  expect(combat.getFrame(snapshot).flares).toBe(4);
+  expect(combat.getFrame(snapshot).flareEffects).toHaveLength(1);
+  step(combat, snapshot, 0, 57);
+  for (let count = 2; count <= 10; count++) {
+    step(combat, snapshot);
+    expect(combat.getFrame(snapshot).flareEffects).toHaveLength(count);
+    if (count < 10) {
+      step(combat, snapshot, 0, 59);
+      expect(combat.getFrame(snapshot).flareEffects).toHaveLength(count);
+    }
+  }
+});
+
+test("flight and encounter resets cancel pending flare sequences", () => {
+  for (const reset of [
+    (combat: CombatSystem, snapshot: Float64Array) => combat.reset(snapshot),
+    (combat: CombatSystem, snapshot: Float64Array) => combat.setEnemiesEnabled(false, snapshot),
+  ]) {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    combat.reset(snapshot);
+    step(combat, snapshot, BTN_FLARE_DROP);
+    reset(combat, snapshot);
+    step(combat, snapshot, 0, 300);
+    expect(combat.getFrame(snapshot).flareEffects).toHaveLength(0);
+  }
+});
+
 test("a flare diverts an approaching enemy missile", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
@@ -694,7 +796,7 @@ test("a flare diverts an approaching enemy missile", () => {
   takeoffAndSpawnFirstWave(combat, snapshot);
   step(combat, snapshot, 0, 1_250);
   step(combat, snapshot, BTN_FLARE_DROP);
-  expect(combat.getFrame(snapshot).flares).toBe(4);
+  expect(combat.getFrame(snapshot).flares).toBe(5);
   expect(combat.getFrame(snapshot).flareEffects).toHaveLength(1);
 
   let diverted = false;

@@ -2,6 +2,10 @@ import * as THREE from "three";
 import type { CombatFrame } from "./combat";
 import { Explosion } from "./explosion";
 
+const FLARE_SMOKE_LIFETIME_SEC = 3;
+const FLARE_SMOKE_PER_SECOND = 80;
+const MAX_FLARE_SMOKE_PUFFS = 3200;
+
 interface MissileVisual {
   group: THREE.Group;
   exhaustCore: THREE.Mesh;
@@ -12,12 +16,20 @@ interface MissileVisual {
   buffer: Float32Array;
 }
 
+interface FlareSmokePuff {
+  position: THREE.Vector3;
+  age: number;
+}
+
 interface FlareVisual {
   core: THREE.Mesh;
   glow: THREE.Sprite;
-  trail: THREE.Line;
+  trail: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   positions: THREE.Vector3[];
   buffer: Float32Array;
+  lastPosition: THREE.Vector3;
+  lastAge: number;
+  smokeAccumulator: number;
 }
 
 interface EnemyExplosionVisual {
@@ -51,6 +63,27 @@ function createFallbackEnemyJet(): THREE.Group {
   return jet;
 }
 
+function createFlareGlowTexture(): THREE.DataTexture {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const distance = Math.hypot((x + 0.5) / size - 0.5, (y + 0.5) / size - 0.5) * 2;
+      const alpha = Math.max(0, 1 - distance);
+      const offset = (y * size + x) * 4;
+      pixels[offset] = 255;
+      pixels[offset + 1] = 255;
+      pixels[offset + 2] = 255;
+      pixels[offset + 3] = Math.round(alpha * alpha * 255);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export class CombatVisuals {
   public readonly group = new THREE.Group();
 
@@ -58,6 +91,15 @@ export class CombatVisuals {
   private readonly enemyMarkers = new Map<string, THREE.LineSegments>();
   private readonly missileVisuals = new Map<string, MissileVisual>();
   private readonly flareVisuals = new Map<string, FlareVisual>();
+  private readonly flareSmokePuffs: FlareSmokePuff[] = Array.from(
+    { length: MAX_FLARE_SMOKE_PUFFS },
+    () => ({ position: new THREE.Vector3(), age: FLARE_SMOKE_LIFETIME_SEC })
+  );
+  private readonly flareSmokePositions = new Float32Array(MAX_FLARE_SMOKE_PUFFS * 3);
+  private readonly flareSmokeSizes = new Float32Array(MAX_FLARE_SMOKE_PUFFS);
+  private readonly flareSmokeOpacities = new Float32Array(MAX_FLARE_SMOKE_PUFFS);
+  private readonly flareSmoke = new THREE.Points();
+  private nextFlareSmokePuff = 0;
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
   private readonly enemyExplosionPool: Explosion[] = [];
   private readonly gunTracerGroup = new THREE.Group();
@@ -125,9 +167,10 @@ export class CombatVisuals {
   });
   private readonly flareCoreGeometry = new THREE.SphereGeometry(0.55, 8, 8);
   private readonly flareCoreMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffc64a,
+    color: 0xfff6df,
     toneMapped: false,
   });
+  private readonly flareGlowTexture = createFlareGlowTexture();
 
   public setEnemyModel(model: THREE.Group): void {
     this.enemyModelTemplate = model;
@@ -141,6 +184,86 @@ export class CombatVisuals {
     this.gunTracers.frustumCulled = false;
     this.gunTracerGroup.add(this.gunTracers);
     this.group.add(this.gunTracerGroup);
+    const smokeGeometry = new THREE.BufferGeometry();
+    smokeGeometry.setAttribute("position", new THREE.BufferAttribute(this.flareSmokePositions, 3)
+      .setUsage(THREE.DynamicDrawUsage));
+    smokeGeometry.setAttribute("size", new THREE.BufferAttribute(this.flareSmokeSizes, 1)
+      .setUsage(THREE.DynamicDrawUsage));
+    smokeGeometry.setAttribute("opacity", new THREE.BufferAttribute(this.flareSmokeOpacities, 1)
+      .setUsage(THREE.DynamicDrawUsage));
+    this.flareSmoke.geometry = smokeGeometry;
+    this.flareSmoke.material = new THREE.ShaderMaterial({
+      uniforms: { viewportHeight: { value: 1 } },
+      vertexShader: `
+        attribute float size;
+        attribute float opacity;
+        uniform float viewportHeight;
+        varying float vOpacity;
+        void main() {
+          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * viewPosition;
+          gl_PointSize = min(128.0, size * viewportHeight * projectionMatrix[1][1] / max(1.0, -viewPosition.z) * 0.5);
+          vOpacity = opacity;
+        }
+      `,
+      fragmentShader: `
+        varying float vOpacity;
+        void main() {
+          float distanceFromCenter = length(gl_PointCoord - 0.5) * 2.0;
+          float fade = 1.0 - smoothstep(0.05, 1.0, distanceFromCenter);
+          gl_FragColor = vec4(0.82, 0.79, 0.75, vOpacity * fade * fade);
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.flareSmoke.frustumCulled = false;
+    this.group.add(this.flareSmoke);
+  }
+
+  public resetFlares(): void {
+    for (const [id, visual] of this.flareVisuals) this.removeFlare(id, visual);
+    for (const puff of this.flareSmokePuffs) puff.age = FLARE_SMOKE_LIFETIME_SEC;
+    this.flareSmokeOpacities.fill(0);
+    this.flareSmoke.geometry.getAttribute("opacity").needsUpdate = true;
+    this.nextFlareSmokePuff = 0;
+  }
+
+  private removeFlare(id: string, visual: FlareVisual): void {
+    this.group.remove(visual.core, visual.glow, visual.trail);
+    visual.glow.material.dispose();
+    visual.trail.geometry.dispose();
+    visual.trail.material.dispose();
+    this.flareVisuals.delete(id);
+  }
+
+  private emitFlareSmoke(position: THREE.Vector3, age: number): void {
+    const index = this.nextFlareSmokePuff;
+    const puff = this.flareSmokePuffs[index];
+    this.nextFlareSmokePuff = (this.nextFlareSmokePuff + 1) % MAX_FLARE_SMOKE_PUFFS;
+    puff.position.set(
+      position.x + Math.sin(index * 2.4) * 0.8,
+      position.y + Math.sin(index * 3.7) * 0.5,
+      position.z + Math.cos(index * 2.4) * 0.8
+    );
+    puff.age = age;
+  }
+
+  private updateFlareSmoke(deltaSeconds: number, viewportHeight: number): void {
+    for (let i = 0; i < this.flareSmokePuffs.length; i++) {
+      const puff = this.flareSmokePuffs[i];
+      if (puff.age >= FLARE_SMOKE_LIFETIME_SEC) continue;
+      puff.age += deltaSeconds;
+      const progress = Math.min(1, puff.age / FLARE_SMOKE_LIFETIME_SEC);
+      puff.position.toArray(this.flareSmokePositions, i * 3);
+      this.flareSmokeSizes[i] = 6 + progress * 14;
+      this.flareSmokeOpacities[i] = 0.22 * (1 - progress);
+    }
+    this.flareSmoke.geometry.getAttribute("position").needsUpdate = true;
+    this.flareSmoke.geometry.getAttribute("size").needsUpdate = true;
+    this.flareSmoke.geometry.getAttribute("opacity").needsUpdate = true;
+    (this.flareSmoke.material as THREE.ShaderMaterial).uniforms["viewportHeight"].value = viewportHeight;
   }
 
   private createEnemyJet(): THREE.Group {
@@ -165,7 +288,7 @@ export class CombatVisuals {
     return jet;
   }
 
-  public update(combat: CombatFrame, camera: THREE.Camera, deltaSeconds: number): void {
+  public update(combat: CombatFrame, camera: THREE.Camera, deltaSeconds: number, viewportHeight = 1): void {
     const tracerCount = Math.min(combat.gunProjectiles.length, this.gunTracerPositions.length / 6);
     for (let i = 0; i < tracerCount; i++) {
       const projectile = combat.gunProjectiles[i];
@@ -288,23 +411,18 @@ export class CombatVisuals {
     const activeFlares = new Set(combat.flareEffects.map((flare) => flare.id));
     for (const [id, visual] of this.flareVisuals) {
       if (activeFlares.has(id)) continue;
-      this.group.remove(visual.core, visual.glow, visual.trail);
-      visual.glow.material.dispose();
-      visual.trail.geometry.dispose();
-      const trailMaterials = Array.isArray(visual.trail.material)
-        ? visual.trail.material
-        : [visual.trail.material];
-      for (const material of trailMaterials) material.dispose();
-      this.flareVisuals.delete(id);
+      this.removeFlare(id, visual);
     }
     for (const flare of combat.flareEffects) {
+      const position = new THREE.Vector3(flare.x, flare.y, flare.z);
       let visual = this.flareVisuals.get(flare.id);
       if (!visual) {
         const core = new THREE.Mesh(this.flareCoreGeometry, this.flareCoreMaterial);
         const glowMaterial = new THREE.SpriteMaterial({
-          color: 0xff7b22,
+          map: this.flareGlowTexture,
+          color: 0xffbd70,
           transparent: true,
-          opacity: 0.8,
+          opacity: 0.95,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           toneMapped: false,
@@ -316,23 +434,41 @@ export class CombatVisuals {
         const trail = new THREE.Line(
           geometry,
           new THREE.LineBasicMaterial({
-            color: 0xffa52f,
+            color: 0xffe6bd,
             transparent: true,
             opacity: 0.72,
             depthWrite: false,
+            toneMapped: false,
           })
         );
-        visual = { core, glow, trail, positions: [], buffer };
+        visual = {
+          core, glow, trail, positions: [], buffer,
+          lastPosition: position.clone(), lastAge: flare.age, smokeAccumulator: 0,
+        };
         this.flareVisuals.set(flare.id, visual);
         this.group.add(core, glow, trail);
+        this.emitFlareSmoke(position, 0);
       }
 
-      const position = new THREE.Vector3(flare.x, flare.y, flare.z);
+      const elapsed = Math.max(0, flare.age - visual.lastAge);
+      const previousAccumulator = visual.smokeAccumulator;
+      visual.smokeAccumulator += elapsed * FLARE_SMOKE_PER_SECOND;
+      const count = Math.floor(visual.smokeAccumulator);
+      visual.smokeAccumulator -= count;
+      for (let i = 0; i < count; i++) {
+        const fraction = Math.min(1, (i + 1 - previousAccumulator) / (elapsed * FLARE_SMOKE_PER_SECOND));
+        this.emitFlareSmoke(
+          new THREE.Vector3().lerpVectors(visual.lastPosition, position, fraction),
+          elapsed * (1 - fraction)
+        );
+      }
+      visual.lastPosition.copy(position);
+      visual.lastAge = flare.age;
       visual.core.position.copy(position);
       visual.glow.position.copy(position);
       const fade = Math.max(0.15, 1 - flare.age / 6);
-      visual.glow.material.opacity = 0.8 * fade;
-      visual.glow.scale.setScalar(4 + Math.sin(flare.age * 20) * 0.5);
+      visual.glow.material.opacity = 0.95 * fade;
+      visual.glow.scale.setScalar(8 + Math.sin(flare.age * 20));
       visual.core.scale.setScalar(0.8 + fade * 0.4);
       visual.positions.push(position.clone());
       if (visual.positions.length > visual.buffer.length / 3) visual.positions.shift();
@@ -347,6 +483,7 @@ export class CombatVisuals {
       positionAttribute.needsUpdate = true;
       visual.trail.geometry.setDrawRange(offset / 3, visual.positions.length);
     }
+    this.updateFlareSmoke(deltaSeconds, viewportHeight);
 
     const activeExplosions = new Set(combat.enemyExplosions.map((explosion) => explosion.id));
     for (const [id, visual] of this.enemyExplosionVisuals) {
