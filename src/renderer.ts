@@ -368,7 +368,8 @@ export class FlightRenderer {
     freeView?: ControlFrame["freeView"],
     previousSnap?: Float64Array,
     interpolationAlpha = 1,
-    combat?: CombatFrame
+    combat?: CombatFrame,
+    rearView = false
   ): void {
     const renderSnap = previousSnap
       ? this.snapshotInterpolator.interpolate(previousSnap, snap, interpolationAlpha)
@@ -396,7 +397,7 @@ export class FlightRenderer {
     this.mapCtrl.update(x, z, frameDelta);
     if (this.sky.visible) this.sky.material.uniforms["time"].value += frameDelta;
 
-    const cameraSide = this.view === "rear" ? 1 : -1;
+    const cameraSide = this.view === "rear" && !rearView ? 1 : -1;
     const cameraHeight = this.rig.cameraHeight * (this.crashed ? 1.8 : 1);
     const cameraDistance = this.rig.cameraDistance * (this.crashed ? 3 : 1);
     if (freeView?.active) {

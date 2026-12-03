@@ -19,6 +19,7 @@ export interface ControlFrame extends NormalizedFlightControls {
   touchFireRequested: boolean;
   touchGunHeld: boolean;
   touchGunRequested: boolean;
+  rearView: boolean;
   freeView: {
     active: boolean;
     yaw: number;
@@ -156,7 +157,6 @@ export class KeyboardStick {
   private onMouseControlChange: (enabled: boolean) => void;
 
   constructor(
-    onReset?: () => void,
     mouseTarget: HTMLElement | Window = window,
     onMouseControlChange: (enabled: boolean) => void = () => {},
     touchControls?: TouchControls,
@@ -180,9 +180,6 @@ export class KeyboardStick {
       this.keys.add(e.code);
       if (e.code === "Space" && !e.repeat) this.resetFreeView();
       if (e.code === "KeyM" && !e.repeat) this.toggleMouseControl();
-      if (e.code === "KeyR" && onReset) {
-        onReset();
-      }
     });
 
     window.addEventListener("keyup", (e) => {
@@ -409,6 +406,7 @@ export class KeyboardStick {
       touchFireRequested,
       touchGunHeld: this.touchGunHeld,
       touchGunRequested,
+      rearView: this.keys.has("KeyR"),
       ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
       freeView: {
         active: freeView,

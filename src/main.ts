@@ -546,7 +546,6 @@ async function start(): Promise<void> {
     void aircraftAudio.setEnabled(false).catch(showError);
   }
   const stick = new KeyboardStick(
-    resetFlight,
     sceneCanvas,
     (enabled) => {
       mouseControlStatus.hidden = !enabled;
@@ -1082,7 +1081,8 @@ async function start(): Promise<void> {
       ctrl.freeView,
       crashed ? sim.snapshot : previous,
       crashed ? 1 : accumulator / fixedDt,
-      combatFrame
+      combatFrame,
+      ctrl.rearView
     );
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);

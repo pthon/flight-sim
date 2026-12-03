@@ -56,7 +56,6 @@ test("browser shortcuts are not prevented or interpreted as flight controls", ()
     value: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
       handlers.set(name, handler) },
   });
-  let resets = 0;
   const key = (code: string, modifiers: Partial<KeyboardEvent> = {}) => {
     let prevented = false;
     handlers.get("keydown")?.({
@@ -67,19 +66,18 @@ test("browser shortcuts are not prevented or interpreted as flight controls", ()
     return prevented;
   };
   try {
-    const stick = new KeyboardStick(() => resets++);
+    const stick = new KeyboardStick();
     expect(key("F11")).toBe(false);
     expect(key("F5")).toBe(false);
     expect(key("KeyL", { ctrlKey: true })).toBe(false);
     expect(key("ArrowLeft", { altKey: true })).toBe(false);
     expect(key("KeyM", { metaKey: true })).toBe(false);
-    expect(resets).toBe(0);
     expect(stick.sample(1).roll).toBe(0);
     expect(stick.sample(0).mouseControlEnabled).toBe(false);
     expect(key("ArrowLeft")).toBe(true);
     expect(stick.sample(1).roll).toBeLessThan(0);
     expect(key("KeyR")).toBe(false);
-    expect(resets).toBe(1);
+    expect(stick.sample(0).rearView).toBe(true);
   } finally {
     if (saved) Object.defineProperty(globalThis, "window", saved);
     else Reflect.deleteProperty(globalThis, "window");
@@ -95,7 +93,6 @@ test("Ctrl flight shortcuts are suppressed while preserving flight controls", ()
       handlers.set(name, handler) },
   });
   let active = true;
-  let resets = 0;
   const key = (type: string, code: string, modifiers: Partial<KeyboardEvent> = {}) => {
     let prevented = false;
     handlers.get(type)?.({
@@ -106,7 +103,7 @@ test("Ctrl flight shortcuts are suppressed while preserving flight controls", ()
     return prevented;
   };
   try {
-    const stick = new KeyboardStick(() => resets++, undefined, undefined, undefined, () => active);
+    const stick = new KeyboardStick(undefined, undefined, undefined, () => active);
     key("keydown", "ControlLeft", { ctrlKey: true });
     for (const code of [
       "KeyA", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyM", "KeyP",
@@ -115,7 +112,7 @@ test("Ctrl flight shortcuts are suppressed while preserving flight controls", ()
       expect(key("keydown", code, { ctrlKey: true })).toBe(true);
       key("keyup", code, { ctrlKey: true });
     }
-    expect(resets).toBe(1);
+    expect(stick.sample(0).rearView).toBe(false);
     expect(stick.sample(0).mouseControlEnabled).toBe(true);
     key("keydown", "KeyS", { ctrlKey: true });
     expect(stick.sample(1).pitch).toBeGreaterThan(0);
@@ -148,8 +145,7 @@ test("Ctrl shortcuts remain available in editable fields", () => {
   };
   for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, value: globals[name] });
   try {
-    let resets = 0;
-    const stick = new KeyboardStick(() => resets++);
+    const stick = new KeyboardStick();
     const contentEditable = new ElementStub();
     contentEditable.isContentEditable = true;
     for (const target of [new InputStub(), new SelectStub(), new TextAreaStub(), contentEditable]) {
@@ -169,7 +165,7 @@ test("Ctrl shortcuts remain available in editable fields", () => {
       } as unknown as KeyboardEvent);
       expect(prevented).toBe(false);
     }
-    expect(resets).toBe(0);
+    expect(stick.sample(0).rearView).toBe(false);
     expect(stick.sample(1).pitch).toBe(0);
     expect(stick.sample(0).mouseControlEnabled).toBe(false);
   } finally {
@@ -178,6 +174,39 @@ test("Ctrl shortcuts remain available in editable fields", () => {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
       else Reflect.deleteProperty(globalThis, name);
     });
+  }
+});
+
+test("holding R looks behind until release or window blur", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const handlers = new Map<string, (event: KeyboardEvent) => void>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
+      handlers.set(name, handler) },
+  });
+  const key = (type: string, modifiers: Partial<KeyboardEvent> = {}) =>
+    handlers.get(type)?.({
+      code: "KeyR", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+      preventDefault() {}, ...modifiers,
+    } as KeyboardEvent);
+  try {
+    const stick = new KeyboardStick();
+    expect(stick.sample(0).rearView).toBe(false);
+    key("keydown", { metaKey: true });
+    expect(stick.sample(0).rearView).toBe(false);
+    key("keydown");
+    key("keydown", { repeat: true });
+    expect(stick.sample(0).rearView).toBe(true);
+    key("keyup");
+    expect(stick.sample(0).rearView).toBe(false);
+    key("keydown", { ctrlKey: true });
+    expect(stick.sample(0).rearView).toBe(true);
+    key("blur");
+    expect(stick.sample(0).rearView).toBe(false);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "window", saved);
+    else Reflect.deleteProperty(globalThis, "window");
   }
 });
 
@@ -354,7 +383,7 @@ test("F-35 mouse buttons map to a held gun, a missile, and a flare", () => {
     button, preventDefault() { prevented = true; },
   } as MouseEvent);
   try {
-    const stick = new KeyboardStick(undefined, canvas, undefined, undefined, undefined, () => gunAircraft);
+    const stick = new KeyboardStick(canvas, undefined, undefined, undefined, () => gunAircraft);
     canvasHandlers.get("mousedown")?.(mouse(0));
     let frame = stick.sample(0);
     expect(frame.mouseGunHeld).toBe(true);
@@ -488,7 +517,7 @@ test("relative mouse velocity normalizes consistently over elapsed time", () => 
   } as unknown as HTMLElement;
   const reset = () => handlers.get("blur")?.({ code: "", movementX: 0, movementY: 0, preventDefault() {} });
   try {
-    const stick = new KeyboardStick(undefined, mouseTarget);
+    const stick = new KeyboardStick(mouseTarget);
     handlers.get("keydown")?.({ code: "KeyM", movementX: 0, movementY: 0, preventDefault() {} });
     let controls60Hz = stick.sample(0);
     for (let i = 0; i < 60; i++) {
@@ -535,7 +564,7 @@ test("M toggles mouse controls and left clicks do not change their state", () =>
   const key = (code: string, repeat = false) =>
     windowHandlers.get("keydown")?.({ code, movementX: 0, movementY: 0, repeat, preventDefault() {} });
   try {
-    const stick = new KeyboardStick(undefined, canvas, (enabled) => changes.push(enabled));
+    const stick = new KeyboardStick(canvas, (enabled) => changes.push(enabled));
     canvasHandlers.get("mousemove")?.({
       code: "", movementX: 300, movementY: -300, preventDefault() {},
     });
@@ -679,7 +708,7 @@ test("touch controls combine thumbstick axes and direct throttle input", () => {
     },
   });
   try {
-    const stick = new KeyboardStick(undefined, window, undefined, {
+    const stick = new KeyboardStick(window, undefined, {
       stick: touchStick,
       throttle,
     });
