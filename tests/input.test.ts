@@ -148,7 +148,8 @@ test("Ctrl shortcuts remain available in editable fields", () => {
   };
   for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, value: globals[name] });
   try {
-    const stick = new KeyboardStick();
+    let resets = 0;
+    const stick = new KeyboardStick(() => resets++);
     const contentEditable = new ElementStub();
     contentEditable.isContentEditable = true;
     for (const target of [new InputStub(), new SelectStub(), new TextAreaStub(), contentEditable]) {
@@ -160,6 +161,17 @@ test("Ctrl shortcuts remain available in editable fields", () => {
       expect(prevented).toBe(false);
       expect(stick.sample(1).pitch).toBe(0);
     }
+    for (const code of ["KeyR", "KeyM", "KeyW", "ArrowUp", "Space"]) {
+      let prevented = false;
+      handlers.get("keydown")?.({
+        code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+        target: new TextAreaStub(), preventDefault() { prevented = true; },
+      } as unknown as KeyboardEvent);
+      expect(prevented).toBe(false);
+    }
+    expect(resets).toBe(0);
+    expect(stick.sample(1).pitch).toBe(0);
+    expect(stick.sample(0).mouseControlEnabled).toBe(false);
   } finally {
     names.forEach((name, index) => {
       const descriptor = saved[index];

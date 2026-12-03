@@ -37,6 +37,18 @@ bun test
 
 For direct Vite usage (after `bun install`), run `bunx vite --host 127.0.0.1` for development, `bunx vite build` to build, or `bunx vite preview --host 127.0.0.1` to serve the production output in `dist/`. Open the local URL printed by Vite.
 
+## LAN multiplayer
+
+Two players can fly together without a signaling server. Open the static site on each device (GitHub Pages or a LAN-accessible static server) and choose the same map. In **Multiplayer**:
+
+1. The host selects **Create offer** and copies the output to the joiner.
+2. The joiner pastes it into the input, selects **Create answer**, and sends the output back.
+3. The host pastes the answer and selects **Accept answer**. Use **Disconnect** to end the session.
+
+Exchange the complete text over a trusted channel: it contains network connection details. The link uses direct WebRTC host candidates with no STUN or external signaling service. Browsers and networks must permit peer-to-peer connections; guest Wi-Fi or client isolation may block them. HTTPS or localhost is recommended, and HTTP LAN support varies by browser. For local testing, `bunx vite --host 0.0.0.0` exposes the development server to your network.
+
+Aircraft position, orientation and throttle are shared at up to 30 Hz, with smooth remote rendering. Different aircraft are supported; a map mismatch hides the remote aircraft until both players select the same map. Time of day, enemies, weapons, damage, and missions remain independent and are not synchronized. Ground starts may overlap, so coordinate takeoffs.
+
 ## GitHub Pages
 
 The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main` and can also be run manually. In the repository's **Settings → Pages**, set the build and deployment source to **GitHub Actions**. The build automatically uses the repository path for project Pages sites.

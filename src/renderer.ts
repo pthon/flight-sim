@@ -3,6 +3,7 @@ import { FlightVapor } from "./flightVapor";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { AircraftRig } from "./aircraftRig";
+import type { NetAircraftState } from "./net/lanChannel";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import type { CombatFrame } from "./combat";
 import { CombatVisuals } from "./combatVisuals";
@@ -120,6 +121,10 @@ export class FlightRenderer {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private rig: AircraftRig;
+  private readonly remoteRig = new AircraftRig();
+  private remotePositionInitialized = false;
+  private readonly remotePosition = new THREE.Vector3();
+  private readonly remoteOrientation = new THREE.Quaternion();
   private vapor: FlightVapor;
   private ocean: Water;
   private sky: Sky;
@@ -209,6 +214,8 @@ export class FlightRenderer {
     const vaporGeometry = this.rig.getVaporGeometry();
     this.vapor.configure(vaporGeometry.bounds, vaporGeometry.left, vaporGeometry.right);
     this.scene.add(this.rig.root, this.vapor.trail, this.explosion.group, this.combatVisuals.group);
+    this.remoteRig.root.visible = false;
+    this.scene.add(this.remoteRig.root);
 
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -224,6 +231,32 @@ export class FlightRenderer {
     await pending;
     geometry = this.rig.getVaporGeometry();
     this.vapor.configure(geometry.bounds, geometry.left, geometry.right);
+  }
+
+  public setRemoteAircraftPreset(preset: AircraftPresetId): Promise<void> {
+    return this.remoteRig.setPreset(this.configs[preset]);
+  }
+
+  public hideRemoteAircraft(): void {
+    this.remoteRig.root.visible = false;
+    this.remotePositionInitialized = false;
+  }
+
+  public updateRemoteAircraft(state: NetAircraftState, deltaSeconds: number): void {
+    const root = this.remoteRig.root;
+    const position = this.remotePosition.set(state.x, state.y, state.z);
+    const orientation = this.remoteOrientation.set(state.qx, state.qy, state.qz, state.qw).normalize();
+    if (!this.remotePositionInitialized) {
+      root.position.copy(position);
+      root.quaternion.copy(orientation);
+      this.remotePositionInitialized = true;
+    } else {
+      const alpha = 1 - Math.exp(-12 * Math.min(Math.max(deltaSeconds, 0), 0.1));
+      root.position.lerp(position, alpha);
+      root.quaternion.slerp(orientation, alpha);
+    }
+    root.visible = true;
+    this.remoteRig.updateVisuals(0, 0, 0, state.throttle, deltaSeconds);
   }
 
   public setVaporEnabled(enabled: boolean): void {

@@ -146,9 +146,35 @@
         align-items: stretch;
       }
 
+      #multiplayer-panel {
+        position: fixed;
+        top: 52px;
+        left: 12px;
+        width: min(390px, calc(100vw - 24px));
+        max-height: calc(100vh - 76px);
+        overflow-y: auto;
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      #multiplayer-panel textarea {
+        width: 100%;
+        min-height: 65px;
+        padding: 5px;
+        color: #ecfdf5;
+        background: #13283e;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+
+      #multiplayer-panel label {
+        display: block;
+      }
+
       #mission-panel[hidden],
       #graphics-panel[hidden],
-      #audio-panel[hidden] {
+      #audio-panel[hidden],
+      #multiplayer-panel[hidden] {
         display: none;
       }
 
@@ -581,6 +607,23 @@
             </button>
             <button id="mouse-control-btn" type="button">Mouse control: Off (M)</button>
             <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+          </div>
+        </div>
+        <div class="menu-group">
+          <button id="multiplayer-menu-btn" class="menu-button" type="button" aria-expanded="false" aria-controls="multiplayer-panel">Multiplayer</button>
+          <div id="multiplayer-panel" class="menu-panel" hidden>
+            <small>Two players: select the same map. Host creates an offer; joiner pastes it and creates an answer; host pastes the answer.</small>
+            <div>
+              <button id="lan-host" type="button">Create offer</button>
+              <button id="lan-join" type="button">Create answer</button>
+              <button id="lan-accept" type="button">Accept answer</button>
+              <button id="lan-disconnect" type="button">Disconnect</button>
+            </div>
+            <label for="lan-input">Paste offer or answer</label>
+            <textarea id="lan-input" spellcheck="false"></textarea>
+            <label for="lan-output">Copy your offer or answer</label>
+            <textarea id="lan-output" readonly spellcheck="false"></textarea>
+            <div id="lan-status" role="status" aria-live="polite">Not connected.</div>
           </div>
         </div>
         <div class="menu-group">

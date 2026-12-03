@@ -165,6 +165,7 @@ export class KeyboardStick {
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
+      if (e.target && e.target instanceof HTMLTextAreaElement) return;
       if (isFlightControlShortcut(e)) {
         if (!shouldInterceptBrowserShortcuts() || (e.target && isEditableTarget(e.target))) return;
         e.preventDefault();

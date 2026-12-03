@@ -27,6 +27,7 @@ import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 import { MissionAudio } from "./missionAudio";
 import { RadioChatterAudio } from "./radioChatterAudio";
+import { LanFlightLink, type NetAircraftState } from "./net/lanChannel";
 
 interface FullscreenDocument extends Document {
   webkitFullscreenElement?: Element | null;
@@ -52,6 +53,15 @@ const graphicsMenuBtn = document.getElementById("graphics-menu-btn") as HTMLButt
 const graphicsPanel = document.getElementById("graphics-panel") as HTMLDivElement;
 const audioMenuBtn = document.getElementById("audio-menu-btn") as HTMLButtonElement;
 const audioPanel = document.getElementById("audio-panel") as HTMLDivElement;
+const multiplayerMenuBtn = document.getElementById("multiplayer-menu-btn") as HTMLButtonElement;
+const multiplayerPanel = document.getElementById("multiplayer-panel") as HTMLDivElement;
+const lanHostBtn = document.getElementById("lan-host") as HTMLButtonElement;
+const lanJoinBtn = document.getElementById("lan-join") as HTMLButtonElement;
+const lanAcceptBtn = document.getElementById("lan-accept") as HTMLButtonElement;
+const lanDisconnectBtn = document.getElementById("lan-disconnect") as HTMLButtonElement;
+const lanInput = document.getElementById("lan-input") as HTMLTextAreaElement;
+const lanOutput = document.getElementById("lan-output") as HTMLTextAreaElement;
+const lanStatus = document.getElementById("lan-status") as HTMLDivElement;
 const musicTrackNameEl = document.getElementById("music-track-name") as HTMLDivElement;
 const musicPreviousBtn = document.getElementById("music-previous-btn") as HTMLButtonElement;
 const musicPlayBtn = document.getElementById("music-play-btn") as HTMLButtonElement;
@@ -90,10 +100,16 @@ const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElemen
 let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
-  document.addEventListener("contextmenu", (event) => event.preventDefault());
+  document.addEventListener("contextmenu", (event) => {
+    if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+  });
   document.addEventListener("dragstart", (event) => event.preventDefault());
-  document.addEventListener("selectstart", (event) => event.preventDefault());
-  document.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+  document.addEventListener("selectstart", (event) => {
+    if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+  });
+  document.addEventListener("wheel", (event) => {
+    if (!(event.target instanceof Node && multiplayerPanel.contains(event.target))) event.preventDefault();
+  }, { passive: false });
 }
 
 function currentPreset(): AircraftPresetId {
@@ -188,6 +204,11 @@ function setAudioOpen(open: boolean): void {
   audioMenuBtn.setAttribute("aria-expanded", String(open));
 }
 
+function setMultiplayerOpen(open: boolean): void {
+  multiplayerPanel.hidden = !open;
+  multiplayerMenuBtn.setAttribute("aria-expanded", String(open));
+}
+
 function setHelpOpen(open: boolean): void {
   helpPanel.classList.toggle("collapsed", !open);
   helpPanel.setAttribute("aria-hidden", String(!open));
@@ -254,6 +275,7 @@ async function start(): Promise<void> {
   timeOfDayClock.value = formatClock(initialHour);
   renderer.setTimeOfDay(initialHour);
   await renderer.setMapPreset(currentMap());
+  let loadedMap: MapPresetId | null = currentMap();
   await renderer.loadCombatAircraft();
   await renderer.prewarmCrashEffects();
   sim.setAircraft(
@@ -319,6 +341,134 @@ async function start(): Promise<void> {
   const crashDetector = new CrashDetector();
   const resupplyDetector = new ResupplyPassDetector(mission.resupply);
   const previous = new Float64Array(sim.snapshot.length);
+  let lanLink: LanFlightLink | null = null;
+  let remoteState: NetAircraftState | null = null;
+  let remoteReceivedAt = 0;
+  let remoteAircraft: AircraftPresetId | null = null;
+  let lastLanSend = 0;
+  let lanGeneration = 0;
+  let lanRole: "host" | "joiner" | null = null;
+  let lanBusy = false;
+  let lanConnected = false;
+
+  function updateLanButtons(): void {
+    lanHostBtn.disabled = lanBusy || lanLink !== null;
+    lanJoinBtn.disabled = lanBusy || lanLink !== null;
+    lanAcceptBtn.disabled = lanBusy || lanRole !== "host" || lanConnected;
+    lanDisconnectBtn.disabled = lanLink === null;
+  }
+
+  function disconnectLan(message = "Not connected."): void {
+    lanGeneration++;
+    lanLink?.close();
+    lanLink = null;
+    lanRole = null;
+    lanBusy = false;
+    lanConnected = false;
+    remoteState = null;
+    remoteAircraft = null;
+    renderer.hideRemoteAircraft();
+    lanStatus.textContent = message;
+    updateLanButtons();
+  }
+
+  function makeLanLink(): LanFlightLink {
+    return new LanFlightLink({
+      onState: (state) => {
+        remoteState = state;
+        remoteReceivedAt = performance.now();
+        if (remoteAircraft !== state.aircraft) {
+          remoteAircraft = state.aircraft;
+          void renderer.setRemoteAircraftPreset(state.aircraft).catch((error: unknown) => {
+            showError(error);
+            lanStatus.textContent = `Remote aircraft could not be loaded: ${String(error)}`;
+          });
+        }
+      },
+      onOpen: () => {
+        lanConnected = true;
+        lanStatus.textContent = "Connected. Waiting for the other aircraft.";
+        updateLanButtons();
+      },
+      onClose: (reason) => disconnectLan(reason),
+    });
+  }
+
+  async function beginLan(role: "host" | "joiner"): Promise<void> {
+    const generation = ++lanGeneration;
+    lanRole = role;
+    lanBusy = true;
+    lanOutput.value = "";
+    try {
+      lanLink = makeLanLink();
+      updateLanButtons();
+      lanStatus.textContent = "Gathering local network candidates...";
+      const output = role === "host"
+        ? await lanLink.createOfferJson()
+        : await lanLink.acceptOfferAndCreateAnswerJson(lanInput.value);
+      if (generation !== lanGeneration) return;
+      lanOutput.value = output;
+      lanStatus.textContent = role === "host"
+        ? "Send the offer to the joiner, then paste and accept their answer."
+        : "Send the answer to the host. Waiting for connection...";
+      lanBusy = false;
+      updateLanButtons();
+    } catch (error) {
+      if (generation !== lanGeneration) return;
+      console.error(error);
+      disconnectLan(`Could not create ${role === "host" ? "offer" : "answer"}: ${String(error)}`);
+    }
+  }
+
+  lanHostBtn.addEventListener("click", () => { void beginLan("host"); });
+  lanJoinBtn.addEventListener("click", () => { void beginLan("joiner"); });
+  lanAcceptBtn.addEventListener("click", () => {
+    if (!lanLink || lanBusy) return;
+    const generation = lanGeneration;
+    lanBusy = true;
+    updateLanButtons();
+    void lanLink.acceptAnswerJson(lanInput.value).then(() => {
+      if (generation !== lanGeneration) return;
+      lanBusy = false;
+      lanRole = null;
+      if (!lanConnected) lanStatus.textContent = "Answer accepted. Waiting for connection...";
+      updateLanButtons();
+    }).catch((error: unknown) => {
+      if (generation !== lanGeneration) return;
+      console.error(error);
+      lanBusy = false;
+      lanStatus.textContent = `Could not accept answer: ${String(error)}`;
+      updateLanButtons();
+    });
+  });
+  lanDisconnectBtn.addEventListener("click", () => disconnectLan());
+  updateLanButtons();
+
+  function updateLan(now: number, deltaSeconds: number): void {
+    if (lanLink && loadedMap && now - lastLanSend >= 1000 / 30) {
+      lastLanSend = now;
+      const s = sim.snapshot;
+      lanLink.sendState({
+        x: s[0], y: s[1], z: s[2], vx: s[3], vy: s[4], vz: s[5],
+        qx: s[7], qy: s[8], qz: s[9], qw: s[6], throttle: s[15],
+        map: loadedMap, aircraft: currentPreset(),
+      });
+    }
+    if (!lanConnected || !remoteState) return;
+    let message: string;
+    if (now - remoteReceivedAt > 3000) {
+      renderer.hideRemoteAircraft();
+      message = "Connected, but no recent flight updates from the other player.";
+    } else if (!loadedMap || remoteState.map !== loadedMap) {
+      renderer.hideRemoteAircraft();
+      message = `Connected. Other player is on ${remoteState.map}; select the same map.`;
+    } else {
+      renderer.updateRemoteAircraft(remoteState, deltaSeconds);
+      message = `Connected. Other player: ${configs[remoteState.aircraft].displayName} on ${remoteState.map}.`;
+    }
+    if (lanStatus.textContent !== message) lanStatus.textContent = message;
+  }
+
   crashDetector.reset(sim.snapshot);
   previous.set(sim.snapshot);
   const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -457,6 +607,7 @@ async function start(): Promise<void> {
     if (open) {
       setGraphicsOpen(false);
       setAudioOpen(false);
+      setMultiplayerOpen(false);
     }
   });
   graphicsMenuBtn.addEventListener("click", () => {
@@ -465,6 +616,7 @@ async function start(): Promise<void> {
     if (open) {
       setMissionOpen(false);
       setAudioOpen(false);
+      setMultiplayerOpen(false);
     }
   });
   audioMenuBtn.addEventListener("click", () => {
@@ -473,6 +625,16 @@ async function start(): Promise<void> {
     if (open) {
       setMissionOpen(false);
       setGraphicsOpen(false);
+      setMultiplayerOpen(false);
+    }
+  });
+  multiplayerMenuBtn.addEventListener("click", () => {
+    const open = multiplayerPanel.hasAttribute("hidden");
+    setMultiplayerOpen(open);
+    if (open) {
+      setMissionOpen(false);
+      setGraphicsOpen(false);
+      setAudioOpen(false);
     }
   });
   musicPreviousBtn.addEventListener("click", () => {
@@ -705,10 +867,15 @@ async function start(): Promise<void> {
   mapSelectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
     rememberSelection();
-    if (currentMap() === "carrier") setStatus("Loading aircraft carrier...");
+    const preset = currentMap();
+    loadedMap = null;
+    renderer.hideRemoteAircraft();
+    if (preset === "carrier") setStatus("Loading aircraft carrier...");
     void renderer
-      .setMapPreset(currentMap())
+      .setMapPreset(preset)
       .then(() => {
+        if (currentMap() !== preset) return;
+        loadedMap = preset;
         resetFlight();
         setStatus("");
       })
@@ -776,6 +943,7 @@ async function start(): Promise<void> {
   function frame(now: number): void {
     const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
     lastTime = now;
+    updateLan(now, rawDt);
     if (pausedAt !== undefined) {
       stick.sample(rawDt);
       stick.resetTargetCycles();
