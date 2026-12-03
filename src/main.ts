@@ -1120,7 +1120,8 @@ async function start(): Promise<void> {
         missionMessage,
         sim.isCarrierCatapultReady,
         combatFrame.gunCapacity > 0 ? renderer.getGunAimPoint() : undefined,
-        renderer.getGunLeadPoint(sim.snapshot, combatFrame)
+        renderer.getGunLeadPoint(sim.snapshot, combatFrame),
+        renderer.carrierPosition
       );
     }
     requestAnimationFrame(frame);

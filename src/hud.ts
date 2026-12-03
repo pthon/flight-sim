@@ -44,7 +44,8 @@ export class FighterHud {
     missionMessage?: MissionHudMessage,
     carrierCatapultReady = false,
     gunAimPoint?: { x: number; y: number } | null,
-    gunLeadPoint?: { x: number; y: number } | null
+    gunLeadPoint?: { x: number; y: number } | null,
+    carrierPosition?: { x: number; y: number; z: number }
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -135,7 +136,7 @@ export class FighterHud {
     }
 
     const combatHudBottom = combat
-      ? this.drawCombat(snap, combat, now, w, h, mobileLandscape)
+      ? this.drawCombat(snap, combat, now, w, h, mobileLandscape, carrierPosition)
       : 0;
     if (resupply?.hasLowConsumable) {
       const guidanceY = mobileLandscape ? Math.max(160, combatHudBottom + 8) : 96;
@@ -272,7 +273,8 @@ export class FighterHud {
     now: number,
     width: number,
     height: number,
-    mobileLandscape: boolean
+    mobileLandscape: boolean,
+    carrierPosition?: { x: number; y: number; z: number }
   ): number {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
@@ -316,6 +318,20 @@ export class FighterHud {
     ctx.lineTo(cx + 5, cy + 5);
     ctx.closePath();
     ctx.fill();
+
+    if (carrierPosition) {
+      const dx = carrierPosition.x - snap[0];
+      const dy = carrierPosition.y - snap[1];
+      const dz = carrierPosition.z - snap[2];
+      const offsetX = (dx * rightX + dz * rightZ) / rangeM * radius;
+      const offsetY = -(dx * forwardX + dy * forwardY + dz * forwardZ) / rangeM * radius;
+      const distance = Math.hypot(offsetX, offsetY);
+      const scale = distance > radius - 4 ? (radius - 4) / distance : 1;
+      ctx.fillStyle = "#60a5fa";
+      ctx.beginPath();
+      ctx.arc(cx + offsetX * scale, cy + offsetY * scale, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     for (const enemy of combat.enemies) {
       const dx = enemy.x - snap[0];

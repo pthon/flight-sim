@@ -211,6 +211,15 @@ export class MapEnvironmentController {
     return { x: 0, z: 0, groundHeight: this.groundHeight(0, 0) };
   }
 
+  public get carrierPosition(): { x: number; y: number; z: number } | undefined {
+    if (this.activeMap !== "carrier" || !this.carrierDeck) return undefined;
+    return {
+      x: (this.carrierDeck.min.x + this.carrierDeck.max.x) / 2,
+      y: this.carrierDeck.max.y,
+      z: (this.carrierDeck.min.z + this.carrierDeck.max.z) / 2,
+    };
+  }
+
   public isWater(x: number, z: number): boolean {
     if (this.activeMap === "carrier" && this.carrierDeck &&
       x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&

@@ -21,6 +21,7 @@ test("stall warning blinks red only while stalled", () => {
   const labels: { text: string; color: string; x: number; y: number; align: string }[] = [];
   const moves: { x: number; y: number }[] = [];
   const arcs: { x: number; y: number; radius: number; color: string }[] = [];
+  const fillArcs: { x: number; y: number; radius: number; color: string }[] = [];
   const missileStatusHeaders: { x: number; y: number }[] = [];
   const ctx = {
     fillStyle: "",
@@ -31,7 +32,10 @@ test("stall warning blinks red only while stalled", () => {
     setTransform() {},
     clearRect() {},
     beginPath() {},
-    arc(x: number, y: number, radius: number) { arcs.push({ x, y, radius, color: this.strokeStyle }); },
+    arc(x: number, y: number, radius: number) {
+      arcs.push({ x, y, radius, color: this.strokeStyle });
+      fillArcs.push({ x, y, radius, color: this.fillStyle });
+    },
     moveTo(x: number, y: number) { moves.push({ x, y }); },
     lineTo() {},
     closePath() {},
@@ -110,6 +114,30 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) =>
       label.text === "GUN 100" && label.x === 86 && label.align === "center"
     )).toBe(true);
+
+    snapshot[6] = 1;
+    fillArcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, null,
+      { x: 0, y: 0, z: -7500 });
+    expect(fillArcs).toContainEqual({ x: 716, y: 54, radius: 4, color: "#60a5fa" });
+    snapshot[6] = 0;
+    snapshot[8] = 1;
+    fillArcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, null,
+      { x: 0, y: 0, z: -7500 });
+    expect(fillArcs).toContainEqual({ x: 716, y: 114, radius: 4, color: "#60a5fa" });
+    fillArcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, null,
+      { x: 0, y: 0, z: -16000 });
+    expect(fillArcs).toContainEqual({ x: 716, y: 140, radius: 4, color: "#60a5fa" });
+    fillArcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, null, null,
+      { x: 16000, y: 0, z: 0 });
+    expect(fillArcs).toContainEqual({ x: 660, y: 84, radius: 4, color: "#60a5fa" });
+    fillArcs.length = 0;
+    hud.draw(snapshot, false, 2000, combatFrame);
+    expect(fillArcs.some((arc) => arc.color === "#60a5fa")).toBe(false);
+    snapshot[8] = 0;
 
     moves.length = 0;
     hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, { x: 0.25, y: 0.5 });

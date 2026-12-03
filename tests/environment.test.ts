@@ -215,6 +215,20 @@ test("building collision checks swept paths and clears when leaving the city", (
   expect(maps.hitsBuilding(from, to, 3)).toBe(false);
 });
 
+test("carrier radar position follows the active map and loaded deck", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  expect(maps.carrierPosition).toBeUndefined();
+  maps["activeMap"] = "carrier";
+  expect(maps.carrierPosition).toBeUndefined();
+  maps["carrierDeck"] = new THREE.Box3(
+    new THREE.Vector3(-30, 10, -140),
+    new THREE.Vector3(40, 12, 160)
+  );
+  expect(maps.carrierPosition).toEqual({ x: 5, y: 12, z: 10 });
+  maps.setMap("ocean", 12);
+  expect(maps.carrierPosition).toBeUndefined();
+});
+
 test("carrier start is offset onto the catapult line and parked F-35s form a deck row", () => {
   const maps = new MapEnvironmentController(fakeOcean());
   const deck = new THREE.Box3(

@@ -346,6 +346,10 @@ export class FlightRenderer {
     return this.mapCtrl.startPosition;
   }
 
+  public get carrierPosition(): { x: number; y: number; z: number } | undefined {
+    return this.mapCtrl.carrierPosition;
+  }
+
   public toggleView(): "rear" | "front" {
     this.view = this.view === "rear" ? "front" : "rear";
     return this.view;
