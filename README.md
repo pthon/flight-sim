@@ -56,7 +56,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 ## Controls
 
 - **Help: H**: show or hide the controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
-- **Settings**: click the burger menu to open aircraft, start mode, time, map, enemy toggle, reset, view, sound, and audio mix controls.
+- **Settings**: click the burger menu to open aircraft, start mode, time, map, enemy toggle, play again, view, sound, and audio mix controls.
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
 - **Q / E** or **Page Up / Page Down**: yaw
@@ -76,7 +76,7 @@ On supported browsers, system and hardware media controls can play, pause, or sk
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.
 
-Runway and terrain landings are safe with descent speed at or below 5 m/s, pitch within 20°, and bank within 15°. Harder or more tilted touchdowns, water impacts, and building strikes cause a crash and explosion. The aircraft stops after a crash; click or tap the crash screen, press **R**, or use **Reset** to fly again. Collision detection approximates the aircraft with a ground clearance and a building collision radius.
+Runway and terrain landings are safe with descent speed at or below 5 m/s, pitch within 20°, and bank within 15°. Harder or more tilted touchdowns, water impacts, and building strikes cause a crash and explosion. The aircraft stops after a crash; click or tap the crash screen or use **Play again** to fly again. Collision detection approximates the aircraft with a ground clearance and a building collision radius.
 
 The **Enemies: On / Off** setting controls enemy encounters; turning enemies off immediately removes active enemies and missiles. The Mission menu has independent **Your missile guidance** and **Enemy missile guidance** settings (80–100%, default 95% and 85%). These specify the maximum chance of retaining guidance against a qualifying evasive turn, not the chance of hitting: seeker view, missile turning limits, range, flight time and flares can still cause a miss, even at 100%. For each side, continuous tracking raises retention from 70/95 of the selected maximum at acquisition to the maximum after 3.6 seconds. The HUD shows the player's current guidance retention; missiles retain their launch-time settings. The separately selectable **Always Hit Cheat** defaults off and guarantees player missile impacts when enabled.
 
