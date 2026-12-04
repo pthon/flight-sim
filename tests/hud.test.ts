@@ -21,6 +21,7 @@ test("stall warning blinks red only while stalled", () => {
   let innerHeight = 600;
   let coarsePointer = false;
   const rectangles: { x: number; y: number; width: number; height: number }[] = [];
+  const fills: { x: number; y: number; width: number; height: number; color: string }[] = [];
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
@@ -53,7 +54,9 @@ test("stall warning blinks red only while stalled", () => {
     lineTo() {},
     closePath() {},
     fill() {},
-    fillRect() {},
+    fillRect(x: number, y: number, width: number, height: number) {
+      fills.push({ x, y, width, height, color: this.fillStyle });
+    },
     stroke() {},
     strokeRect(x: number, y: number, width: number, height: number) {
       rectangles.push({ x, y, width, height });
@@ -125,6 +128,10 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
     expect(labels.some((label) => label.text === "LOCKED | GUIDANCE 80% | PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
+    expect(labels.find((label) => label.text === "HIT CONFIRMED")?.y).toBe(320);
+    expect(fills.some((rect) =>
+      rect.y === 291 && rect.height === 46 && rect.color === "rgba(35, 28, 4, 0.9)"
+    )).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
     expect(labels.some((label) =>
       label.text === "GUN 100" && label.x === 86 && label.align === "center"
@@ -251,7 +258,37 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     snapshot[14] = -0.4;
     hud.draw(snapshot, false, 2200, undefined, undefined, true);
-    expect(labels.some((label) => label.text === "AIRBRAKE 40%")).toBe(true);
+    expect(labels.some((label) => label.text === "SPD BRK 40%")).toBe(true);
+
+    for (const [command, hasAfterburner, expected] of [
+      [0, true, "IDLE"],
+      [0.4, true, "MIL 50%"],
+      [0.8, true, "MIL 100%"],
+      [0.9, true, "A/B 90%"],
+      [1, true, "A/B 100%"],
+      [1, false, "THROTTLE 100%"],
+    ] as const) {
+      labels.length = 0;
+      snapshot[14] = command;
+      hud.draw(snapshot, false, 2200, undefined, undefined, hasAfterburner);
+      expect(labels.some((label) => label.text === expected)).toBe(true);
+    }
+
+    innerHeight = 600;
+    labels.length = 0;
+    fills.length = 0;
+    rectangles.length = 0;
+    hud.draw(snapshot, false, 2200, combatFrame, undefined, true, undefined, true);
+    const catapult = labels.find((label) => label.text.startsWith("CATAPULT READY"));
+    expect(catapult?.y).toBeCloseTo(168);
+    expect(fills).toContainEqual({
+      x: 235, y: 600 * 0.28 - 17, width: 330, height: 26, color: "rgba(35, 28, 4, 0.9)",
+    });
+    expect(rectangles).toContainEqual({ x: 235, y: 600 * 0.28 - 17, width: 330, height: 26 });
+    expect(labels.find((label) => label.text === "HIT CONFIRMED")?.y).toBe(520);
+    expect(fills.some((rect) => rect.y === 491 && rect.height === 46)).toBe(true);
+    expect(labels.find((label) => label.text === "A/B 100%")?.y).toBe(551);
+    innerHeight = 400;
 
     labels.length = 0;
     hud.draw(snapshot, false, 2300, undefined, undefined, false, {

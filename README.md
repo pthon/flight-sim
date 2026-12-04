@@ -62,7 +62,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
 - **Q / E** or **Page Up / Page Down**: yaw
-- **Shift / Ctrl**: increase throttle / deploy airbrakes. The throttle bar shows airbrake, military power (through the 80% detent), and staged afterburner.
+- **Shift / Ctrl**: increase throttle / deploy airbrakes. The throttle bar shows SPD BRK below zero, IDLE at zero, MIL through the 80% detent, and A/B above it on equipped aircraft. MIL percentage is relative to the detent; A/B percentage is the overall throttle setting.
 - On equipped aircraft, afterburner engages automatically above 80% throttle and burns fuel at a greatly increased rate.
 - **T / F / G**: cycle target, fire a missile at a locked target, and deploy a flare charge (F-22 and F-35C). Each charge releases five glowing flares below the aircraft, one every 0.5 seconds, leaving smoke trails; multiple charges are queued. Flares inherit aircraft velocity and fall under gravity after release. In the F-22 and F-35C, hold left mouse to fire the gun, right-click to fire a missile, and middle-click to deploy flares. Other aircraft retain left-click missile fire.
 - **Mobile landscape**: use the left thumbstick for pitch and roll, and the throttle slider (negative values deploy airbrakes; values above 80% engage afterburner on equipped aircraft). **TGT** cycles targets; **FIRE** launches a missile, **FL** deploys a flare charge, and holding **GUN** fires the gun on equipped aircraft. The sound button mutes or restores audio; other controls are in Settings. Rotate to landscape to play.

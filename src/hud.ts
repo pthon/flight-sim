@@ -148,14 +148,19 @@ export class FighterHud {
 
   private drawCarrierCatapultStatus(width: number, height: number): void {
     const ctx = this.ctx;
+    const message = `CATAPULT READY | THROTTLE >${Math.round(CARRIER_CATAPULT_THROTTLE * 100)}% TO LAUNCH`;
+    const bannerWidth = Math.min(330, width - 24);
+    const y = Math.max(120, height * 0.28);
+    const fontSize = Math.min(10, (bannerWidth - 16) / (message.length * 0.62));
+    ctx.fillStyle = "rgba(35, 28, 4, 0.9)";
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 2;
+    ctx.fillRect((width - bannerWidth) / 2, y - 17, bannerWidth, 26);
+    ctx.strokeRect((width - bannerWidth) / 2, y - 17, bannerWidth, 26);
     ctx.fillStyle = "#fde047";
-    ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.font = `bold ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textAlign = "center";
-    ctx.fillText(
-      `CATAPULT READY | THROTTLE >${Math.round(CARRIER_CATAPULT_THROTTLE * 100)}% TO LAUNCH`,
-      width / 2,
-    Math.max(120, height * 0.28)
-    );
+    ctx.fillText(message, width / 2, y);
     ctx.textAlign = "start";
   }
 
@@ -235,9 +240,13 @@ export class FighterHud {
 
     let label: string;
     if (command < 0) {
-      label = `AIRBRAKE ${Math.round(-command * 100)}%`;
+      label = `SPD BRK ${Math.round(-command * 100)}%`;
+    } else if (command === 0) {
+      label = "IDLE";
     } else if (hasAfterburner && command <= THROTTLE_MIL_DETENT) {
-      label = `MILITARY ${Math.round(command / THROTTLE_MIL_DETENT * 100)}%`;
+      label = `MIL ${Math.round(command / THROTTLE_MIL_DETENT * 100)}%`;
+    } else if (hasAfterburner) {
+      label = `A/B ${Math.round(command * 100)}%`;
     } else {
       label = `THROTTLE ${Math.round(command * 100)}%`;
     }
@@ -457,15 +466,16 @@ export class FighterHud {
     if (combat.hitConfirmedRemainingSec > 0) {
       const pulse = (Math.sin(now / 70) + 1) / 2;
       const bannerWidth = 224 + pulse * 24;
+      const bannerY = height - 109;
       ctx.fillStyle = "rgba(35, 28, 4, 0.9)";
       ctx.strokeStyle = pulse > 0.5 ? "#fde047" : "#fbbf24";
       ctx.lineWidth = 2;
-      ctx.fillRect(width / 2 - bannerWidth / 2, height / 2 + 88, bannerWidth, 46);
-      ctx.strokeRect(width / 2 - bannerWidth / 2, height / 2 + 88, bannerWidth, 46);
+      ctx.fillRect(width / 2 - bannerWidth / 2, bannerY, bannerWidth, 46);
+      ctx.strokeRect(width / 2 - bannerWidth / 2, bannerY, bannerWidth, 46);
       ctx.fillStyle = "#fde047";
       ctx.font = "bold 18px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("HIT CONFIRMED", width / 2, height / 2 + 117);
+      ctx.fillText("HIT CONFIRMED", width / 2, bannerY + 29);
       ctx.textAlign = "start";
     }
 
