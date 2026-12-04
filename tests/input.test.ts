@@ -168,6 +168,16 @@ test("Ctrl shortcuts remain available in editable fields", () => {
     expect(stick.sample(0).rearView).toBe(false);
     expect(stick.sample(1).pitch).toBe(0);
     expect(stick.sample(0).mouseControlEnabled).toBe(false);
+    const checkbox = Object.assign(new InputStub(), { type: "checkbox" });
+    for (const type of ["keydown", "keyup"]) {
+      let prevented = false;
+      handlers.get(type)?.({
+        code: "Space", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+        target: checkbox, preventDefault() { prevented = true; },
+      } as unknown as KeyboardEvent);
+      expect(prevented).toBe(false);
+      expect(stick["freeViewActive"]).toBe(false);
+    }
   } finally {
     names.forEach((name, index) => {
       const descriptor = saved[index];

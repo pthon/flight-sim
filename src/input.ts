@@ -165,6 +165,7 @@ export class KeyboardStick {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
       if (e.target && e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === "Space" && e.target && e.target instanceof HTMLInputElement && e.target.type === "checkbox") return;
       if (isFlightControlShortcut(e)) {
         if (!shouldInterceptBrowserShortcuts() || (e.target && isEditableTarget(e.target))) return;
         e.preventDefault();
@@ -185,7 +186,8 @@ export class KeyboardStick {
       const wasPressed = this.keys.has(e.code);
       this.keys.delete(e.code);
       if (e.code === "Space") {
-        if (wasPressed && !isBrowserShortcut(e)) e.preventDefault();
+        if (wasPressed && !isBrowserShortcut(e) &&
+          !(e.target && e.target instanceof HTMLInputElement && e.target.type === "checkbox")) e.preventDefault();
         this.resetFreeView();
       }
     });

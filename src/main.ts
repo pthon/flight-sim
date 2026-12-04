@@ -55,6 +55,7 @@ const sceneUpdateIntervalInput = document.getElementById("scene-update-interval"
 const renderResolutionEl = document.getElementById("render-resolution") as HTMLSelectElement;
 const antialiasBtn = document.getElementById("antialias-btn") as HTMLButtonElement;
 const waterReflectionsBtn = document.getElementById("water-reflections-btn") as HTMLButtonElement;
+const explosionStyleToggle = document.getElementById("explosion-style") as HTMLInputElement;
 const enemyExplosionLightingBtn = document.getElementById("enemy-explosion-lighting-btn") as HTMLButtonElement;
 const fpsBtn = document.getElementById("fps-btn") as HTMLButtonElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
@@ -698,6 +699,9 @@ async function start(): Promise<void> {
     renderer.setWaterReflectionsEnabled(waterReflections);
     waterReflectionsBtn.textContent = `Water reflections: ${waterReflections ? "On" : "Off"}`;
     waterReflectionsBtn.setAttribute("aria-pressed", String(waterReflections));
+  });
+  explosionStyleToggle.addEventListener("change", () => {
+    renderer.setExplosionStyle(explosionStyleToggle.checked ? "realistic" : "arcade");
   });
   let enemyExplosionLighting = false;
   enemyExplosionLightingBtn.addEventListener("click", () => {

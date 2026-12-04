@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CombatFrame } from "./combat";
-import { Explosion } from "./explosion";
+import { Explosion, type ExplosionStyle } from "./explosion";
 
 const FLARE_SMOKE_LIFETIME_SEC = 3;
 const FLARE_SMOKE_PER_SECOND = 80;
@@ -103,6 +103,7 @@ export class CombatVisuals {
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
   private readonly enemyExplosionPool: Explosion[] = [];
   private enemyExplosionLightingEnabled = false;
+  private explosionStyle: ExplosionStyle = "realistic";
   private readonly gunTracerGroup = new THREE.Group();
   private readonly gunTracerPositions = new Float32Array(181 * 6);
   private readonly gunTracers = new THREE.LineSegments(
@@ -240,6 +241,12 @@ export class CombatVisuals {
     this.enemyExplosionLightingEnabled = enabled;
     for (const effect of this.enemyExplosionPool) effect.setLightingEnabled(enabled);
     for (const visual of this.enemyExplosionVisuals.values()) visual.effect.setLightingEnabled(enabled);
+  }
+
+  public setExplosionStyle(style: ExplosionStyle): void {
+    this.explosionStyle = style;
+    for (const effect of this.enemyExplosionPool) effect.setStyle(style);
+    for (const visual of this.enemyExplosionVisuals.values()) visual.effect.setStyle(style);
   }
 
   private removeFlare(id: string, visual: FlareVisual): void {
@@ -517,7 +524,8 @@ export class CombatVisuals {
       let visual = this.enemyExplosionVisuals.get(explosion.id);
       if (!visual) {
         const effect = this.enemyExplosionPool.pop() ?? new Explosion(this.enemyExplosionLightingEnabled);
-        effect.start(explosion.x, explosion.y, explosion.z, 18.9);
+        effect.setStyle(this.explosionStyle);
+        effect.start(explosion.x, explosion.y, explosion.z, 18.9, explosion.vx, explosion.vy, explosion.vz);
         visual = { effect };
         this.enemyExplosionVisuals.set(explosion.id, visual);
         this.group.add(effect.group);

@@ -618,6 +618,7 @@ test("gun hits are swept against enemies, apply damage, and score one destructio
     health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
   });
   const enemy = combat["enemies"][0];
+  enemy.vx = 25;
   for (let i = 0; i < 5; i++) {
     const projectile = { x: 0, y: 1000, z: -80, vx: 0, vy: 0, vz: -970, age: 0 };
     expect(combat["advanceGunProjectile"](projectile, 0.05, () => 0)).toBe(false);
@@ -626,6 +627,7 @@ test("gun hits are swept against enemies, apply damage, and score one destructio
   const frame = combat.getFrame(snapshot);
   expect(frame.score).toBe(1);
   expect(frame.enemyExplosions).toHaveLength(1);
+  expect(frame.enemyExplosions[0].vx).toBe(25);
   expect(frame.hitConfirmedRemainingSec).toBeGreaterThan(0);
 });
 

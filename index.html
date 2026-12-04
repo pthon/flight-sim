@@ -151,6 +151,47 @@
         overflow-y: auto;
       }
 
+      .explosion-style-control {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .explosion-style-control input {
+        appearance: none;
+        width: 36px;
+        height: 20px;
+        margin: 0;
+        border: 1px solid #6ee7b7;
+        border-radius: 10px;
+        background: #355064;
+        cursor: pointer;
+      }
+
+      .explosion-style-control input::before {
+        content: "";
+        display: block;
+        width: 14px;
+        height: 14px;
+        margin: 2px;
+        border-radius: 50%;
+        background: #ecfdf5;
+        transition: transform 0.15s;
+      }
+
+      .explosion-style-control input:checked {
+        background: #047857;
+      }
+
+      .explosion-style-control input:checked::before {
+        transform: translateX(16px);
+      }
+
+      .explosion-style-control input:focus-visible {
+        outline: 2px solid #ecfdf5;
+        outline-offset: 2px;
+      }
+
       #multiplayer-panel {
         position: fixed;
         top: 52px;
@@ -296,6 +337,13 @@
       }
 
       @media (max-width: 520px) {
+        #graphics-panel {
+          position: fixed;
+          top: 52px;
+          left: auto;
+          right: 12px;
+        }
+
         #mission-panel,
         #graphics-panel {
           gap: 8px;
@@ -723,6 +771,11 @@
             </label>
             <button id="antialias-btn" type="button" aria-pressed="true">Antialiasing: On</button>
             <button id="water-reflections-btn" type="button" aria-pressed="true">Water reflections: On</button>
+            <label class="explosion-style-control" for="explosion-style">
+              Explosion: Arcade
+              <input id="explosion-style" type="checkbox" role="switch" aria-label="Realistic explosion animation" checked>
+              Realistic
+            </label>
             <button id="enemy-explosion-lighting-btn" type="button" aria-pressed="false">Enemy explosion lighting: Off</button>
             <button id="fps-btn" type="button" aria-pressed="false">FPS: Off</button>
             <button id="vapor-effects-btn" type="button" aria-pressed="true">Vapor effects: On</button>

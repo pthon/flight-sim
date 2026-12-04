@@ -78,8 +78,8 @@ test("enemy explosion lighting can be toggled for active and pooled effects", ()
   const visuals = new CombatVisuals();
   const camera = new THREE.PerspectiveCamera();
   const frame = new CombatSystem().getFrame(new Float64Array(18));
-  const first = { id: "first", x: 0, y: 100, z: 0, age: 0 };
-  const second = { id: "second", x: 20, y: 100, z: 0, age: 0 };
+  const first = { id: "first", x: 0, y: 100, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
+  const second = { id: "second", x: 20, y: 100, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
   visuals.update({ ...frame, enemyExplosions: [first, second] }, camera, 0.1);
   const effects = [...visuals["enemyExplosionVisuals"].values()].map((visual) => visual.effect);
   const lights = effects.map((effect) => effect.group.children.find(
@@ -89,7 +89,7 @@ test("enemy explosion lighting can be toggled for active and pooled effects", ()
   expect(lights.every((light) => !light.visible)).toBe(true);
   visuals.setEnemyExplosionLightingEnabled(true);
   expect(lights.every((light) => light.visible && light.intensity > 0)).toBe(true);
-  const third = { id: "third", x: 40, y: 100, z: 0, age: 0 };
+  const third = { id: "third", x: 40, y: 100, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
   visuals.update({ ...frame, enemyExplosions: [first, second, third] }, camera, 0.1);
   const thirdLight = visuals["enemyExplosionVisuals"].get("third")!.effect.group.children.find(
     (child): child is THREE.PointLight => child instanceof THREE.PointLight
@@ -99,4 +99,26 @@ test("enemy explosion lighting can be toggled for active and pooled effects", ()
   visuals.setEnemyExplosionLightingEnabled(false);
   visuals.update({ ...frame, enemyExplosions: [first, second, third] }, camera, 0.1);
   expect([...lights, thirdLight].every((light) => !light.visible)).toBe(true);
+});
+
+test("enemy explosion style applies to active, pooled and newly created effects", () => {
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = new CombatSystem().getFrame(new Float64Array(18));
+  const first = { id: "first", x: 0, y: 100, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
+  visuals.update({ ...frame, enemyExplosions: [first] }, camera, 0.5);
+  const active = visuals["enemyExplosionVisuals"].get("first")!.effect;
+  expect(active.group.children[0].visible).toBe(true);
+  visuals.setExplosionStyle("arcade");
+  expect(active.group.children[0].visible).toBe(false);
+  visuals.update(frame, camera, 0);
+  const second = { ...first, id: "second" };
+  visuals.update({ ...frame, enemyExplosions: [first, second] }, camera, 0.1);
+  const effects = [...visuals["enemyExplosionVisuals"].values()].map((visual) => visual.effect);
+  expect(effects).toContain(active);
+  expect(effects.every((effect) => !effect.group.children[0].visible)).toBe(true);
+  visuals.update(frame, camera, 0);
+  visuals.setExplosionStyle("realistic");
+  visuals.update({ ...frame, enemyExplosions: [first, second] }, camera, 0.1);
+  expect(effects.every((effect) => effect.group.children[0].visible)).toBe(true);
 });

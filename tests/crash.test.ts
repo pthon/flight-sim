@@ -92,10 +92,14 @@ test("explosion expands, fades, and resets for subsequent crashes", () => {
   explosion.start(10, 20, 30, 20);
   expect(explosion.group.visible).toBe(true);
   expect(explosion.group.position.toArray()).toEqual([10, 20, 30]);
-  const flame = explosion.group.children[0] as THREE.Mesh;
-  const initialSize = flame.scale.x;
+  const particles = explosion.group.children[0] as THREE.Mesh;
+  const sizes = particles.geometry.getAttribute("particleSize");
+  const opacity = particles.geometry.getAttribute("particleOpacity");
+  const initialSize = sizes.getX(33);
   explosion.update(0.5);
-  expect(flame.scale.x).toBeGreaterThan(initialSize);
+  expect(sizes.getX(33)).toBeGreaterThan(initialSize);
+  expect(opacity.getX(0)).toBeGreaterThan(0);
+  expect(opacity.getX(32)).toBe(0);
   explosion.update(5);
   expect(explosion.group.visible).toBe(false);
   explosion.start(0, 0, 0, 40);
@@ -104,9 +108,45 @@ test("explosion expands, fades, and resets for subsequent crashes", () => {
   expect(explosion.group.visible).toBe(false);
 });
 
-test("explosions share geometry to avoid repeated GPU uploads", () => {
+test("explosions reuse their particle material and trail in the aircraft's direction", () => {
   const first = new Explosion();
   const second = new Explosion();
-  expect((first.group.children[0] as THREE.Mesh).geometry)
-    .toBe((second.group.children[0] as THREE.Mesh).geometry);
+  const firstParticles = first.group.children[0] as THREE.Mesh;
+  const secondParticles = second.group.children[0] as THREE.Mesh;
+  expect(firstParticles.material).toBe(secondParticles.material);
+  first.start(0, 0, 0, 20, 200, 0, 0);
+  second.start(0, 0, 0, 20);
+  first.update(1);
+  second.update(1);
+  const moving = firstParticles.geometry.getAttribute("particlePosition");
+  const stationary = secondParticles.geometry.getAttribute("particlePosition");
+  expect(moving.getX(16) - stationary.getX(16)).toBeCloseTo(35);
+  first.start(0, 0, 0, 20);
+  first.update(1);
+  expect(moving.getX(16)).toBeCloseTo(stationary.getX(16));
+});
+
+test("explosion styles switch immediately without restarting an active effect", () => {
+  const explosion = new Explosion(false);
+  const particles = explosion.group.children[0] as THREE.Mesh;
+  explosion.start(0, 0, 0, 20);
+  explosion.update(0.5);
+  expect(particles.visible).toBe(true);
+  explosion.setStyle("arcade");
+  const arcade = explosion.group.children.find((child) => child instanceof THREE.Group) as THREE.Group;
+  expect(particles.visible).toBe(false);
+  expect(arcade.visible).toBe(true);
+  expect(arcade.children).toHaveLength(34);
+  const core = arcade.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  expect(core.material.opacity).toBeCloseTo(0.375);
+  explosion.update(0.2);
+  explosion.setStyle("realistic");
+  expect(arcade.visible).toBe(false);
+  expect(particles.visible).toBe(true);
+  explosion.setStyle("arcade");
+  expect(core.material.opacity).toBeCloseTo(0.125);
+  explosion.update(4.3);
+  expect(explosion.group.visible).toBe(false);
+  explosion.start(0, 0, 0, 20);
+  expect(arcade.visible).toBe(true);
 });

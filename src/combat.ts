@@ -79,6 +79,9 @@ export interface CombatExplosion {
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vy: number;
+  vz: number;
   age: number;
 }
 
@@ -580,7 +583,7 @@ export class CombatSystem {
         id, team, targetId, x, y, z, vx, vy, vz, type, deploying,
       })),
       flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
-      enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
+      enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, vx, vy, vz, age }) => ({ id, x, y, z, vx, vy, vz, age })),
       gunProjectiles: this.gunProjectiles.map((projectile) => ({ ...projectile })),
       gunAmmo: this.gunAmmo,
       gunCapacity: this.initialGunAmmo,
@@ -828,6 +831,9 @@ export class CombatSystem {
       x: enemy.x,
       y: enemy.y,
       z: enemy.z,
+      vx: enemy.vx,
+      vy: enemy.vy,
+      vz: enemy.vz,
       age: 0,
     });
   }

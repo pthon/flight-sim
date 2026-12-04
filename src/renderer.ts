@@ -8,7 +8,7 @@ import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import type { CombatFrame } from "./combat";
 import { CombatVisuals } from "./combatVisuals";
 import type { CollisionWorld } from "./crash";
-import { Explosion } from "./explosion";
+import { Explosion, type ExplosionStyle } from "./explosion";
 import { calculateGunLead } from "./gunLead";
 import type { ControlFrame } from "./input";
 import { MapEnvironmentController, type MapPresetId, type MapStartPosition } from "./maps";
@@ -342,6 +342,11 @@ export class FlightRenderer {
     this.combatVisuals.setEnemyExplosionLightingEnabled(enabled);
   }
 
+  public setExplosionStyle(style: ExplosionStyle): void {
+    this.explosion.setStyle(style);
+    this.combatVisuals.setExplosionStyle(style);
+  }
+
   public setResolutionScale(scale: number): void {
     if (!Number.isFinite(scale) || scale < 0.5 || scale > 1) {
       throw new RangeError("Render resolution scale must be between 0.5 and 1");
@@ -390,15 +395,18 @@ export class FlightRenderer {
     this.warmupExplosion.start(0, 0, 0, this.configs.f22.targetMaxDimensionMeters);
     warmupScene.add(this.warmupExplosion.group);
     try {
-      for (const fog of [null, new THREE.FogExp2(0, 0)]) {
-        warmupScene.fog = fog;
-        await renderer.compileAsync(warmupScene, warmupCamera);
-        const previousRenderTarget = renderer.getRenderTarget();
-        try {
-          renderer.setRenderTarget(renderTarget);
-          renderer.render(warmupScene, warmupCamera);
-        } finally {
-          renderer.setRenderTarget(previousRenderTarget);
+      for (const style of ["realistic", "arcade"] as const) {
+        this.warmupExplosion.setStyle(style);
+        for (const fog of [null, new THREE.FogExp2(0, 0)]) {
+          warmupScene.fog = fog;
+          await renderer.compileAsync(warmupScene, warmupCamera);
+          const previousRenderTarget = renderer.getRenderTarget();
+          try {
+            renderer.setRenderTarget(renderTarget);
+            renderer.render(warmupScene, warmupCamera);
+          } finally {
+            renderer.setRenderTarget(previousRenderTarget);
+          }
         }
       }
     } finally {
@@ -416,7 +424,7 @@ export class FlightRenderer {
     this.crashed = true;
     this.vapor.reset();
     this.rig.root.visible = false;
-    this.explosion.start(snap[0], snap[1], snap[2], aircraftSize);
+    this.explosion.start(snap[0], snap[1], snap[2], aircraftSize, snap[3], snap[4], snap[5]);
     this.tmpQuat.set(snap[7], snap[8], snap[9], snap[6]).normalize();
     const cameraSide = this.view === "rear" ? 1 : -1;
     this.tmpOffset.set(0, this.rig.cameraHeight * 1.8, this.rig.cameraDistance * 3 * cameraSide)
