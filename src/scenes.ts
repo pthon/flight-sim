@@ -177,7 +177,7 @@ export class SceneLightingController {
   private readonly stars = createStars();
 
   constructor(
-    private readonly renderer: THREE.WebGLRenderer,
+    private renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
     private readonly sky: Sky,
     private readonly ocean: Water,
@@ -186,6 +186,10 @@ export class SceneLightingController {
     private readonly sunDirection: THREE.Vector3
   ) {
     this.scene.add(this.stars);
+  }
+
+  public setRenderer(renderer: THREE.WebGLRenderer): void {
+    this.renderer = renderer;
   }
 
   public positionStars(cameraPosition: THREE.Vector3, pixelRatio: number): void {

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
-import type { Water } from "three/addons/objects/Water.js";
+import { Water } from "three/addons/objects/Water.js";
 import { MapEnvironmentController } from "../src/maps";
+import { configureWaterReflections } from "../src/renderer";
 import {
   advanceSceneHour,
   nightLightingFactor,
@@ -22,6 +23,31 @@ function fakeOcean(): Water {
     },
   }) as unknown as Water;
 }
+
+test("water reflections can be disabled without stopping water animation", () => {
+  const ocean = new Water(new THREE.PlaneGeometry(), {});
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(1, 2, 3);
+  camera.updateMatrixWorld();
+  let reflectionPasses = 0;
+  ocean.onBeforeRender = () => { reflectionPasses++; };
+  const setReflections = configureWaterReflections(ocean);
+  const render = () => ocean.onBeforeRender(
+    {} as THREE.WebGLRenderer, new THREE.Scene(), camera, ocean.geometry, ocean.material, null
+  );
+  render();
+  expect(reflectionPasses).toBe(1);
+  setReflections(false);
+  render();
+  expect(reflectionPasses).toBe(1);
+  expect(ocean.material.uniforms["reflectionsEnabled"].value).toBe(false);
+  expect(ocean.material.uniforms["eye"].value.toArray()).toEqual([1, 2, 3]);
+  expect(ocean.material.fragmentShader).toContain("reflectionsEnabled ?");
+  setReflections(true);
+  render();
+  expect(reflectionPasses).toBe(2);
+  expect(ocean.material.uniforms["reflectionsEnabled"].value).toBe(true);
+});
 
 test("scene clock starts at a random hour and advances continuously at two hours per minute", () => {
   expect(randomSceneHour(() => 0)).toBe(0);
@@ -139,6 +165,10 @@ test("scene lighting transitions continuously as the clock advances", () => {
   expect(sky.visible).toBe(true);
   expect(sky.material.uniforms["sunPosition"].value.y).toBeCloseTo(Math.sin(3 * Math.PI / 180));
   expect(renderer.toneMappingExposure).toBeCloseTo((0.48 + 0.55) / 2);
+  const replacement = { toneMappingExposure: 0 } as THREE.WebGLRenderer;
+  lighting.setRenderer(replacement);
+  lighting.applyTimeOfDay(12, false);
+  expect(replacement.toneMappingExposure).toBeGreaterThan(0);
 });
 
 test("stars follow the camera and fade with the night sky on Earth and the moon", () => {

@@ -51,6 +51,9 @@ const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElemen
 const timeOfDayClock = document.getElementById("time-of-day-clock") as HTMLOutputElement;
 const timerateInput = document.getElementById("timerate") as HTMLInputElement;
 const sceneUpdateIntervalInput = document.getElementById("scene-update-interval") as HTMLInputElement;
+const renderResolutionEl = document.getElementById("render-resolution") as HTMLSelectElement;
+const antialiasBtn = document.getElementById("antialias-btn") as HTMLButtonElement;
+const waterReflectionsBtn = document.getElementById("water-reflections-btn") as HTMLButtonElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const missionMenuBtn = document.getElementById("mission-menu-btn") as HTMLButtonElement;
 const missionPanel = document.getElementById("mission-panel") as HTMLDivElement;
@@ -97,6 +100,7 @@ const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutput
 const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
 const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
+const renderCanvas = document.getElementById("scene-render") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const zoomIndicator = document.getElementById("zoom-indicator") as HTMLOutputElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
@@ -115,7 +119,8 @@ if (!window.matchMedia("(pointer: coarse)").matches) {
   });
   document.addEventListener("wheel", (event) => {
     if (!(event.target instanceof Node &&
-      (multiplayerPanel.contains(event.target) || helpPanel.contains(event.target)))) event.preventDefault();
+      (multiplayerPanel.contains(event.target) || graphicsPanel.contains(event.target) ||
+        helpPanel.contains(event.target)))) event.preventDefault();
   }, { passive: false });
 }
 
@@ -296,7 +301,7 @@ async function start(): Promise<void> {
   playerGuidanceEl.value = String(mission.missiles.playerGuidance);
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
-  const renderer = new FlightRenderer(sceneCanvas, configs);
+  const renderer = new FlightRenderer(renderCanvas, configs);
   sceneCanvas.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.deltaY === 0) return;
     event.preventDefault();
@@ -660,6 +665,27 @@ async function start(): Promise<void> {
       setAudioOpen(false);
       setMultiplayerOpen(false);
     }
+  });
+  renderResolutionEl.addEventListener("change", () => {
+    renderer.setResolutionScale(Number(renderResolutionEl.value));
+  });
+  let antialias = true;
+  antialiasBtn.addEventListener("click", () => {
+    try {
+      renderer.setAntialias(!antialias);
+      antialias = !antialias;
+      antialiasBtn.textContent = `Antialiasing: ${antialias ? "On" : "Off"}`;
+      antialiasBtn.setAttribute("aria-pressed", String(antialias));
+    } catch (error) {
+      showError(error);
+    }
+  });
+  let waterReflections = true;
+  waterReflectionsBtn.addEventListener("click", () => {
+    waterReflections = !waterReflections;
+    renderer.setWaterReflectionsEnabled(waterReflections);
+    waterReflectionsBtn.textContent = `Water reflections: ${waterReflections ? "On" : "Off"}`;
+    waterReflectionsBtn.setAttribute("aria-pressed", String(waterReflections));
   });
   audioMenuBtn.addEventListener("click", () => {
     const open = audioPanel.hasAttribute("hidden");

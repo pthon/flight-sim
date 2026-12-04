@@ -161,6 +161,29 @@ function createWaterNormals(): THREE.DataTexture {
   return texture;
 }
 
+export function configureWaterReflections(ocean: Water): (enabled: boolean) => void {
+  const reflectionSample =
+    "vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );";
+  if (!ocean.material.fragmentShader.includes(reflectionSample)) {
+    throw new Error("Water reflection shader is incompatible");
+  }
+  ocean.material.uniforms["reflectionsEnabled"] = { value: true };
+  ocean.material.fragmentShader = ocean.material.fragmentShader
+    .replace("uniform sampler2D mirrorSampler;", "uniform sampler2D mirrorSampler;\n\t\t\t\tuniform bool reflectionsEnabled;")
+    .replace(reflectionSample,
+      "vec3 reflectionSample = reflectionsEnabled ? vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) ) : mix( waterColor, sunColor, 0.2 );");
+  const renderReflection = ocean.onBeforeRender;
+  let enabled = true;
+  ocean.onBeforeRender = (...args) => {
+    if (enabled) renderReflection.apply(ocean, args);
+    else ocean.material.uniforms["eye"].value.setFromMatrixPosition(args[2].matrixWorld);
+  };
+  return (value) => {
+    enabled = value;
+    ocean.material.uniforms["reflectionsEnabled"].value = value;
+  };
+}
+
 export class FlightRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -191,6 +214,9 @@ export class FlightRenderer {
   private tmpLookTarget = new THREE.Vector3();
   private configs: Record<AircraftPresetId, AircraftConfig>;
   private view: "rear" | "front" = "rear";
+  private resolutionScale = 1;
+  private antialias = true;
+  private readonly setWaterReflections: (enabled: boolean) => void;
 
   constructor(canvas: HTMLCanvasElement, configs: Record<AircraftPresetId, AircraftConfig>) {
     this.configs = configs;
@@ -246,6 +272,7 @@ export class FlightRenderer {
     });
     this.ocean.rotation.x = -Math.PI / 2;
     this.ocean.material.uniforms["size"].value = 1;
+    this.setWaterReflections = configureWaterReflections(this.ocean);
     this.scene.add(this.ocean);
 
     this.sceneCtrl = new SceneLightingController(
@@ -308,6 +335,38 @@ export class FlightRenderer {
 
   public setVaporEnabled(enabled: boolean): void {
     this.vapor.setEnabled(enabled);
+  }
+
+  public setResolutionScale(scale: number): void {
+    if (!Number.isFinite(scale) || scale < 0.5 || scale > 1) {
+      throw new RangeError("Render resolution scale must be between 0.5 and 1");
+    }
+    this.resolutionScale = scale;
+    const pixelRatioCap = window.matchMedia("(pointer: coarse)").matches ? 1.25 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap) * scale);
+  }
+
+  public setAntialias(enabled: boolean): void {
+    if (enabled === this.antialias) return;
+    const oldRenderer = this.renderer;
+    const oldCanvas = oldRenderer.domElement;
+    const canvas = oldCanvas.cloneNode(false) as HTMLCanvasElement;
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: enabled });
+    renderer.toneMapping = oldRenderer.toneMapping;
+    renderer.toneMappingExposure = oldRenderer.toneMappingExposure;
+    const pixelRatioCap = window.matchMedia("(pointer: coarse)").matches ? 1.25 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap) * this.resolutionScale);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    oldCanvas.replaceWith(canvas);
+    this.renderer = renderer;
+    this.sceneCtrl.setRenderer(renderer);
+    this.antialias = enabled;
+    oldRenderer.dispose();
+    oldRenderer.forceContextLoss();
+  }
+
+  public setWaterReflectionsEnabled(enabled: boolean): void {
+    this.setWaterReflections(enabled);
   }
 
   public async loadCombatAircraft(): Promise<void> {
