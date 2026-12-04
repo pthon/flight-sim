@@ -396,7 +396,7 @@ export class FlightRenderer {
     }
     if (combat) {
       this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
-      this.rig.setMissilesRemaining(combat.ammo);
+      this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo);
     }
 
     this.explosion.update(frameDelta);

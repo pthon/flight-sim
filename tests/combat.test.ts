@@ -253,6 +253,47 @@ test("F-22 gun cadence and mixed stores mass track firing and resupply", async (
   expect(combat.getFrame(snapshot).gunAmmo).toBe(480);
 });
 
+test("F-22 beast mode fires external AIM-120s first and resupplies all stores", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  const loadout = {
+    missileCount: 10, externalMissileCount: 4, sidewinderCount: 2,
+    flareCount: 6, gunRounds: 480, internalMissileBay: true,
+  };
+  combat.reset(snapshot, true, loadout);
+  step(combat, snapshot, 0, 970);
+  const enemy = combat["enemies"][0];
+  enemy.x = snapshot[0];
+  enemy.y = snapshot[1];
+  enemy.z = snapshot[2] - 10000;
+  combat["lockTargetId"] = enemy.id;
+  combat["lockProgress"] = 1;
+  const fullMass = getStoresMassKg(config, loadout);
+  expect(combat.getFrame(snapshot).ammo).toBe(12);
+  for (let i = 0; i < 4; i++) {
+    combat["firePlayerMissile"](snapshot);
+    const missile = combat["missiles"].at(-1)!;
+    expect(missile.deploying).toBe(false);
+    expect(missile.x).toBeCloseTo(snapshot[0] + (i % 2 === 0 ? 1 : -1) * (i < 2 ? 4.3 : 2.8));
+    expect(combat.getFrame(snapshot).externalMissileAmmo).toBe(3 - i);
+  }
+  const remaining = combat.getFrame(snapshot);
+  expect(getStoresMassKg(config, {
+    missileCount: remaining.ammo - (remaining.sidewinderAmmo ?? 0),
+    sidewinderCount: remaining.sidewinderAmmo, flareCount: remaining.flares, gunRounds: remaining.gunAmmo,
+  })).toBeCloseTo(fullMass - 4 * 152);
+  combat["firePlayerMissile"](snapshot);
+  expect(combat["missiles"].at(-1)!.deploying).toBe(true);
+  expect(combat.getFrame(snapshot).ammo).toBe(7);
+  combat.resupply();
+  const refilled = combat.getFrame(snapshot);
+  expect(refilled.ammo).toBe(12);
+  expect(refilled.externalMissileAmmo).toBe(4);
+  expect(refilled.sidewinderAmmo).toBe(2);
+});
+
 test("fired gun rounds reduce payload mass and resupply restores it", async () => {
   const config = await Bun.file(new URL("../public/models/f35a.json", import.meta.url)).json();
   const loadout = { missileCount: 4, flareCount: 5, gunRounds: 181 };
@@ -359,6 +400,20 @@ test("gun proximity radius is configurable and applies to swept projectile paths
   for (const invalid of [-1, 0, 6, 251, Infinity, NaN]) {
     expect(() => combat.setGunHitRadius(invalid)).toThrow(RangeError);
   }
+});
+
+test("F-22 configured gun radius distinguishes hits at 18 meters", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const combat = new CombatSystem();
+  combat.setGunHitRadius(config.gun.hitRadiusM);
+  combat["enemies"].push({
+    id: "target", x: 18.1, y: 1000, z: -100, heading: 0, state: "PATROL",
+    health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
+  });
+  const shot = () => ({ x: 0, y: 1000, z: -80, vx: 0, vy: 0, vz: -970, age: 0 });
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(true);
+  combat["enemies"][0].x = 17.9;
+  expect(combat["advanceGunProjectile"](shot(), 0.05, () => 0)).toBe(false);
 });
 
 test("target lock acquires enemies in the forward cone and cycles on a press edge", () => {

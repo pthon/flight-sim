@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import { F22_EXTERNAL_MISSILES, f22ExternalMissileMount } from "./aircraftConfig";
 import { THROTTLE_MIL_DETENT } from "./sim";
 
 function createFlameGeometry(
@@ -385,6 +386,15 @@ export class AircraftRig {
       rack.add(mount);
     }
     if (config.id === "f22") {
+      const externalRack = new THREE.Group();
+      externalRack.name = "f22-external-missiles";
+      externalRack.visible = false;
+      for (let i = 0; i < F22_EXTERNAL_MISSILES; i++) {
+        const mount = rack.children[0].clone(true);
+        const position = f22ExternalMissileMount(i);
+        mount.position.set(position.x, position.y, position.z);
+        externalRack.add(mount);
+      }
       if (config.sidewinders?.modelUrl) {
         const sidewinder = await this.cloneSidewinderModel(config);
         for (let i = 0; i < config.sidewinders.count; i++) {
@@ -394,7 +404,8 @@ export class AircraftRig {
           rack.add(mount);
         }
       }
-      rack.visible = false;
+      for (const mount of rack.children) mount.visible = false;
+      rack.add(externalRack);
     }
     return rack;
   }
@@ -417,9 +428,19 @@ export class AircraftRig {
     return model;
   }
 
-  public setMissilesRemaining(count: number): void {
+  public setMissilesRemaining(count: number, externalCount = 0): void {
     const rack = this.missileRack;
     if (!rack) return;
+    if (this.activePreset === "f22") {
+      const externalRack = rack.getObjectByName("f22-external-missiles");
+      if (externalRack) {
+        externalRack.visible = externalCount > 0;
+        for (let i = 0; i < externalRack.children.length; i++) {
+          externalRack.children[i].visible = i < externalCount;
+        }
+      }
+      return;
+    }
     for (let i = 0; i < rack.children.length; i++) rack.children[i].visible = i < count;
   }
 

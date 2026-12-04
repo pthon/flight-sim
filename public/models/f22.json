@@ -21,7 +21,8 @@
   "gun": {
     "rounds": 480,
     "roundMassKg": 0.26,
-    "roundsPerMinute": 6000
+    "roundsPerMinute": 6000,
+    "hitRadiusM": 18
   },
   "flares": {
     "count": 6,

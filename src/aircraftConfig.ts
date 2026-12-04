@@ -2,6 +2,14 @@ export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35a", "sr71"] as const
 
 export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
 
+export const F22_EXTERNAL_MISSILES = 4;
+
+export function f22ExternalMissileMount(index: number): { x: number; y: number; z: number } {
+  const side = index % 2 === 0 ? -1 : 1;
+  const row = Math.floor(index / 2);
+  return { x: side * (2.8 + row * 1.5), y: -1, z: row * 1.8 };
+}
+
 export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;
 
 export type AircraftRoleId = (typeof AIRCRAFT_ROLE_IDS)[number];
@@ -59,6 +67,7 @@ export interface AircraftConfig {
     rounds: number;
     roundMassKg: number;
     roundsPerMinute: number;
+    hitRadiusM?: number;
   };
   flares?: {
     count: number;
@@ -146,7 +155,9 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
       (isRecord(value.gun) &&
         isFiniteNumber(value.gun.rounds) && Number.isInteger(value.gun.rounds) && value.gun.rounds > 0 &&
         isFiniteNumber(value.gun.roundMassKg) && value.gun.roundMassKg > 0 &&
-        isFiniteNumber(value.gun.roundsPerMinute) && value.gun.roundsPerMinute > 0)) &&
+        isFiniteNumber(value.gun.roundsPerMinute) && value.gun.roundsPerMinute > 0 &&
+        (value.gun.hitRadiusM === undefined ||
+          (isFiniteNumber(value.gun.hitRadiusM) && value.gun.hitRadiusM >= 7 && value.gun.hitRadiusM <= 250)))) &&
     (value.flares === undefined ||
       (isRecord(value.flares) &&
         isFiniteNumber(value.flares.count) &&

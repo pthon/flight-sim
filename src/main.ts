@@ -1,4 +1,4 @@
-import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
+import { AIRCRAFT_PRESET_IDS, F22_EXTERNAL_MISSILES, loadAircraftConfigs } from "./aircraftConfig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
@@ -41,6 +41,8 @@ interface FullscreenElement extends HTMLElement {
 const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35a";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
+const loadoutEl = document.getElementById("loadout-select") as HTMLSelectElement;
+const loadoutLabel = document.getElementById("loadout-label") as HTMLLabelElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
 const timeOfDayInput = document.getElementById("time-of-day") as HTMLInputElement;
 const timeOfDayClock = document.getElementById("time-of-day-clock") as HTMLOutputElement;
@@ -168,8 +170,11 @@ function showError(error: unknown): void {
 }
 
 function getCombatLoadout(config: AircraftConfig): CombatLoadout {
+  const externalMissileCount = config.id === "f22" && loadoutEl.value === "beast"
+    ? F22_EXTERNAL_MISSILES : 0;
   return {
-    missileCount: config.missiles?.count ?? 0,
+    missileCount: (config.missiles?.count ?? 0) + externalMissileCount,
+    externalMissileCount,
     sidewinderCount: config.sidewinders?.count ?? 0,
     flareCount: config.flares?.count ?? 0,
     gunRounds: config.gun?.rounds ?? (config.id === "f35a" ? 181 : 0),
@@ -264,10 +269,18 @@ async function start(): Promise<void> {
   const sim = new FlightSim(initialAircraft.physics, currentStartMode());
   const mission = DEFAULT_MISSION;
   const combat = new CombatSystem(Math.random, mission);
+  const gunRadiusByAircraft = new Map<AircraftPresetId, number>();
+  function updateAircraftOptions(): void {
+    const aircraft = configs[currentPreset()];
+    loadoutLabel.hidden = aircraft.id !== "f22";
+    const radius = gunRadiusByAircraft.get(aircraft.id) ?? aircraft.gun?.hitRadiusM ?? mission.gun.hitRadiusM;
+    gunHitRadiusEl.value = String(radius);
+    combat.setGunHitRadius(radius);
+  }
   combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
   playerGuidanceEl.value = String(mission.missiles.playerGuidance);
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
-  gunHitRadiusEl.value = String(mission.gun.hitRadiusM);
+  updateAircraftOptions();
   const renderer = new FlightRenderer(sceneCanvas, configs);
   let sceneRefreshAccumulator = 0;
   let sceneUpdateInterval = SCENE_TIME_SAMPLING_RATE;
@@ -681,7 +694,9 @@ async function start(): Promise<void> {
     combat.setGuidanceChance("enemy", Number(enemyGuidanceEl.value));
   });
   gunHitRadiusEl.addEventListener("change", () => {
-    combat.setGunHitRadius(Number(gunHitRadiusEl.value));
+    const radius = Number(gunHitRadiusEl.value);
+    combat.setGunHitRadius(radius);
+    gunRadiusByAircraft.set(currentPreset(), radius);
   });
 
   function updateMissileAssistButton(): void {
@@ -811,6 +826,7 @@ async function start(): Promise<void> {
     if (!validateSelection()) return;
     rememberSelection();
     const preset = currentPreset();
+    updateAircraftOptions();
     resetFlight();
     void aircraftAudio
       .setAircraft(preset)
@@ -822,6 +838,10 @@ async function start(): Promise<void> {
         if (currentPreset() === preset) setStatus("");
       })
       .catch(showError);
+  });
+
+  loadoutEl.addEventListener("change", () => {
+    resetFlight();
   });
 
   startModeEl.addEventListener("change", () => {
@@ -1092,7 +1112,8 @@ async function start(): Promise<void> {
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];
-      const missileCapacity = (aircraft.missiles?.count ?? 0) + (aircraft.sidewinders?.count ?? 0);
+      const currentLoadout = getCombatLoadout(aircraft);
+      const missileCapacity = currentLoadout.missileCount + (currentLoadout.sidewinderCount ?? 0);
       const flareCapacity = aircraft.flares?.count ?? 0;
       const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;
       const resupplyHud: ResupplyHudData = {

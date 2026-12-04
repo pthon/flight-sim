@@ -59,10 +59,26 @@ test("F-22 stores are hidden inside the main and side bays", async () => {
   };
   const rack = await rig["buildMissileRack"](config);
   expect(rack).not.toBeNull();
-  expect(rack!.visible).toBe(false);
-  expect(rack!.children).toHaveLength(8);
+  expect(rack!.children).toHaveLength(9);
+  expect(rack!.children.slice(0, 8).every((mount) => !mount.visible)).toBe(true);
   expect(rack!.children[6].position.x).toBeLessThan(0);
   expect(rack!.children[7].position.x).toBeGreaterThan(0);
+  const external = rack!.getObjectByName("f22-external-missiles")!;
+  expect(external.visible).toBe(false);
+  expect(external.children.map((mount) => mount.position.toArray())).toEqual([
+    [-2.8, -1, 0], [2.8, -1, 0], [-4.3, -1, 1.8], [4.3, -1, 1.8],
+  ]);
+  rig["activePreset"] = "f22";
+  rig["missileRack"] = rack;
+  rig.setMissilesRemaining(12, 4);
+  expect(external.children.every((mount) => mount.visible)).toBe(true);
+  rig.setMissilesRemaining(11, 3);
+  expect(external.children[3].visible).toBe(false);
+  rig.setMissilesRemaining(8, 0);
+  expect(external.visible).toBe(false);
+  rig.setMissilesRemaining(12, 4);
+  expect(external.visible).toBe(true);
+  expect(external.children.every((mount) => mount.visible)).toBe(true);
 });
 
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {
