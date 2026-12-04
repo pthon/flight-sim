@@ -201,6 +201,7 @@ export class FlightRenderer {
   private sceneCtrl: SceneLightingController;
   private mapCtrl: MapEnvironmentController;
   private readonly explosion = new Explosion();
+  private readonly warmupExplosion = new Explosion(false);
   private readonly combatVisuals = new CombatVisuals();
   private readonly snapshotInterpolator = new SnapshotInterpolator();
   private crashed = false;
@@ -337,6 +338,10 @@ export class FlightRenderer {
     this.vapor.setEnabled(enabled);
   }
 
+  public setEnemyExplosionLightingEnabled(enabled: boolean): void {
+    this.combatVisuals.setEnemyExplosionLightingEnabled(enabled);
+  }
+
   public setResolutionScale(scale: number): void {
     if (!Number.isFinite(scale) || scale < 0.5 || scale > 1) {
       throw new RangeError("Render resolution scale must be between 0.5 and 1");
@@ -375,26 +380,30 @@ export class FlightRenderer {
   }
 
   public async prewarmCrashEffects(): Promise<void> {
+    const renderer = this.renderer;
     const warmupScene = new THREE.Scene();
+    warmupScene.add(new THREE.DirectionalLight(), new THREE.HemisphereLight());
     const warmupCamera = new THREE.PerspectiveCamera(65, 1, 0.1, 1000);
     warmupCamera.position.z = 100;
     warmupCamera.lookAt(0, 0, 0);
     const renderTarget = new THREE.WebGLRenderTarget(1, 1);
-    const previousRenderTarget = this.renderer.getRenderTarget();
-    const parent = this.explosion.group.parent;
-
-    this.explosion.start(0, 0, 0, this.configs.f22.targetMaxDimensionMeters);
-    parent?.remove(this.explosion.group);
-    warmupScene.add(this.explosion.group);
+    this.warmupExplosion.start(0, 0, 0, this.configs.f22.targetMaxDimensionMeters);
+    warmupScene.add(this.warmupExplosion.group);
     try {
-      await this.renderer.compileAsync(warmupScene, warmupCamera);
-      this.renderer.setRenderTarget(renderTarget);
-      this.renderer.render(warmupScene, warmupCamera);
+      for (const fog of [null, new THREE.FogExp2(0, 0)]) {
+        warmupScene.fog = fog;
+        await renderer.compileAsync(warmupScene, warmupCamera);
+        const previousRenderTarget = renderer.getRenderTarget();
+        try {
+          renderer.setRenderTarget(renderTarget);
+          renderer.render(warmupScene, warmupCamera);
+        } finally {
+          renderer.setRenderTarget(previousRenderTarget);
+        }
+      }
     } finally {
-      this.renderer.setRenderTarget(previousRenderTarget);
-      warmupScene.remove(this.explosion.group);
-      parent?.add(this.explosion.group);
-      this.explosion.reset();
+      warmupScene.remove(this.warmupExplosion.group);
+      this.warmupExplosion.reset();
       renderTarget.dispose();
     }
   }

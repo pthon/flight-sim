@@ -18,7 +18,8 @@ export class Explosion {
   private elapsed = 0;
   private size = 1;
 
-  constructor() {
+  constructor(lightingEnabled = true) {
+    this.light.visible = lightingEnabled;
     for (let i = 0; i < 22; i++) {
       const flame = new THREE.Mesh(Explosion.geometry, i === 0 ? this.coreMaterial : this.flameMaterial);
       this.flames.push(flame);
@@ -31,6 +32,10 @@ export class Explosion {
     }
     this.group.add(this.light);
     this.group.visible = false;
+  }
+
+  public setLightingEnabled(enabled: boolean): void {
+    this.light.visible = enabled;
   }
 
   public start(x: number, y: number, z: number, aircraftSize: number): void {

@@ -55,6 +55,7 @@ const sceneUpdateIntervalInput = document.getElementById("scene-update-interval"
 const renderResolutionEl = document.getElementById("render-resolution") as HTMLSelectElement;
 const antialiasBtn = document.getElementById("antialias-btn") as HTMLButtonElement;
 const waterReflectionsBtn = document.getElementById("water-reflections-btn") as HTMLButtonElement;
+const enemyExplosionLightingBtn = document.getElementById("enemy-explosion-lighting-btn") as HTMLButtonElement;
 const fpsBtn = document.getElementById("fps-btn") as HTMLButtonElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const missionMenuBtn = document.getElementById("mission-menu-btn") as HTMLButtonElement;
@@ -677,14 +678,18 @@ async function start(): Promise<void> {
     renderer.setResolutionScale(Number(renderResolutionEl.value));
   });
   let antialias = true;
-  antialiasBtn.addEventListener("click", () => {
+  antialiasBtn.addEventListener("click", async () => {
+    antialiasBtn.disabled = true;
     try {
       renderer.setAntialias(!antialias);
       antialias = !antialias;
       antialiasBtn.textContent = `Antialiasing: ${antialias ? "On" : "Off"}`;
       antialiasBtn.setAttribute("aria-pressed", String(antialias));
+      await renderer.prewarmCrashEffects();
     } catch (error) {
       showError(error);
+    } finally {
+      antialiasBtn.disabled = false;
     }
   });
   let waterReflections = true;
@@ -693,6 +698,13 @@ async function start(): Promise<void> {
     renderer.setWaterReflectionsEnabled(waterReflections);
     waterReflectionsBtn.textContent = `Water reflections: ${waterReflections ? "On" : "Off"}`;
     waterReflectionsBtn.setAttribute("aria-pressed", String(waterReflections));
+  });
+  let enemyExplosionLighting = false;
+  enemyExplosionLightingBtn.addEventListener("click", () => {
+    enemyExplosionLighting = !enemyExplosionLighting;
+    renderer.setEnemyExplosionLightingEnabled(enemyExplosionLighting);
+    enemyExplosionLightingBtn.textContent = `Enemy explosion lighting: ${enemyExplosionLighting ? "On" : "Off"}`;
+    enemyExplosionLightingBtn.setAttribute("aria-pressed", String(enemyExplosionLighting));
   });
   fpsBtn.addEventListener("click", () => {
     showFps = !showFps;

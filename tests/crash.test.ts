@@ -87,6 +87,8 @@ test("touchdown uses velocity before the simulator clamps ground contact", async
 
 test("explosion expands, fades, and resets for subsequent crashes", () => {
   const explosion = new Explosion();
+  const light = explosion.group.children.find((child): child is THREE.PointLight => child instanceof THREE.PointLight);
+  expect(light?.visible).toBe(true);
   explosion.start(10, 20, 30, 20);
   expect(explosion.group.visible).toBe(true);
   expect(explosion.group.position.toArray()).toEqual([10, 20, 30]);

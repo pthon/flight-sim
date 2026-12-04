@@ -73,3 +73,30 @@ test("flare smoke follows the moving flare, lingers, and clears on reset", () =>
   expect(activePuffs()).toBe(0);
   expect(visuals.group.children.some((child) => child instanceof THREE.Sprite)).toBe(false);
 });
+
+test("enemy explosion lighting can be toggled for active and pooled effects", () => {
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = new CombatSystem().getFrame(new Float64Array(18));
+  const first = { id: "first", x: 0, y: 100, z: 0, age: 0 };
+  const second = { id: "second", x: 20, y: 100, z: 0, age: 0 };
+  visuals.update({ ...frame, enemyExplosions: [first, second] }, camera, 0.1);
+  const effects = [...visuals["enemyExplosionVisuals"].values()].map((visual) => visual.effect);
+  const lights = effects.map((effect) => effect.group.children.find(
+    (child): child is THREE.PointLight => child instanceof THREE.PointLight
+  )!);
+  expect(effects.every((effect) => effect.group.visible)).toBe(true);
+  expect(lights.every((light) => !light.visible)).toBe(true);
+  visuals.setEnemyExplosionLightingEnabled(true);
+  expect(lights.every((light) => light.visible && light.intensity > 0)).toBe(true);
+  const third = { id: "third", x: 40, y: 100, z: 0, age: 0 };
+  visuals.update({ ...frame, enemyExplosions: [first, second, third] }, camera, 0.1);
+  const thirdLight = visuals["enemyExplosionVisuals"].get("third")!.effect.group.children.find(
+    (child): child is THREE.PointLight => child instanceof THREE.PointLight
+  )!;
+  expect(thirdLight.visible).toBe(true);
+  visuals.update(frame, camera, 0);
+  visuals.setEnemyExplosionLightingEnabled(false);
+  visuals.update({ ...frame, enemyExplosions: [first, second, third] }, camera, 0.1);
+  expect([...lights, thirdLight].every((light) => !light.visible)).toBe(true);
+});

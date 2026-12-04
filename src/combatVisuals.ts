@@ -102,6 +102,7 @@ export class CombatVisuals {
   private nextFlareSmokePuff = 0;
   private readonly enemyExplosionVisuals = new Map<string, EnemyExplosionVisual>();
   private readonly enemyExplosionPool: Explosion[] = [];
+  private enemyExplosionLightingEnabled = false;
   private readonly gunTracerGroup = new THREE.Group();
   private readonly gunTracerPositions = new Float32Array(181 * 6);
   private readonly gunTracers = new THREE.LineSegments(
@@ -182,7 +183,7 @@ export class CombatVisuals {
   }
 
   constructor() {
-    this.enemyExplosionPool.push(new Explosion());
+    this.enemyExplosionPool.push(new Explosion(this.enemyExplosionLightingEnabled));
     this.gunTracers.geometry.setAttribute(
       "position", new THREE.BufferAttribute(this.gunTracerPositions, 3)
     );
@@ -233,6 +234,12 @@ export class CombatVisuals {
     this.flareSmokeOpacities.fill(0);
     this.flareSmoke.geometry.getAttribute("opacity").needsUpdate = true;
     this.nextFlareSmokePuff = 0;
+  }
+
+  public setEnemyExplosionLightingEnabled(enabled: boolean): void {
+    this.enemyExplosionLightingEnabled = enabled;
+    for (const effect of this.enemyExplosionPool) effect.setLightingEnabled(enabled);
+    for (const visual of this.enemyExplosionVisuals.values()) visual.effect.setLightingEnabled(enabled);
   }
 
   private removeFlare(id: string, visual: FlareVisual): void {
@@ -509,7 +516,7 @@ export class CombatVisuals {
     for (const explosion of combat.enemyExplosions) {
       let visual = this.enemyExplosionVisuals.get(explosion.id);
       if (!visual) {
-        const effect = this.enemyExplosionPool.pop() ?? new Explosion();
+        const effect = this.enemyExplosionPool.pop() ?? new Explosion(this.enemyExplosionLightingEnabled);
         effect.start(explosion.x, explosion.y, explosion.z, 18.9);
         visual = { effect };
         this.enemyExplosionVisuals.set(explosion.id, visual);
