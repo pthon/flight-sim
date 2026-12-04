@@ -335,11 +335,19 @@
         color: #fecaca;
       }
 
-      #zoom-indicator {
+      #view-indicators {
         position: fixed;
-        top: 12px;
+        top: 2px;
         right: 12px;
         z-index: 4;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        pointer-events: none;
+      }
+
+      #zoom-indicator,
+      #fps-indicator {
         padding: 8px 12px;
         border: 1px solid rgba(110, 231, 183, 0.45);
         border-radius: 6px;
@@ -347,6 +355,15 @@
         color: #d1fae5;
         font-size: 12px;
         pointer-events: none;
+      }
+
+      #zoom-indicator {
+        margin-top: 10px;
+      }
+
+      #fps-indicator {
+        padding: 2px 6px;
+        font-size: 11px;
       }
 
       #pause-indicator {
@@ -540,7 +557,10 @@
       <canvas id="scene-render" class="layer"></canvas>
       <canvas id="scene" class="layer"></canvas>
       <canvas id="hud" class="layer"></canvas>
-      <output id="zoom-indicator" aria-label="Camera zoom" hidden></output>
+      <div id="view-indicators">
+        <output id="zoom-indicator" aria-label="Camera zoom" hidden></output>
+        <output id="fps-indicator" aria-label="Frames per second" aria-live="off" hidden>FPS --</output>
+      </div>
       <div id="orientation-prompt" role="status" aria-live="polite">
         <strong>Rotate your device</strong>
         <span>This flight simulator is designed for landscape mode.</span>
@@ -703,6 +723,7 @@
             </label>
             <button id="antialias-btn" type="button" aria-pressed="true">Antialiasing: On</button>
             <button id="water-reflections-btn" type="button" aria-pressed="true">Water reflections: On</button>
+            <button id="fps-btn" type="button" aria-pressed="false">FPS: Off</button>
             <button id="vapor-effects-btn" type="button" aria-pressed="true">Vapor effects: On</button>
             <button id="view-btn" type="button">View: Rear</button>
           </div>

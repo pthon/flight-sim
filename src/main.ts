@@ -11,6 +11,7 @@ import { CombatAudio } from "./combatAudio";
 import { CombatSystem, getExternalStoresDragAreaM2, getStoresMassKg } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
+import { FrameRateCounter } from "./frameRate";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { setFlightUnloadGuard } from "./flightUnloadGuard";
 import { createMousePointerLock, isFlightControlShortcut, KeyboardStick } from "./input";
@@ -54,6 +55,7 @@ const sceneUpdateIntervalInput = document.getElementById("scene-update-interval"
 const renderResolutionEl = document.getElementById("render-resolution") as HTMLSelectElement;
 const antialiasBtn = document.getElementById("antialias-btn") as HTMLButtonElement;
 const waterReflectionsBtn = document.getElementById("water-reflections-btn") as HTMLButtonElement;
+const fpsBtn = document.getElementById("fps-btn") as HTMLButtonElement;
 const mapSelectEl = document.getElementById("map-select") as HTMLSelectElement;
 const missionMenuBtn = document.getElementById("mission-menu-btn") as HTMLButtonElement;
 const missionPanel = document.getElementById("mission-panel") as HTMLDivElement;
@@ -103,6 +105,7 @@ const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const renderCanvas = document.getElementById("scene-render") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
 const zoomIndicator = document.getElementById("zoom-indicator") as HTMLOutputElement;
+const fpsIndicator = document.getElementById("fps-indicator") as HTMLOutputElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const pauseIndicator = document.getElementById("pause-indicator") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
@@ -302,6 +305,8 @@ async function start(): Promise<void> {
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
   const renderer = new FlightRenderer(renderCanvas, configs);
+  const fpsCounter = new FrameRateCounter();
+  let showFps = false;
   const world = renderer.collisionWorld;
   const groundHeightAt = (x: number, z: number): number => world.groundHeight(x, z);
   sceneCanvas.addEventListener("wheel", (event) => {
@@ -689,6 +694,18 @@ async function start(): Promise<void> {
     waterReflectionsBtn.textContent = `Water reflections: ${waterReflections ? "On" : "Off"}`;
     waterReflectionsBtn.setAttribute("aria-pressed", String(waterReflections));
   });
+  fpsBtn.addEventListener("click", () => {
+    showFps = !showFps;
+    fpsCounter.reset();
+    fpsIndicator.value = "FPS --";
+    fpsIndicator.hidden = !showFps;
+    fpsBtn.textContent = `FPS: ${showFps ? "On" : "Off"}`;
+    fpsBtn.setAttribute("aria-pressed", String(showFps));
+  });
+  document.addEventListener("visibilitychange", () => {
+    fpsCounter.reset();
+    if (showFps) fpsIndicator.value = "FPS --";
+  });
   audioMenuBtn.addEventListener("click", () => {
     const open = audioPanel.hasAttribute("hidden");
     setAudioOpen(open);
@@ -832,6 +849,8 @@ async function start(): Promise<void> {
         if (pausedAt === undefined) {
           pausedAt = performance.now();
           pauseIndicator.hidden = false;
+          fpsCounter.reset();
+          if (showFps) fpsIndicator.value = "FPS --";
         } else {
           const now = performance.now();
           if (missionMessageExpiresAt > 0) missionMessageExpiresAt += now - pausedAt;
@@ -1163,6 +1182,10 @@ async function start(): Promise<void> {
       combatFrame,
       ctrl.rearView
     );
+    if (showFps && !document.hidden) {
+      const fps = fpsCounter.recordFrame(now);
+      if (fps !== undefined) fpsIndicator.value = `FPS ${fps}`;
+    }
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];

@@ -16,7 +16,7 @@ Stars fade into the sky as the sun sets and disappear again toward sunrise, incl
 
 Near Mach 1, a soft condensation collar appears around the aircraft; hard turns above 3.5 G produce wing vapor and trails that linger in world space. The Graphics menu's **Vapor effects** toggle is on by default and controls both effects. These are stylized effects, scaled down with altitude using an approximate density factor; humidity is not simulated. They are hidden on the moon map.
 
-The Graphics menu offers 100%, 75%, and 50% render resolution, plus toggles for antialiasing and water reflections. Lower resolution or disabling these effects can improve performance; the HUD stays at full resolution. Changes apply during flight. Turning off reflections keeps animated water but removes the extra reflection render.
+The Graphics menu offers 100%, 75%, and 50% render resolution, plus toggles for antialiasing and water reflections. Lower resolution or disabling these effects can improve performance; the HUD stays at full resolution. Changes apply during flight. Turning off reflections keeps animated water but removes the extra reflection render. The optional FPS counter is off by default and displays the rendered frame rate in the upper-right corner, averaged over one second; it shows `--` while paused or waiting for a sample.
 
 Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). The app fetches the small JSON configurations at startup, then loads an aircraft GLB only when that aircraft is selected and the carrier GLB only when the carrier map is selected. Loaded models are reused for later selections in the same session.
 

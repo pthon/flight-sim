@@ -1,6 +1,19 @@
 import { expect, test } from "bun:test";
 import type { CombatFrame } from "../src/combat";
 import { FighterHud } from "../src/hud";
+import { FrameRateCounter } from "../src/frameRate";
+
+test("FPS counter averages rendered frames over elapsed time and resets its sample", () => {
+  const counter = new FrameRateCounter();
+  expect(counter.recordFrame(0)).toBeUndefined();
+  expect(counter.recordFrame(100)).toBeUndefined();
+  expect(counter.recordFrame(500)).toBeUndefined();
+  expect(counter.recordFrame(1000)).toBe(3);
+  expect(counter.recordFrame(3000)).toBe(1);
+  counter.reset();
+  expect(counter.recordFrame(10_000)).toBeUndefined();
+  expect(counter.recordFrame(11_000)).toBe(1);
+});
 
 test("stall warning blinks red only while stalled", () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
