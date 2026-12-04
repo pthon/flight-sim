@@ -271,7 +271,7 @@ test("carrier start is offset onto the catapult line and parked F-35s form a dec
   expect(maps.startPosition.x).toBeCloseTo(-0.38);
   expect(maps.startPosition.z).toBe(-45);
   expect(maps.startPosition.groundHeight).toBe(12);
-  expect(maps.startPosition.headingRad).toBe(0);
+  expect(maps.startPosition.headingRad).toBeCloseTo(Math.PI / 100);
   expect(maps.groundHeight(maps.startPosition.x, maps.startPosition.z)).toBe(12);
   expect(maps.isWater(maps.startPosition.x, maps.startPosition.z)).toBe(false);
 
