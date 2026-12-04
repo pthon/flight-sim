@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CombatSystem, GUN_PROJECTILE_MASS_KG, getStoresMassKg } from "../src/combat";
+import { CombatSystem, GUN_PROJECTILE_MASS_KG, getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
 import {
   BTN_FLARE_DROP,
   BTN_GUN_FIRE,
@@ -272,6 +272,7 @@ test("F-22 beast mode fires external AIM-120s first and resupplies all stores", 
   combat["lockProgress"] = 1;
   const fullMass = getStoresMassKg(config, loadout);
   expect(combat.getFrame(snapshot).ammo).toBe(12);
+  const fullDrag = getExternalStoresDragAreaM2(4, combat.getFrame(snapshot).externalMissileAmmo ?? 0);
   for (let i = 0; i < 4; i++) {
     combat["firePlayerMissile"](snapshot);
     const missile = combat["missiles"].at(-1)!;
@@ -280,6 +281,8 @@ test("F-22 beast mode fires external AIM-120s first and resupplies all stores", 
     expect(combat.getFrame(snapshot).externalMissileAmmo).toBe(3 - i);
   }
   const remaining = combat.getFrame(snapshot);
+  expect(getExternalStoresDragAreaM2(4, remaining.externalMissileAmmo ?? 0)).toBeLessThan(fullDrag);
+  expect(getExternalStoresDragAreaM2(4, remaining.externalMissileAmmo ?? 0)).toBeGreaterThan(0);
   expect(getStoresMassKg(config, {
     missileCount: remaining.ammo - (remaining.sidewinderAmmo ?? 0),
     sidewinderCount: remaining.sidewinderAmmo, flareCount: remaining.flares, gunRounds: remaining.gunAmmo,
@@ -291,6 +294,7 @@ test("F-22 beast mode fires external AIM-120s first and resupplies all stores", 
   const refilled = combat.getFrame(snapshot);
   expect(refilled.ammo).toBe(12);
   expect(refilled.externalMissileAmmo).toBe(4);
+  expect(getExternalStoresDragAreaM2(4, refilled.externalMissileAmmo ?? 0)).toBe(fullDrag);
   expect(refilled.sidewinderAmmo).toBe(2);
 });
 

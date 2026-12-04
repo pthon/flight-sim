@@ -5,7 +5,7 @@ import { AircraftAudio } from "./aircraftAudio";
 import { AudioManager } from "./audio/AudioManager";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
-import { CombatSystem, getStoresMassKg } from "./combat";
+import { CombatSystem, getExternalStoresDragAreaM2, getStoresMassKg } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
@@ -300,6 +300,9 @@ async function start(): Promise<void> {
     renderer.startPosition,
     getStoresMassKg(initialAircraft, initialLoadout)
   );
+  sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
+    initialLoadout.externalMissileCount ?? 0, initialLoadout.externalMissileCount ?? 0
+  ));
   sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
   const hud = new FighterHud(hudCanvas);
   const audioManager = new AudioManager();
@@ -515,6 +518,9 @@ async function start(): Promise<void> {
       renderer.startPosition,
       getStoresMassKg(aircraft, loadout)
     );
+    sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
+      loadout.externalMissileCount ?? 0, loadout.externalMissileCount ?? 0
+    ));
     aircraftAudio.resetEngine(sim.snapshot[14]);
     sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
     combat.reset(
@@ -1006,6 +1012,10 @@ async function start(): Promise<void> {
           flareCount: combatFrame.flares,
           gunRounds: combatFrame.gunAmmo,
         }));
+        const externalPylons = getCombatLoadout(aircraft).externalMissileCount ?? 0;
+        sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
+          externalPylons, combatFrame.externalMissileAmmo ?? 0
+        ));
         if (resupplyDetector.check(
           sim.snapshot,
           renderer.startPosition,
@@ -1025,6 +1035,9 @@ async function start(): Promise<void> {
             flareCount: combatFrame.flares,
             gunRounds: combatFrame.gunAmmo,
           }));
+          sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
+            externalPylons, combatFrame.externalMissileAmmo ?? 0
+          ));
         }
         pendingMissileFire = false;
         pendingGunFire = false;

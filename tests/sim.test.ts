@@ -6,6 +6,7 @@ import {
   THROTTLE_MIL_DETENT,
 } from "../src/sim";
 import { SIMULATION_FEATURES } from "../src/features";
+import { getExternalStoresDragAreaM2 } from "../src/combat";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
@@ -299,6 +300,36 @@ test("payload mass contributes to aircraft weight and decreases when stores are 
   expect(sim.currentMassKg).toBeCloseTo(
     baseMass + config.missiles.massKg * (config.missiles.count - 1)
   );
+});
+
+test("external stores add speed-dependent drag, retaining pylon drag after release", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const sim = new FlightSim(config.physics, "fl100");
+  const state = sim["s0"];
+  const derivative = new Float64Array(13);
+  sim["throttleEff"] = 0;
+  const acceleration = (speed: number, missiles: number, pylons = 4) => {
+    state[3] = 0;
+    state[4] = 0;
+    state[5] = -speed;
+    sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(pylons, missiles));
+    sim["evalDeriv"](state, 0, 0, 0, derivative);
+    return derivative[5];
+  };
+  const clean = acceleration(200, 0, 0);
+  const emptyPylons = acceleration(200, 0);
+  const oneMissile = acceleration(200, 1);
+  const full = acceleration(200, 4);
+  expect(emptyPylons).toBeGreaterThan(clean);
+  expect(oneMissile).toBeGreaterThan(emptyPylons);
+  expect(full - emptyPylons).toBeCloseTo(4 * (oneMissile - emptyPylons), 8);
+  expect(acceleration(400, 4) - acceleration(400, 0, 0)).toBeCloseTo(4 * (full - clean), 8);
+  sim.setAircraft(config.physics, "fl100");
+  expect(sim["payloadDragAreaM2"]).toBe(0);
+  for (const invalid of [-1, NaN, Infinity]) {
+    expect(() => sim.setPayloadDragAreaM2(invalid)).toThrow(RangeError);
+  }
+  expect(() => getExternalStoresDragAreaM2(2, 3)).toThrow(RangeError);
 });
 
 test("post-stall flight produces less upward force and more drag at the same speed", async () => {

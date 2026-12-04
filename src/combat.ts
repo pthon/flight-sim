@@ -137,6 +137,14 @@ export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout):
     (loadout.gunRounds ?? 0) * (config.gun?.roundMassKg ?? GUN_PROJECTILE_MASS_KG);
 }
 
+export function getExternalStoresDragAreaM2(pylonCount: number, missileCount: number): number {
+  if (!Number.isInteger(pylonCount) || !Number.isInteger(missileCount) ||
+      pylonCount < 0 || missileCount < 0 || missileCount > pylonCount) {
+    throw new RangeError("External store counts must be non-negative integers with at most one missile per pylon");
+  }
+  return pylonCount * 0.025 + missileCount * 0.04;
+}
+
 interface Enemy extends CombatContact {
   fireCooldown: number;
   trackingTimeSec: number;

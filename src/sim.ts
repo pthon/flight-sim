@@ -109,6 +109,7 @@ export class FlightSim {
   private fuelKg = 0;
   private unlimitedFuel = false;
   private payloadMassKg = 0;
+  private payloadDragAreaM2 = 0;
 
   private s0 = new Float64Array(13);
   private sTmp = new Float64Array(13);
@@ -177,6 +178,7 @@ export class FlightSim {
     this.spec = spec;
     this.fuelKg = spec.fuelCapacityKg;
     this.payloadMassKg = payloadMassKg;
+    this.payloadDragAreaM2 = 0;
     this.s0.fill(0);
     const start = {
       fl350: { altitudeM: 30_000 * 0.3048, maxSpeedFraction: 0.95, throttle: 1 },
@@ -339,7 +341,8 @@ export class FlightSim {
     const qArea = 0.5 * this.atmosphere[0] * speed * speed * this.spec.wingAreaM2;
     const bodyUpForce = qArea * (
       cl * Math.cos(alpha) -
-      (cd + this.airbrakeDragCoefficient) * this.vBody[1] / Math.max(speed, 1)
+      (cd + this.airbrakeDragCoefficient + this.payloadDragAreaM2 / this.spec.wingAreaM2) *
+        this.vBody[1] / Math.max(speed, 1)
     );
     this.gLoad = bodyUpForce / (this.currentMassKg * GRAVITY);
     if (this.s0[1] <= groundHeight + 2 && this.s0[4] <= 0) {
@@ -368,6 +371,13 @@ export class FlightSim {
       throw new RangeError("Payload mass must be a finite non-negative number");
     }
     this.payloadMassKg = payloadMassKg;
+  }
+
+  public setPayloadDragAreaM2(dragAreaM2: number): void {
+    if (!Number.isFinite(dragAreaM2) || dragAreaM2 < 0) {
+      throw new RangeError("Payload drag area must be a finite non-negative number");
+    }
+    this.payloadDragAreaM2 = dragAreaM2;
   }
 
   public refuel(): void {
@@ -478,7 +488,9 @@ export class FlightSim {
     const beta = speed > 2 ? Math.asin(Math.min(Math.max(vxB / safeSpeed, -1), 1)) : 0;
     const { cl, cd } = this.aeroCoefficients(alpha, mach);
     const liftMag = qDyn * this.spec.wingAreaM2 * cl;
-    const dragMag = qDyn * this.spec.wingAreaM2 * (cd + this.airbrakeDragCoefficient);
+    const dragMag = qDyn * (
+      this.spec.wingAreaM2 * (cd + this.airbrakeDragCoefficient) + this.payloadDragAreaM2
+    );
 
     const fLiftY = liftMag * Math.cos(alpha);
     const fLiftZ = -liftMag * Math.sin(alpha);
