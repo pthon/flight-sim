@@ -1088,7 +1088,7 @@ test("flare charges deploy five falling decoys at half-second intervals", () => 
   const snapshot = playerSnapshot();
   snapshot[1] = 1000;
   snapshot[3] = 70;
-  snapshot[4] = 150;
+  snapshot[4] = 0;
   snapshot[5] = -200;
   snapshot[6] = Math.SQRT1_2;
   snapshot[8] = Math.SQRT1_2;
@@ -1117,6 +1117,47 @@ test("flare charges deploy five falling decoys at half-second intervals", () => 
   expect(next.flareEffects[0].y).toBeLessThan(first.flareEffects[0].y);
   step(combat, snapshot, 0, 730);
   expect(combat.getFrame(snapshot).flareEffects).toHaveLength(0);
+});
+
+test("flare ejection follows aircraft attitude and inherits aircraft velocity", () => {
+  for (const { quaternion, offset, velocity } of [
+    { quaternion: [1, 0, 0, 0], offset: [2, -2, 0], velocity: [10, -25, 0] },
+    { quaternion: [0, 0, 0, 1], offset: [-2, 2, 0], velocity: [-10, 25, 0] },
+    { quaternion: [Math.SQRT1_2, 0, 0, Math.SQRT1_2], offset: [2, 2, 0], velocity: [25, 10, 0] },
+    { quaternion: [Math.SQRT1_2, Math.SQRT1_2, 0, 0], offset: [2, 0, -2], velocity: [10, 0, -25] },
+  ]) {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    snapshot.set([100, 1000, -200, 70, 150, -250, ...quaternion]);
+    combat.reset(snapshot);
+    combat["dropFlare"](snapshot);
+    const flare = combat["flares"][0];
+    expect(flare.x).toBeCloseTo(snapshot[0] + offset[0]);
+    expect(flare.y).toBeCloseTo(snapshot[1] + offset[1]);
+    expect(flare.z).toBeCloseTo(snapshot[2] + offset[2]);
+    expect(flare.vx).toBeCloseTo(snapshot[3] + velocity[0]);
+    expect(flare.vy).toBeCloseTo(snapshot[4] + velocity[1]);
+    expect(flare.vz).toBeCloseTo(snapshot[5] + velocity[2]);
+    const initialVy = flare.vy;
+    combat["updateFlares"](0.5);
+    expect(flare.vy).toBeLessThan(initialVy);
+  }
+});
+
+test("each flare in a sequence uses the aircraft attitude at release", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  combat.reset(snapshot);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  expect(combat["flares"][0].vy).toBeLessThan(0);
+  snapshot[6] = 0;
+  snapshot[9] = 1;
+  step(combat, snapshot, BTN_FLARE_DROP, 60);
+  const flares = combat["flares"];
+  expect(flares).toHaveLength(2);
+  expect(flares[1].y).toBeGreaterThan(snapshot[1]);
+  expect(flares[1].vy).toBeGreaterThan(0);
 });
 
 test("fighter loadouts provide six flare charges and resupply restores them", async () => {

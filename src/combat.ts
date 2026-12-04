@@ -830,14 +830,18 @@ export class CombatSystem {
     const angle = (this.nextFlareId - 1) % FLARES_PER_DROP * 2 * Math.PI / FLARES_PER_DROP;
     const x = Math.cos(angle);
     const z = Math.sin(angle);
+    const offset = rotateByQuaternion(x * 2, -2, z * 2, snapshot);
+    const velocity = rotateByQuaternion(
+      x * FLARE_SPREAD_SPEED_MPS, -FLARE_DROP_SPEED_MPS, z * FLARE_SPREAD_SPEED_MPS, snapshot
+    );
     this.flares.push({
       id: `flare-${this.nextFlareId++}`,
-      x: snapshot[0] + x * 2,
-      y: snapshot[1] - 2,
-      z: snapshot[2] + z * 2,
-      vx: snapshot[3] + x * FLARE_SPREAD_SPEED_MPS,
-      vy: Math.min(snapshot[4], 0) - FLARE_DROP_SPEED_MPS,
-      vz: snapshot[5] + z * FLARE_SPREAD_SPEED_MPS,
+      x: snapshot[0] + offset.x,
+      y: snapshot[1] + offset.y,
+      z: snapshot[2] + offset.z,
+      vx: snapshot[3] + velocity.x,
+      vy: snapshot[4] + velocity.y,
+      vz: snapshot[5] + velocity.z,
       age: 0,
     });
     this.pendingFlares--;
