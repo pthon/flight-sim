@@ -252,7 +252,7 @@ export class FighterHud {
     const ctx = this.ctx;
     const bannerWidth = Math.min(540, width - 24);
     const message =
-      `RETURN TO RELOAD: ${resupply.siteName.toUpperCase()} | SPD<=${resupply.maxSpeedKt.toFixed(0)}KT | ` +
+      `RETURN TO RELOAD: ${resupply.siteName.toUpperCase()} | SLOW-AND-LOW PASS-BY | SPD<=${resupply.maxSpeedKt.toFixed(0)}KT | ` +
       `AGL ${resupply.minHeightAglM}-${resupply.maxHeightAglM}M | RANGE<=${resupply.radiusM}M FROM START`;
     const fontSize = Math.max(5.5, Math.min(9, (bannerWidth - 16) / (message.length * 0.6)));
     const bannerHeight = 24;

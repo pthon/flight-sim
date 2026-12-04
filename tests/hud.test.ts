@@ -217,7 +217,7 @@ test("stall warning blinks red only while stalled", () => {
     });
     expect(labels.some((label) => label.text.includes("FUEL 25%"))).toBe(true);
     expect(labels.some((label) =>
-      label.text === "RETURN TO RELOAD: CARRIER | SPD<=120KT | AGL 5-250M | RANGE<=250M FROM START"
+      label.text === "RETURN TO RELOAD: CARRIER | SLOW-AND-LOW PASS-BY | SPD<=120KT | AGL 5-250M | RANGE<=250M FROM START"
     )).toBe(true);
     const leftHudLabels = labels.filter(({ text }) =>
       ["SPD ", "MCH ", "G   ", "FUEL "].some((prefix) => text.startsWith(prefix)) &&
