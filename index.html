@@ -347,6 +347,10 @@
       }
 
       @media (pointer: coarse) {
+        #crash-restart-hint {
+          display: none;
+        }
+
         #help-area {
           display: none;
         }
@@ -550,7 +554,7 @@
         <strong>WASTED</strong>
         <span>Source under <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">https://github.com/pthon/flight-sim</a>, leave a star if you liked it.</span>
         <span>Click or tap anywhere to fly again</span>
-        <button type="button" tabindex="-1">Play again</button>
+        <button type="button" tabindex="-1">Play again <span id="crash-restart-hint">[Enter]</span></button>
       </div>
       <div id="bar">
         <div class="menu-group">

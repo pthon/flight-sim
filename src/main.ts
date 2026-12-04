@@ -793,7 +793,13 @@ async function start(): Promise<void> {
       !(target instanceof HTMLTextAreaElement) &&
       !(target instanceof HTMLElement && target.isContentEditable)
     ) {
-      if (event.code === "KeyP" && !crashed) {
+      if (
+        event.key === "Enter" && crashed && !event.shiftKey &&
+        !(target instanceof HTMLButtonElement) && !(target instanceof HTMLAnchorElement)
+      ) {
+        event.preventDefault();
+        resetFlight();
+      } else if (event.code === "KeyP" && !crashed) {
         if (pausedAt === undefined) {
           pausedAt = performance.now();
           pauseIndicator.hidden = false;
