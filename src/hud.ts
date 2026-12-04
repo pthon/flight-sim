@@ -473,6 +473,13 @@ export class FighterHud {
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";
     ctx.fillText("RADAR 15 KM", cx, cy + radius + 13);
+    if (combat.enemyTrackingPlayer) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText("ENEMY TRACKING", cx, cy + radius + 28);
+      ctx.fillStyle = "#a7f3d0";
+      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    }
     ctx.fillText(
       `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}${combat.sidewinderAmmo !== undefined ? ` (AIM-9 ${combat.sidewinderAmmo})` : ""}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
       width / 2,

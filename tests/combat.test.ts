@@ -38,6 +38,174 @@ function realisticCombat(random: () => number): CombatSystem {
   return combat;
 }
 
+test("fighter radar profiles gate pursuit and tracking at their detection ranges", () => {
+  for (const [profile, range] of [["stealth", 8000], ["beast", 12000]] as const) {
+    const combat = new CombatSystem(() => 0.5);
+    const snapshot = playerSnapshot();
+    snapshot[1] = 10000;
+    combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, enemyRadarProfile: profile });
+    combat["enemies"].push({
+      id: "target", x: 0, y: snapshot[1], z: -range - 1, heading: Math.PI, state: "PATROL",
+      health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 0, trackingTimeSec: 0,
+    });
+    const enemy = combat["enemies"][0];
+    combat["updateEnemies"](0.001, snapshot, () => 0);
+    expect(enemy.state).toBe("PATROL");
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(false);
+    combat["fireEnemyMissiles"](snapshot);
+    expect(combat["missiles"]).toHaveLength(0);
+
+    enemy.z = -range;
+    combat["updateEnemies"](0.001, snapshot, () => 0);
+    expect(enemy.state).toBe("ENGAGE");
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(true);
+    enemy.heading = 0;
+    combat["updateEnemies"](0.001, snapshot, () => 0);
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(false);
+  }
+
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, enemyRadarProfile: "stealth" });
+  combat["enemies"].push({
+    id: "patrol", x: 0, y: 10200, z: -10000, heading: 0, state: "PATROL",
+    health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 0, trackingTimeSec: 0,
+  });
+  const enemy = combat["enemies"][0];
+  combat["updateEnemies"](0.05, snapshot, () => 0);
+  expect(enemy.heading).toBe(0);
+  expect(enemy.y).toBe(10200);
+  expect(enemy.state).toBe("PATROL");
+});
+
+test("undetected fighters evade incoming missiles without steering toward the player", () => {
+  const headings: number[] = [];
+  for (const playerX of [-5000, 5000]) {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    snapshot[0] = playerX;
+    snapshot[1] = 10000;
+    combat.reset(snapshot, true, { missileCount: 1, flareCount: 0, enemyRadarProfile: "stealth" });
+    combat["enemies"].push({
+      id: "target", x: 0, y: 10200, z: -10000, heading: -1, state: "PATROL",
+      health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 0, trackingTimeSec: 0,
+    });
+    combat["lockTargetId"] = "target";
+    combat["lockProgress"] = 1;
+    combat["firePlayerMissile"](snapshot);
+    const missile = combat["missiles"][0];
+    missile.x = 1000;
+    missile.y = 10200;
+    missile.z = -10000;
+    combat["updateEnemies"](0.05, snapshot, () => 0);
+    const enemy = combat["enemies"][0];
+    expect(enemy.state).toBe("EVADE");
+    expect(enemy.y).toBe(10200);
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(false);
+    headings.push(enemy.heading);
+  }
+  expect(headings[0]).toBe(headings[1]);
+  expect(headings[0]).not.toBe(-1);
+});
+
+test("fighter radar profiles affect first engagement timing while other aircraft retain their cooldown", () => {
+  for (const profile of ["stealth", "beast", undefined] as const) {
+    const combat = new CombatSystem(() => 0.5);
+    const snapshot = playerSnapshot();
+    snapshot[1] = 10000;
+    snapshot[5] = -250;
+    snapshot[10] = 250;
+    combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, enemyRadarProfile: profile });
+    combat["spawnWave"](1, snapshot, () => 0);
+    const enemy = combat["enemies"][0];
+    expect(enemy.fireCooldown).toBe(profile ? 3 : 10);
+    enemy.y = snapshot[1];
+    for (let i = 0; i < 600; i++) {
+      snapshot[2] -= 250 / 120;
+      step(combat, snapshot);
+    }
+    expect(combat["missiles"].some((missile) => missile.team === "enemy")).toBe(profile === "beast");
+    if (profile === "beast") expect(enemy.fireCooldown).toBeGreaterThan(4);
+    if (profile === "stealth") {
+      for (let i = 0; i < 600; i++) {
+        snapshot[2] -= 250 / 120;
+        step(combat, snapshot);
+        if (combat["missiles"].some((missile) => missile.team === "enemy")) break;
+      }
+      expect(combat["missiles"].some((missile) => missile.team === "enemy")).toBe(true);
+    }
+  }
+});
+
+test("fighter enemies respect the three-second initial and seven-second repeat cooldowns", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, enemyRadarProfile: "beast" });
+  combat["spawnWave"](1, snapshot, () => 0);
+  const enemy = combat["enemies"][0];
+  enemy.y = snapshot[1];
+  enemy.z = -6000;
+  enemy.heading = Math.PI;
+  const advance = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      combat["updateEnemies"](0.05, snapshot, () => 0);
+      combat["fireEnemyMissiles"](snapshot);
+    }
+  };
+  advance(59);
+  expect(combat["missiles"]).toHaveLength(0);
+  advance(2);
+  expect(combat["missiles"]).toHaveLength(1);
+  advance(138);
+  expect(combat["missiles"]).toHaveLength(1);
+  advance(4);
+  expect(combat["missiles"]).toHaveLength(2);
+});
+
+test("stealth does not reduce the player's 18 km lock range", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, enemyRadarProfile: "stealth" });
+  combat["enemies"].push({
+    id: "target", x: 0, y: 10000, z: -16000, heading: 0, state: "PATROL",
+    health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
+  });
+  step(combat, snapshot, 0, 140);
+  expect(combat.getFrame(snapshot).lockedTargetId).toBe("target");
+  expect(combat.getFrame(snapshot).lockProgress).toBe(1);
+  expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(false);
+});
+
+test("beast radar signature persists after firing external stores and resupplying", () => {
+  for (const aircraft of ["f22", "f35c"] as const) {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    snapshot[1] = 10000;
+    combat.reset(snapshot, true, {
+      missileCount: 10, externalMissileCount: 4, sidewinderCount: 2,
+      externalSidewinderCount: aircraft === "f35c" ? 2 : 0,
+      externalMountAircraft: aircraft, flareCount: 6, enemyRadarProfile: "beast",
+    });
+    combat["enemies"].push({
+      id: "target", x: 0, y: 10000, z: -10000, heading: Math.PI, state: "PATROL",
+      health: 1, vx: 0, vy: 0, vz: 0, fireCooldown: 10, trackingTimeSec: 0,
+    });
+    combat["lockTargetId"] = "target";
+    combat["lockProgress"] = 1;
+    for (let i = 0; i < 12; i++) combat["firePlayerMissile"](snapshot);
+    expect(combat.getFrame(snapshot).ammo).toBe(0);
+    combat["missiles"].length = 0;
+    combat["updateEnemies"](0.05, snapshot, () => 0);
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(true);
+    combat.resupply();
+    combat["updateEnemies"](0.05, snapshot, () => 0);
+    expect(combat.getFrame(snapshot).enemyTrackingPlayer).toBe(true);
+  }
+});
+
 test("crazy mode repeats weak waves without reload or mission completion", () => {
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();

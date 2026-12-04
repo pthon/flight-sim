@@ -16,6 +16,11 @@ export interface MissionConfig {
     evasionRangeM: number;
     evasionAccelerationMps2: number;
   };
+  enemyRadar: {
+    stealthRangeM: number;
+    beastRangeM: number;
+    initialFireCooldownSec: number;
+  };
   gun: {
     hitRadiusM: number;
   };
@@ -53,6 +58,11 @@ export const CARRIER_DEFENSE_MISSION: MissionConfig = {
     maxLateralAccelerationMps2: 40 * 9.81,
     evasionRangeM: 9_000,
     evasionAccelerationMps2: 35,
+  },
+  enemyRadar: {
+    stealthRangeM: 8_000,
+    beastRangeM: 12_000,
+    initialFireCooldownSec: 3,
   },
   gun: {
     hitRadiusM: 25,

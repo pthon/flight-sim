@@ -92,6 +92,7 @@ test("stall warning blinks red only while stalled", () => {
       lockedTargetId: "enemy-1",
       lockProgress: 1,
       lockGuidanceChance: 0.8,
+      enemyTrackingPlayer: false,
       ammo: 3,
       flares: 4,
       playerHealth: 3,
@@ -107,6 +108,7 @@ test("stall warning blinks red only while stalled", () => {
     hud.draw(snapshot, false, 2000, combatFrame);
     expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
     expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
+    expect(labels.some((label) => label.text === "ENEMY TRACKING")).toBe(false);
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
     expect(labels.some((label) => label.text === "LOCKED | GUIDANCE 80% | PRESS F")).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
@@ -114,6 +116,13 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) =>
       label.text === "GUN 100" && label.x === 86 && label.align === "center"
     )).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, enemyTrackingPlayer: true });
+    expect(labels).toContainEqual({
+      text: "ENEMY TRACKING", color: "#fbbf24", x: 716, y: 172, align: "center",
+    });
+    expect(labels.find((label) => label.text === "RADAR 15 KM")?.y).toBe(157);
+    expect(labels.find((label) => label.text.includes("MISSILE INCOMING"))?.y).toBeLessThan(172);
 
     snapshot[6] = 1;
     fillArcs.length = 0;

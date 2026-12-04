@@ -105,6 +105,7 @@ export interface CombatFrame {
   lockedTargetId: string | null;
   lockProgress: number;
   lockGuidanceChance: number;
+  enemyTrackingPlayer: boolean;
   ammo: number;
   sidewinderAmmo?: number;
   externalMissileAmmo?: number;
@@ -131,6 +132,7 @@ export interface CombatLoadout {
   gunRounds?: number;
   gunRoundsPerMinute?: number;
   internalMissileBay?: boolean;
+  enemyRadarProfile?: "stealth" | "beast";
 }
 
 export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout): number {
@@ -295,6 +297,7 @@ export class CombatSystem {
   private initialExternalSidewinderAmmo = 0;
   private externalMountAircraft: "f22" | "f35c" = "f22";
   private internalMissileBay = false;
+  private enemyDetectionRangeM: number | null = null;
   private initialFlares = INITIAL_FLARES;
   private gunAmmo = 0;
   private initialGunAmmo = 0;
@@ -343,6 +346,8 @@ export class CombatSystem {
       (loadout.externalSidewinderCount ?? 0) < 0 ||
       (loadout.externalSidewinderCount ?? 0) > (loadout.sidewinderCount ?? 0) ||
       ((loadout.externalSidewinderCount ?? 0) > 0 && loadout.externalMountAircraft !== "f35c") ||
+      (loadout.enemyRadarProfile !== undefined &&
+        loadout.enemyRadarProfile !== "stealth" && loadout.enemyRadarProfile !== "beast") ||
       !Number.isInteger(loadout.sidewinderCount ?? 0) ||
       (loadout.sidewinderCount ?? 0) < 0 ||
       !Number.isInteger(loadout.flareCount) ||
@@ -381,6 +386,9 @@ export class CombatSystem {
     this.initialSidewinderAmmo = isArmed ? (loadout.sidewinderCount ?? 0) : 0;
     this.sidewinderAmmo = this.initialSidewinderAmmo;
     this.internalMissileBay = loadout.internalMissileBay ?? false;
+    this.enemyDetectionRangeM = loadout.enemyRadarProfile === "stealth"
+      ? this.mission.enemyRadar.stealthRangeM
+      : loadout.enemyRadarProfile === "beast" ? this.mission.enemyRadar.beastRangeM : null;
     this.initialFlares = isArmed ? loadout.flareCount : 0;
     this.ammo = this.initialAmmo;
     this.flaresRemaining = this.initialFlares;
@@ -558,6 +566,7 @@ export class CombatSystem {
       lockGuidanceChance: this.lockTargetId
         ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance)
         : 0,
+      enemyTrackingPlayer: this.enemies.some((enemy) => enemy.health > 0 && enemy.trackingTimeSec > 0),
       ammo: this.ammo + this.sidewinderAmmo,
       sidewinderAmmo: this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined,
       externalMissileAmmo: this.initialExternalMissileAmmo > 0 ? this.externalMissileAmmo : undefined,
@@ -848,30 +857,39 @@ export class CombatSystem {
       const dy = snapshot[1] - enemy.y;
       const dz = snapshot[2] - enemy.z;
       const distance = Math.hypot(dx, dy, dz);
-      const enemyMissileNearby = this.missiles.some((missile) =>
+      const enemyMissileNearby = this.missiles.find((missile) =>
         missile.team === "player" &&
         missile.targetId === enemy.id &&
         Math.hypot(missile.x - enemy.x, missile.y - enemy.y, missile.z - enemy.z) <
           ENEMY_EVADE_RANGE_M
       );
-      enemy.state = enemyMissileNearby ? "EVADE" : distance < 18_000 ? "ENGAGE" : "PATROL";
+      const detected = this.enemyDetectionRangeM === null
+        ? distance < 18_000 : distance <= this.enemyDetectionRangeM;
+      enemy.state = enemyMissileNearby ? "EVADE" : detected ? "ENGAGE" : "PATROL";
 
-      const desiredHeading = headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
-      const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
-      enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
+      if (this.enemyDetectionRangeM === null || detected || enemyMissileNearby) {
+        const evadeWithoutDetection = this.enemyDetectionRangeM !== null && !detected && enemyMissileNearby;
+        const desiredHeading = evadeWithoutDetection
+          ? headingOf(enemyMissileNearby.x - enemy.x, enemyMissileNearby.z - enemy.z) + Math.PI / 2
+          : headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
+        const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
+        enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
+      }
       const speed = this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : enemy.state === "EVADE" ? 390 : 300;
       const oldY = enemy.y;
       enemy.vx = -Math.sin(enemy.heading) * speed;
       enemy.vz = -Math.cos(enemy.heading) * speed;
       enemy.x += enemy.vx * dt;
       enemy.z += enemy.vz * dt;
-      enemy.y += Math.max(-35, Math.min(35, snapshot[1] - enemy.y)) * dt;
+      if (this.enemyDetectionRangeM === null || detected) {
+        enemy.y += Math.max(-35, Math.min(35, snapshot[1] - enemy.y)) * dt;
+      }
       enemy.y = Math.max(enemy.y, groundHeight(enemy.x, enemy.z) + 120);
       enemy.vy = (enemy.y - oldY) / dt;
       const targetDirection = normalized(
         snapshot[0] - enemy.x, snapshot[1] - enemy.y, snapshot[2] - enemy.z
       );
-      const tracking = enemy.state === "ENGAGE" && distance <= 12_000 &&
+      const tracking = enemy.state === "ENGAGE" && distance <= (this.enemyDetectionRangeM ?? 12_000) &&
         -Math.sin(enemy.heading) * targetDirection.x -
         Math.cos(enemy.heading) * targetDirection.z >= Math.cos((25 * Math.PI) / 180);
       enemy.trackingTimeSec = tracking ? enemy.trackingTimeSec + dt : 0;
@@ -962,7 +980,7 @@ export class CombatSystem {
         heading: headingOf(snapshot[0] - x, snapshot[2] - z),
         state: "PATROL",
         health: this.crazyMode ? 0.2 : 1,
-        fireCooldown: 10,
+        fireCooldown: this.enemyDetectionRangeM === null ? 10 : this.mission.enemyRadar.initialFireCooldownSec,
         trackingTimeSec: 0,
         vx: -Math.sin(headingOf(snapshot[0] - x, snapshot[2] - z)) *
           (this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : 300),
@@ -988,7 +1006,7 @@ export class CombatSystem {
       const dy = snapshot[1] - enemy.y;
       const dz = snapshot[2] - enemy.z;
       const distance = Math.hypot(dx, dy, dz);
-      if (distance > 12_000) continue;
+      if (distance > (this.enemyDetectionRangeM ?? 12_000)) continue;
       const targetDirection = normalized(dx, dy, dz);
       const forward = { x: -Math.sin(enemy.heading), y: 0, z: -Math.cos(enemy.heading) };
       if (forward.x * targetDirection.x + forward.y * targetDirection.y +

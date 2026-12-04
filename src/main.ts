@@ -188,6 +188,9 @@ function getCombatLoadout(config: AircraftConfig): CombatLoadout {
     gunRounds: config.gun?.rounds ?? (config.id === "f35c" ? 181 : 0),
     gunRoundsPerMinute: config.gun?.roundsPerMinute,
     internalMissileBay: config.id === "f22" || config.id === "f35c",
+    enemyRadarProfile: config.id === "f22" || config.id === "f35c"
+      ? beast ? "beast" : "stealth"
+      : undefined,
   };
 }
 
