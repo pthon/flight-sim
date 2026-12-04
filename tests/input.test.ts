@@ -480,7 +480,9 @@ test("mouse moves free view only while Space is held and blur clears stuck contr
     emit("mousemove", "", 100, -100);
     expect(stick.sample(0).freeView).toEqual({ active: true, yaw: 0.4, pitch: 0.4 });
     emit("mousemove", "", 0, -10000);
-    expect(stick.sample(0).freeView.pitch).toBeLessThan(Math.PI / 2);
+    expect(stick.sample(0).freeView.pitch).toBeCloseTo(40.4);
+    emit("mousemove", "", 0, 20000);
+    expect(stick.sample(0).freeView.pitch).toBeCloseTo(-39.6);
     emit("keyup", "Space");
     expect(stick.sample(0).freeView).toEqual({ active: false, yaw: 0, pitch: 0 });
     emit("keydown", "Space");

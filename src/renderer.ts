@@ -18,6 +18,30 @@ import {
 } from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
+export function setFreeViewOrbit(
+  offset: THREE.Vector3,
+  up: THREE.Vector3,
+  cameraHeight: number,
+  cameraDistance: number,
+  cameraSide: number,
+  yaw: number,
+  pitch: number
+): void {
+  const elevation = Math.atan2(cameraHeight, cameraDistance) + pitch;
+  const distance = Math.hypot(cameraHeight, cameraDistance);
+  const azimuth = yaw + (cameraSide === 1 ? 0 : Math.PI);
+  const sinAzimuth = Math.sin(azimuth);
+  const cosAzimuth = Math.cos(azimuth);
+  const sinElevation = Math.sin(elevation);
+  const cosElevation = Math.cos(elevation);
+  offset.set(
+    distance * cosElevation * sinAzimuth,
+    distance * sinElevation,
+    distance * cosElevation * cosAzimuth
+  );
+  up.set(-sinElevation * sinAzimuth, cosElevation, -sinElevation * cosAzimuth);
+}
+
 export function gunAimWorldPoint(
   aircraftPosition: THREE.Vector3,
   aircraftOrientation: THREE.Quaternion,
@@ -407,18 +431,14 @@ export class FlightRenderer {
     const cameraHeight = this.rig.cameraHeight * (this.crashed ? 1.8 : 1);
     const cameraDistance = this.rig.cameraDistance * (this.crashed ? 3 : 1);
     if (freeView?.active) {
-      const elevation = THREE.MathUtils.clamp(
-        Math.atan2(cameraHeight, cameraDistance) + freeView.pitch, -1.4, 1.4
+      setFreeViewOrbit(
+        this.tmpOffset, this.camera.up, cameraHeight, cameraDistance, cameraSide,
+        freeView.yaw, freeView.pitch
       );
-      const distance = Math.hypot(cameraHeight, cameraDistance);
-      const azimuth = freeView.yaw + (cameraSide === 1 ? 0 : Math.PI);
-      this.tmpOffset.set(
-        distance * Math.cos(elevation) * Math.sin(azimuth),
-        distance * Math.sin(elevation),
-        distance * Math.cos(elevation) * Math.cos(azimuth)
-      );
+      this.camera.up.applyQuaternion(this.tmpQuat);
     } else {
       this.tmpOffset.set(0, cameraHeight, cameraDistance * cameraSide);
+      this.camera.up.set(0, 1, 0);
     }
     this.tmpOffset.applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);

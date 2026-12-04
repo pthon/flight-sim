@@ -32,7 +32,6 @@ export interface TouchControls {
   throttle: HTMLInputElement;
 }
 
-const FREE_VIEW_PITCH_LIMIT = Math.PI * 0.4;
 const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
 const TOUCH_STICK_RADIUS = 54;
 
@@ -195,10 +194,7 @@ export class KeyboardStick {
       const e = event as MouseEvent;
       if (this.freeViewActive) {
         this.freeViewYaw += e.movementX * 0.004;
-        this.freeViewPitch = Math.max(
-          -FREE_VIEW_PITCH_LIMIT,
-          Math.min(FREE_VIEW_PITCH_LIMIT, this.freeViewPitch - e.movementY * 0.004)
-        );
+        this.freeViewPitch -= e.movementY * 0.004;
       } else if (this.mouseControlEnabled) {
         this.mouseDeltaX += e.movementX;
         this.mouseDeltaY += e.movementY;
