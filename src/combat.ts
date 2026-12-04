@@ -27,7 +27,7 @@ const FLARES_PER_DROP = 5;
 const FLARE_INTERVAL_SEC = 0.5;
 const FLARE_SPREAD_SPEED_MPS = 10;
 const FLARE_DROP_SPEED_MPS = 25;
-const ENEMY_SPAWN_HALF_ANGLE_RAD = (10 * Math.PI) / 180;
+const ENEMY_SPAWN_HALF_ANGLE_RAD = (20 * Math.PI) / 180;
 const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
@@ -958,7 +958,7 @@ export class CombatSystem {
       throw new RangeError(`Mission wave ${wave} is not configured`);
     }
     for (let i = 0; i < enemyCount; i++) {
-      const spawnAngle = wave === 4
+      const spawnAngle = wave >= 4
         ? this.random() * Math.PI * 2
         : (this.random() * 2 - 1) * ENEMY_SPAWN_HALF_ANGLE_RAD;
       const spawnForward = {
