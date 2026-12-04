@@ -17,9 +17,17 @@ test("engine startup audio waits for a throttle-up request", async () => {
     currentTime = 0;
     plays = 0;
     pauses = 0;
+    blockNextPlay = false;
     listeners = new Map<string, () => void>();
     constructor(public url: string) { FakeAudio.tracks.push(this); }
-    play(): Promise<void> { this.plays++; return Promise.resolve(); }
+    play(): Promise<void> {
+      this.plays++;
+      if (this.blockNextPlay) {
+        this.blockNextPlay = false;
+        return Promise.reject(new DOMException("Playback blocked", "NotAllowedError"));
+      }
+      return Promise.resolve();
+    }
     pause(): void { this.pauses++; }
     addEventListener(name: string, handler: () => void): void {
       this.listeners.set(name, handler);
@@ -76,6 +84,31 @@ test("engine startup audio waits for a throttle-up request", async () => {
     await sound.setEnabled(false);
     sound.updateThrottle(0.2, 0.1);
     expect(powerDown.plays).toBe(2);
+
+    await sound.setAircraft("f35c");
+    sound.updateThrottle(0.1, 0.2);
+    expect(idle.plays).toBe(1);
+    await sound.setEnabled(true);
+    expect(idle.url).toEndWith("models/F22-Raptor/idle-f-22-jet-plane.mp3");
+    expect(idle.loop).toBe(true);
+    expect(idle.plays).toBe(2);
+    expect(startup.plays).toBe(3);
+    await sound.setEnabled(false);
+    await sound.setEnabled(true);
+    expect(idle.plays).toBe(3);
+    const pausesBeforeSwitch = idle.pauses;
+    await sound.setAircraft("b52");
+    expect(idle.pauses).toBeGreaterThan(pausesBeforeSwitch);
+    await sound.startEngine();
+    expect(idle.plays).toBe(3);
+    await sound.setAircraft("f35c");
+    idle.blockNextPlay = true;
+    await sound.startEngine();
+    expect(idle.plays).toBe(4);
+    windowListeners.get("click")?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(idle.plays).toBe(5);
     expect(errors).toHaveLength(0);
   } finally {
     for (const [key, descriptor] of saved) {

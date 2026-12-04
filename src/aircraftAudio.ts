@@ -51,7 +51,7 @@ export class AircraftAudio {
   public async setAircraft(preset: AircraftPresetId): Promise<void> {
     if (this.activePreset !== preset) this.resetEngine();
     this.activePreset = preset;
-    if (preset !== "f22" || !this.enabled) {
+    if (!this.hasEngineLoop() || !this.enabled) {
       this.stopTracks();
       return;
     }
@@ -60,7 +60,7 @@ export class AircraftAudio {
   }
 
   public async startEngine(): Promise<void> {
-    if (this.activePreset !== "f22" || this.engineStartRequested) return;
+    if (!this.hasEngineLoop() || this.engineStartRequested) return;
     this.engineStartRequested = true;
     if (this.enabled) await this.startOrDefer();
   }
@@ -125,7 +125,7 @@ export class AircraftAudio {
     }
 
     this.enabled = true;
-    if (this.activePreset === "f22" && this.engineStartRequested) {
+    if (this.hasEngineLoop() && this.engineStartRequested) {
       await this.startOrDefer();
     }
     return this.enabled;
@@ -136,7 +136,7 @@ export class AircraftAudio {
       this.pendingStart &&
       this.engineStartRequested &&
       this.enabled &&
-      this.activePreset === "f22";
+      this.hasEngineLoop();
     this.pendingStart = false;
     if (shouldStart) {
       void this.startOrDefer().catch(this.onError);
@@ -144,9 +144,13 @@ export class AircraftAudio {
   };
 
   private async startOrDefer(): Promise<void> {
-    if (!this.engineStartRequested || !this.enabled || this.activePreset !== "f22") return;
+    if (!this.engineStartRequested || !this.enabled || !this.hasEngineLoop()) return;
     try {
-      await this.playStartup();
+      if (this.activePreset === "f22") {
+        await this.playStartup();
+      } else {
+        await this.audio.play(this.idle);
+      }
       this.pendingStart = false;
     } catch (error) {
       if (this.audio.isAutoplayBlocked(error)) {
@@ -169,10 +173,14 @@ export class AircraftAudio {
     this.audio.stop(this.powerDown);
   }
 
+  private hasEngineLoop(): boolean {
+    return this.activePreset === "f22" || this.activePreset === "f35c";
+  }
+
   private createPlaybackError(error: unknown): Error {
     this.enabled = false;
     this.pendingStart = false;
     this.stopTracks();
-    return new Error("F-22 audio playback failed", { cause: error });
+    return new Error("Aircraft audio playback failed", { cause: error });
   }
 }
