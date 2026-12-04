@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
-import { F22_EXTERNAL_MISSILES, f22ExternalMissileMount } from "./aircraftConfig";
+import {
+  F22_EXTERNAL_MISSILES, F35C_EXTERNAL_MISSILES, F35C_EXTERNAL_SIDEWINDERS,
+  f22ExternalMissileMount, f35cExternalMissileMount,
+} from "./aircraftConfig";
 import { THROTTLE_MIL_DETENT } from "./sim";
 
 function createFlameGeometry(
@@ -194,7 +197,7 @@ export class AircraftRig {
     this.plumeMaterial = null;
     this.plumeCoreMaterial = null;
     this.hasAfterburner = config.physics.abThrustN > 0;
-    this.f35Afterburner = config.id === "f35a";
+    this.f35Afterburner = config.id === "f35c";
     this.animatedAfterburner = config.id === "f22" || this.f35Afterburner;
 
     if (config.exhaust.count === 0) return;
@@ -379,33 +382,43 @@ export class AircraftRig {
       body.position.sub(center);
 
       const mount = new THREE.Group();
-      if (config.id === "f22") mount.position.set(side * (0.5 + row * 0.4), -0.5, 0);
+      if (config.id === "f22" || config.id === "f35c") mount.position.set(side * (0.5 + row * 0.4), -0.5, 0);
       else mount.position.set(side * (2.8 + row * 1.5), -1.1, row * 1.8);
       mount.rotation.x = Math.PI;
       mount.add(body);
       rack.add(mount);
     }
-    if (config.id === "f22") {
+    if (config.id === "f22" || config.id === "f35c") {
       const externalRack = new THREE.Group();
-      externalRack.name = "f22-external-missiles";
+      externalRack.name = "external-amraams";
       externalRack.visible = false;
-      for (let i = 0; i < F22_EXTERNAL_MISSILES; i++) {
+      const externalCount = config.id === "f22" ? F22_EXTERNAL_MISSILES : F35C_EXTERNAL_MISSILES;
+      for (let i = 0; i < externalCount; i++) {
         const mount = rack.children[0].clone(true);
-        const position = f22ExternalMissileMount(i);
+        const position = config.id === "f22" ? f22ExternalMissileMount(i) : f35cExternalMissileMount(i);
         mount.position.set(position.x, position.y, position.z);
         externalRack.add(mount);
       }
+      const externalSidewinders = new THREE.Group();
+      externalSidewinders.name = "f35c-external-sidewinders";
+      externalSidewinders.visible = false;
       if (config.sidewinders?.modelUrl) {
         const sidewinder = await this.cloneSidewinderModel(config);
-        for (let i = 0; i < config.sidewinders.count; i++) {
+        const sidewinderCount = config.id === "f22" ? config.sidewinders.count : F35C_EXTERNAL_SIDEWINDERS;
+        for (let i = 0; i < sidewinderCount; i++) {
           const mount = new THREE.Group();
-          mount.position.set(i === 0 ? -1.5 : 1.5, -0.5, 0);
+          const position = config.id === "f22"
+            ? { x: i === 0 ? -1.5 : 1.5, y: -0.5, z: 0 }
+            : f35cExternalMissileMount(i, true);
+          mount.position.set(position.x, position.y, position.z);
           mount.add(sidewinder.clone(true));
-          rack.add(mount);
+          if (config.id === "f22") rack.add(mount);
+          else externalSidewinders.add(mount);
         }
       }
       for (const mount of rack.children) mount.visible = false;
       rack.add(externalRack);
+      if (config.id === "f35c") rack.add(externalSidewinders);
     }
     return rack;
   }
@@ -428,15 +441,22 @@ export class AircraftRig {
     return model;
   }
 
-  public setMissilesRemaining(count: number, externalCount = 0): void {
+  public setMissilesRemaining(count: number, externalCount = 0, externalSidewinderCount = 0): void {
     const rack = this.missileRack;
     if (!rack) return;
-    if (this.activePreset === "f22") {
-      const externalRack = rack.getObjectByName("f22-external-missiles");
+    if (this.activePreset === "f22" || this.activePreset === "f35c") {
+      const externalRack = rack.getObjectByName("external-amraams");
       if (externalRack) {
         externalRack.visible = externalCount > 0;
         for (let i = 0; i < externalRack.children.length; i++) {
           externalRack.children[i].visible = i < externalCount;
+        }
+        const sidewinders = rack.getObjectByName("f35c-external-sidewinders");
+        if (sidewinders) {
+          sidewinders.visible = externalSidewinderCount > 0;
+          for (let i = 0; i < sidewinders.children.length; i++) {
+            sidewinders.children[i].visible = i < externalSidewinderCount;
+          }
         }
       }
       return;

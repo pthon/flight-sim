@@ -1,13 +1,21 @@
-export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35a", "sr71"] as const;
+export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35c", "sr71"] as const;
 
 export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
 
 export const F22_EXTERNAL_MISSILES = 4;
+export const F35C_EXTERNAL_MISSILES = 4;
+export const F35C_EXTERNAL_SIDEWINDERS = 2;
 
 export function f22ExternalMissileMount(index: number): { x: number; y: number; z: number } {
   const side = index % 2 === 0 ? -1 : 1;
   const row = Math.floor(index / 2);
   return { x: side * (2.8 + row * 1.5), y: -1, z: row * 1.8 };
+}
+
+export function f35cExternalMissileMount(index: number, sidewinder = false): { x: number; y: number; z: number } {
+  const side = index % 2 === 0 ? -1 : 1;
+  const row = sidewinder ? 2 : Math.floor(index / 2);
+  return { x: side * (2.8 + row * 1.5), y: -1.1, z: row * 1.8 };
 }
 
 export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;
@@ -241,12 +249,12 @@ async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig>
 }
 
 export async function loadAircraftConfigs(): Promise<Record<AircraftPresetId, AircraftConfig>> {
-  const [f22, b52, b2, f35a, sr71] = await Promise.all([
+  const [f22, b52, b2, f35c, sr71] = await Promise.all([
     loadAircraftConfig("f22"),
     loadAircraftConfig("b52"),
     loadAircraftConfig("b2"),
-    loadAircraftConfig("f35a"),
+    loadAircraftConfig("f35c"),
     loadAircraftConfig("sr71"),
   ]);
-  return { f22, b52, b2, f35a, sr71 };
+  return { f22, b52, b2, f35c, sr71 };
 }

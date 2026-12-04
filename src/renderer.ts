@@ -264,7 +264,7 @@ export class FlightRenderer {
   }
 
   public async loadCombatAircraft(): Promise<void> {
-    this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35a));
+    this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35c));
     this.combatVisuals.setSidewinderModel(await this.rig.cloneSidewinderModel(this.configs.f22));
   }
 
@@ -396,7 +396,7 @@ export class FlightRenderer {
     }
     if (combat) {
       this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
-      this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo);
+      this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo, combat.externalSidewinderAmmo);
     }
 
     this.explosion.update(frameDelta);

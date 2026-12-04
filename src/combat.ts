@@ -7,7 +7,7 @@ import {
 import { DEFAULT_MISSION } from "./mission";
 import type { MissionConfig } from "./mission";
 import type { AircraftConfig } from "./aircraftConfig";
-import { f22ExternalMissileMount } from "./aircraftConfig";
+import { f22ExternalMissileMount, f35cExternalMissileMount } from "./aircraftConfig";
 
 const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
 const MISSILE_HIT_RADIUS_M = 24;
@@ -108,6 +108,7 @@ export interface CombatFrame {
   ammo: number;
   sidewinderAmmo?: number;
   externalMissileAmmo?: number;
+  externalSidewinderAmmo?: number;
   flares: number;
   playerHealth: number;
   score: number;
@@ -124,6 +125,8 @@ export interface CombatLoadout {
   missileCount: number;
   sidewinderCount?: number;
   externalMissileCount?: number;
+  externalSidewinderCount?: number;
+  externalMountAircraft?: "f22" | "f35c";
   flareCount: number;
   gunRounds?: number;
   gunRoundsPerMinute?: number;
@@ -288,6 +291,9 @@ export class CombatSystem {
   private initialSidewinderAmmo = 0;
   private externalMissileAmmo = 0;
   private initialExternalMissileAmmo = 0;
+  private externalSidewinderAmmo = 0;
+  private initialExternalSidewinderAmmo = 0;
+  private externalMountAircraft: "f22" | "f35c" = "f22";
   private internalMissileBay = false;
   private initialFlares = INITIAL_FLARES;
   private gunAmmo = 0;
@@ -333,6 +339,10 @@ export class CombatSystem {
       !Number.isInteger(loadout.externalMissileCount ?? 0) ||
       (loadout.externalMissileCount ?? 0) < 0 ||
       (loadout.externalMissileCount ?? 0) > loadout.missileCount ||
+      !Number.isInteger(loadout.externalSidewinderCount ?? 0) ||
+      (loadout.externalSidewinderCount ?? 0) < 0 ||
+      (loadout.externalSidewinderCount ?? 0) > (loadout.sidewinderCount ?? 0) ||
+      ((loadout.externalSidewinderCount ?? 0) > 0 && loadout.externalMountAircraft !== "f35c") ||
       !Number.isInteger(loadout.sidewinderCount ?? 0) ||
       (loadout.sidewinderCount ?? 0) < 0 ||
       !Number.isInteger(loadout.flareCount) ||
@@ -365,6 +375,9 @@ export class CombatSystem {
     this.initialAmmo = isArmed ? loadout.missileCount : 0;
     this.initialExternalMissileAmmo = isArmed ? (loadout.externalMissileCount ?? 0) : 0;
     this.externalMissileAmmo = this.initialExternalMissileAmmo;
+    this.initialExternalSidewinderAmmo = isArmed ? (loadout.externalSidewinderCount ?? 0) : 0;
+    this.externalSidewinderAmmo = this.initialExternalSidewinderAmmo;
+    this.externalMountAircraft = loadout.externalMountAircraft ?? "f22";
     this.initialSidewinderAmmo = isArmed ? (loadout.sidewinderCount ?? 0) : 0;
     this.sidewinderAmmo = this.initialSidewinderAmmo;
     this.internalMissileBay = loadout.internalMissileBay ?? false;
@@ -450,6 +463,7 @@ export class CombatSystem {
   public resupply(): boolean {
     this.ammo = this.initialAmmo;
     this.externalMissileAmmo = this.initialExternalMissileAmmo;
+    this.externalSidewinderAmmo = this.initialExternalSidewinderAmmo;
     this.sidewinderAmmo = this.initialSidewinderAmmo;
     this.flaresRemaining = this.initialFlares;
     this.gunAmmo = this.initialGunAmmo;
@@ -547,6 +561,7 @@ export class CombatSystem {
       ammo: this.ammo + this.sidewinderAmmo,
       sidewinderAmmo: this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined,
       externalMissileAmmo: this.initialExternalMissileAmmo > 0 ? this.externalMissileAmmo : undefined,
+      externalSidewinderAmmo: this.initialExternalSidewinderAmmo > 0 ? this.externalSidewinderAmmo : undefined,
       flares: this.flaresRemaining,
       playerHealth: this.playerHealth,
       score: this.score,
@@ -652,11 +667,18 @@ export class CombatSystem {
     if (!useSidewinder && this.ammo === 0) return;
     const nose = playerForward(snapshot);
     const speed = snapshot[10] + 650;
-    const external = !useSidewinder && this.externalMissileAmmo > 0;
+    const external = useSidewinder ? this.externalSidewinderAmmo > 0 : this.externalMissileAmmo > 0;
     const deploy = this.internalMissileBay && !external;
     const deploymentSide = useSidewinder ? (this.sidewinderAmmo % 2 === 0 ? -1 : 1) : 0;
     const bay = rotateByQuaternion(deploymentSide * 1.5, -0.5, 0, snapshot);
-    const mount = external ? f22ExternalMissileMount(this.externalMissileAmmo - 1) : null;
+    const mount = external
+      ? this.externalMountAircraft === "f35c"
+        ? f35cExternalMissileMount(
+            (useSidewinder ? this.externalSidewinderAmmo : this.externalMissileAmmo) - 1,
+            useSidewinder
+          )
+        : f22ExternalMissileMount(this.externalMissileAmmo - 1)
+      : null;
     const externalOffset = mount ? rotateByQuaternion(mount.x, mount.y, mount.z, snapshot) : null;
     this.missiles.push({
       id: `missile-${this.nextMissileId++}`,
@@ -682,7 +704,10 @@ export class CombatSystem {
       previousTargetVelocity: null,
     });
     if (!this.crazyMode) {
-      if (useSidewinder) this.sidewinderAmmo--;
+      if (useSidewinder) {
+        this.sidewinderAmmo--;
+        if (external) this.externalSidewinderAmmo--;
+      }
       else {
         this.ammo--;
         if (external) this.externalMissileAmmo--;

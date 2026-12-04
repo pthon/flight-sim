@@ -63,7 +63,7 @@ test("F-22 stores are hidden inside the main and side bays", async () => {
   expect(rack!.children.slice(0, 8).every((mount) => !mount.visible)).toBe(true);
   expect(rack!.children[6].position.x).toBeLessThan(0);
   expect(rack!.children[7].position.x).toBeGreaterThan(0);
-  const external = rack!.getObjectByName("f22-external-missiles")!;
+  const external = rack!.getObjectByName("external-amraams")!;
   expect(external.visible).toBe(false);
   expect(external.children.map((mount) => mount.position.toArray())).toEqual([
     [-2.8, -1, 0], [2.8, -1, 0], [-4.3, -1, 1.8], [4.3, -1, 1.8],
@@ -79,6 +79,41 @@ test("F-22 stores are hidden inside the main and side bays", async () => {
   rig.setMissilesRemaining(12, 4);
   expect(external.visible).toBe(true);
   expect(external.children.every((mount) => mount.visible)).toBe(true);
+});
+
+test("F-35C hides internal missiles and tracks both kinds of external stores", async () => {
+  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  config.missiles.modelUrl = "amraam.glb";
+  config.sidewinders.modelUrl = "sidewinder.glb";
+  const rig = new AircraftRig();
+  rig["loadMissileModel"] = async () => {
+    const model = new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 4)));
+    return model;
+  };
+  const rack = await rig["buildMissileRack"](config);
+  expect(rack).not.toBeNull();
+  expect(rack!.children.slice(0, 6).every((mount) => !mount.visible)).toBe(true);
+  const amraams = rack!.getObjectByName("external-amraams")!;
+  const sidewinders = rack!.getObjectByName("f35c-external-sidewinders")!;
+  expect(amraams.visible).toBe(false);
+  expect(sidewinders.visible).toBe(false);
+  expect(amraams.children.map((mount) => mount.position.toArray())).toEqual([
+    [-2.8, -1.1, 0], [2.8, -1.1, 0], [-4.3, -1.1, 1.8], [4.3, -1.1, 1.8],
+  ]);
+  expect(sidewinders.children.map((mount) => mount.position.toArray())).toEqual([
+    [-5.8, -1.1, 3.6], [5.8, -1.1, 3.6],
+  ]);
+  rig["activePreset"] = "f35c";
+  rig["missileRack"] = rack;
+  rig.setMissilesRemaining(12, 4, 2);
+  expect(amraams.visible).toBe(true);
+  expect(sidewinders.visible).toBe(true);
+  rig.setMissilesRemaining(10, 4, 0);
+  expect(sidewinders.visible).toBe(false);
+  expect(amraams.visible).toBe(true);
+  rig.setMissilesRemaining(6, 0, 0);
+  expect(amraams.visible).toBe(false);
 });
 
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {
@@ -118,7 +153,7 @@ test("F-22 exhaust cones retain their afterburner-only appearance", async () => 
 });
 
 test("F-35 exhaust ramps orange before adding blue, with independent flicker", async () => {
-  const config = await Bun.file(new URL("../public/models/f35a.json", import.meta.url)).json();
+  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
   const rig = new AircraftRig();
   rig["rebuildPlumes"](config);
   const outerCone = rig["plumes"][0];

@@ -1,4 +1,7 @@
-import { AIRCRAFT_PRESET_IDS, F22_EXTERNAL_MISSILES, loadAircraftConfigs } from "./aircraftConfig";
+import {
+  AIRCRAFT_PRESET_IDS, F22_EXTERNAL_MISSILES, F35C_EXTERNAL_MISSILES,
+  F35C_EXTERNAL_SIDEWINDERS, loadAircraftConfigs,
+} from "./aircraftConfig";
 import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
@@ -38,7 +41,7 @@ interface FullscreenElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
-const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35a";
+const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35c";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
 const loadoutEl = document.getElementById("loadout-select") as HTMLSelectElement;
@@ -170,16 +173,21 @@ function showError(error: unknown): void {
 }
 
 function getCombatLoadout(config: AircraftConfig): CombatLoadout {
-  const externalMissileCount = config.id === "f22" && loadoutEl.value === "beast"
-    ? F22_EXTERNAL_MISSILES : 0;
+  const beast = loadoutEl.value === "beast";
+  const externalMissileCount = beast
+    ? config.id === "f22" ? F22_EXTERNAL_MISSILES : config.id === "f35c" ? F35C_EXTERNAL_MISSILES : 0
+    : 0;
+  const externalSidewinderCount = beast && config.id === "f35c" ? F35C_EXTERNAL_SIDEWINDERS : 0;
   return {
     missileCount: (config.missiles?.count ?? 0) + externalMissileCount,
     externalMissileCount,
-    sidewinderCount: config.sidewinders?.count ?? 0,
+    externalSidewinderCount,
+    externalMountAircraft: config.id === "f35c" ? "f35c" : "f22",
+    sidewinderCount: config.id === "f35c" ? externalSidewinderCount : config.sidewinders?.count ?? 0,
     flareCount: config.flares?.count ?? 0,
-    gunRounds: config.gun?.rounds ?? (config.id === "f35a" ? 181 : 0),
+    gunRounds: config.gun?.rounds ?? (config.id === "f35c" ? 181 : 0),
     gunRoundsPerMinute: config.gun?.roundsPerMinute,
-    internalMissileBay: config.id === "f22",
+    internalMissileBay: config.id === "f22" || config.id === "f35c",
   };
 }
 
@@ -270,9 +278,11 @@ async function start(): Promise<void> {
   const mission = DEFAULT_MISSION;
   const combat = new CombatSystem(Math.random, mission);
   const gunRadiusByAircraft = new Map<AircraftPresetId, number>();
+  const loadoutByAircraft = new Map<AircraftPresetId, string>();
   function updateAircraftOptions(): void {
     const aircraft = configs[currentPreset()];
-    loadoutLabel.hidden = aircraft.id !== "f22";
+    loadoutLabel.hidden = aircraft.id !== "f22" && aircraft.id !== "f35c";
+    loadoutEl.value = loadoutByAircraft.get(aircraft.id) ?? "stealth";
     const radius = gunRadiusByAircraft.get(aircraft.id) ?? aircraft.gun?.hitRadiusM ?? mission.gun.hitRadiusM;
     gunHitRadiusEl.value = String(radius);
     combat.setGunHitRadius(radius);
@@ -300,9 +310,9 @@ async function start(): Promise<void> {
     renderer.startPosition,
     getStoresMassKg(initialAircraft, initialLoadout)
   );
-  sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-    initialLoadout.externalMissileCount ?? 0, initialLoadout.externalMissileCount ?? 0
-  ));
+  const initialExternalCount = (initialLoadout.externalMissileCount ?? 0) +
+    (initialLoadout.externalSidewinderCount ?? 0);
+  sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(initialExternalCount, initialExternalCount));
   sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
   const hud = new FighterHud(hudCanvas);
   const audioManager = new AudioManager();
@@ -518,9 +528,8 @@ async function start(): Promise<void> {
       renderer.startPosition,
       getStoresMassKg(aircraft, loadout)
     );
-    sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-      loadout.externalMissileCount ?? 0, loadout.externalMissileCount ?? 0
-    ));
+    const externalCount = (loadout.externalMissileCount ?? 0) + (loadout.externalSidewinderCount ?? 0);
+    sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(externalCount, externalCount));
     aircraftAudio.resetEngine(sim.snapshot[14]);
     sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
     combat.reset(
@@ -847,6 +856,7 @@ async function start(): Promise<void> {
   });
 
   loadoutEl.addEventListener("change", () => {
+    loadoutByAircraft.set(currentPreset(), loadoutEl.value);
     resetFlight();
   });
 
@@ -1012,9 +1022,11 @@ async function start(): Promise<void> {
           flareCount: combatFrame.flares,
           gunRounds: combatFrame.gunAmmo,
         }));
-        const externalPylons = getCombatLoadout(aircraft).externalMissileCount ?? 0;
+        const equippedLoadout = getCombatLoadout(aircraft);
+        const externalPylons = (equippedLoadout.externalMissileCount ?? 0) +
+          (equippedLoadout.externalSidewinderCount ?? 0);
         sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-          externalPylons, combatFrame.externalMissileAmmo ?? 0
+          externalPylons, (combatFrame.externalMissileAmmo ?? 0) + (combatFrame.externalSidewinderAmmo ?? 0)
         ));
         if (resupplyDetector.check(
           sim.snapshot,
@@ -1036,7 +1048,7 @@ async function start(): Promise<void> {
             gunRounds: combatFrame.gunAmmo,
           }));
           sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-            externalPylons, combatFrame.externalMissileAmmo ?? 0
+            externalPylons, (combatFrame.externalMissileAmmo ?? 0) + (combatFrame.externalSidewinderAmmo ?? 0)
           ));
         }
         pendingMissileFire = false;

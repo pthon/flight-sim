@@ -146,7 +146,7 @@ test("crazy mode enemies still launch missiles but cannot damage the player", ()
   expect(combat["missiles"]).not.toContain(missile);
 });
 
-test("F-35 gun fires at its configured cadence, exhausts ammunition, and resupplies", () => {
+test("F-35C arcade gun fires at its configured cadence, exhausts ammunition, and resupplies", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   snapshot[1] = 10000;
@@ -298,8 +298,69 @@ test("F-22 beast mode fires external AIM-120s first and resupplies all stores", 
   expect(refilled.sidewinderAmmo).toBe(2);
 });
 
+test("F-35C loadouts track internal and external missiles, weight, drag and resupply", async () => {
+  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  const stealth = { missileCount: config.missiles.count, flareCount: 6, internalMissileBay: true };
+  combat.reset(snapshot, true, stealth);
+  expect(combat.getFrame(snapshot).ammo).toBe(6);
+  expect(getExternalStoresDragAreaM2(0, 0)).toBe(0);
+  const beast = {
+    ...stealth, missileCount: 10, externalMissileCount: 4, sidewinderCount: 2,
+    externalSidewinderCount: 2, externalMountAircraft: "f35c" as const,
+  };
+  const fullMass = getStoresMassKg(config, beast);
+  expect(fullMass - getStoresMassKg(config, stealth)).toBeCloseTo(4 * 152 + 2 * 85.3);
+  combat.reset(snapshot, true, beast);
+  step(combat, snapshot, 0, 970);
+  const enemy = combat["enemies"][0];
+  enemy.x = snapshot[0];
+  enemy.y = snapshot[1];
+  enemy.z = snapshot[2] - 7000;
+  combat["lockTargetId"] = enemy.id;
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  let missile = combat["missiles"].at(-1)!;
+  expect(missile.type).toBe("sidewinder");
+  expect(missile.deploying).toBe(false);
+  expect(missile.x).toBeCloseTo(5.8);
+  let frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(11);
+  expect(frame.externalSidewinderAmmo).toBe(1);
+  expect(frame.externalMissileAmmo).toBe(4);
+  expect(getStoresMassKg(config, {
+    missileCount: frame.ammo - (frame.sidewinderAmmo ?? 0),
+    sidewinderCount: frame.sidewinderAmmo, flareCount: frame.flares,
+  })).toBeCloseTo(fullMass - 85.3);
+  expect(getExternalStoresDragAreaM2(6, 5)).toBeLessThan(getExternalStoresDragAreaM2(6, 6));
+  combat["firePlayerMissile"](snapshot);
+  expect(combat["missiles"].at(-1)!.x).toBeCloseTo(-5.8);
+  enemy.z = snapshot[2] - 10000;
+  for (let i = 0; i < 4; i++) {
+    combat["firePlayerMissile"](snapshot);
+    missile = combat["missiles"].at(-1)!;
+    expect(missile.deploying).toBe(false);
+  }
+  frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(6);
+  expect(frame.externalMissileAmmo).toBe(0);
+  expect(frame.externalSidewinderAmmo).toBe(0);
+  expect(getExternalStoresDragAreaM2(6, 0)).toBeGreaterThan(0);
+  combat["firePlayerMissile"](snapshot);
+  expect(combat["missiles"].at(-1)!.deploying).toBe(true);
+  combat.resupply();
+  frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(12);
+  expect(frame.externalMissileAmmo).toBe(4);
+  expect(frame.externalSidewinderAmmo).toBe(2);
+  expect(getExternalStoresDragAreaM2(6, frame.externalMissileAmmo! + frame.externalSidewinderAmmo!))
+    .toBeCloseTo(getExternalStoresDragAreaM2(6, 6));
+});
+
 test("fired gun rounds reduce payload mass and resupply restores it", async () => {
-  const config = await Bun.file(new URL("../public/models/f35a.json", import.meta.url)).json();
+  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
   const loadout = { missileCount: 4, flareCount: 5, gunRounds: 181 };
   const sim = new FlightSim(config.physics, "fl100");
   sim.setAircraft(config.physics, "fl100", undefined, getStoresMassKg(config, loadout));
@@ -874,7 +935,7 @@ test("flare charges deploy five falling decoys at half-second intervals", () => 
 });
 
 test("fighter loadouts provide six flare charges and resupply restores them", async () => {
-  for (const aircraft of ["f22", "f35a"]) {
+  for (const aircraft of ["f22", "f35c"]) {
     const config = await Bun.file(new URL(`../public/models/${aircraft}.json`, import.meta.url)).json();
     const combat = new CombatSystem();
     const snapshot = playerSnapshot();
