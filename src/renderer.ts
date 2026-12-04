@@ -18,6 +18,22 @@ import {
 } from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
+export function adjustCameraZoom(
+  camera: THREE.PerspectiveCamera,
+  deltaY: number,
+  deltaMode: number,
+  pageHeight: number
+): number {
+  const deltaPixels = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? pageHeight : 1);
+  let zoom = THREE.MathUtils.clamp(Math.round((camera.zoom - deltaPixels / 1000) * 1000) / 1000, 0.5, 4);
+  if ((camera.zoom < 1 && zoom > 1) || (camera.zoom > 1 && zoom < 1)) zoom = 1;
+  if (zoom !== camera.zoom) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  }
+  return zoom * 100;
+}
+
 export function setFreeViewOrbit(
   offset: THREE.Vector3,
   up: THREE.Vector3,
@@ -383,6 +399,10 @@ export class FlightRenderer {
 
   public getGunAimPoint(): { x: number; y: number } | null {
     return projectGunAim(this.camera, this.rig.root.position, this.rig.root.quaternion);
+  }
+
+  public adjustZoom(deltaY: number, deltaMode: number, pageHeight: number): number {
+    return adjustCameraZoom(this.camera, deltaY, deltaMode, pageHeight);
   }
 
   public getGunLeadPoint(snapshot: Float64Array, combat: CombatFrame): { x: number; y: number } | null {

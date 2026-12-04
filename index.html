@@ -310,6 +310,20 @@
         color: #fecaca;
       }
 
+      #zoom-indicator {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 4;
+        padding: 8px 12px;
+        border: 1px solid rgba(110, 231, 183, 0.45);
+        border-radius: 6px;
+        background: rgba(10, 20, 32, 0.88);
+        color: #d1fae5;
+        font-size: 12px;
+        pointer-events: none;
+      }
+
       #pause-indicator {
         position: fixed;
         top: 12px;
@@ -496,6 +510,7 @@
     <div id="app">
       <canvas id="scene" class="layer"></canvas>
       <canvas id="hud" class="layer"></canvas>
+      <output id="zoom-indicator" aria-label="Camera zoom" hidden></output>
       <div id="orientation-prompt" role="status" aria-live="polite">
         <strong>Rotate your device</strong>
         <span>This flight simulator is designed for landscape mode.</span>
@@ -684,7 +699,7 @@
           Shift/Ctrl: throttle / airbrake · carrier ground start: throttle above 90% releases brakes and fires catapult ·
           throttle above 80% engages afterburner on equipped aircraft · Hold R: look behind · P: pause / resume · M: toggle mouse pitch/roll control ·
           T: cycle target · F: fire locked missile · G: drop flare · left click: missile on other aircraft ·
-          Hold Space + mouse: free view · F-22 / F-35C: hold left mouse for gun, right mouse for missile, middle mouse for flare · Mission menu: aircraft, start, map, play again, enemies, crazy mode, missile guidance ·
+          Hold Space + mouse: free view · Mouse wheel: zoom · F-22 / F-35C: hold left mouse for gun, right mouse for missile, middle mouse for flare · Mission menu: aircraft, start, map, play again, enemies, crazy mode, missile guidance ·
           Graphics menu: time, timerate, scene update interval, view · Audio menu: playlist, sound, radio, mix
           <span id="mouse-control-enabled" hidden> · Mouse control enabled</span>
         </div>

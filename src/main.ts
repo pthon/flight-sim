@@ -98,6 +98,7 @@ const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
 const touchThrottleEl = document.getElementById("touch-throttle") as HTMLInputElement;
 const sceneCanvas = document.getElementById("scene") as HTMLCanvasElement;
 const hudCanvas = document.getElementById("hud") as HTMLCanvasElement;
+const zoomIndicator = document.getElementById("zoom-indicator") as HTMLOutputElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const pauseIndicator = document.getElementById("pause-indicator") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
@@ -295,6 +296,13 @@ async function start(): Promise<void> {
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
   const renderer = new FlightRenderer(sceneCanvas, configs);
+  sceneCanvas.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.deltaY === 0) return;
+    event.preventDefault();
+    const zoomPercent = renderer.adjustZoom(event.deltaY, event.deltaMode, window.innerHeight);
+    zoomIndicator.value = `Zoom: ${Number(zoomPercent.toFixed(1))}%`;
+    zoomIndicator.hidden = zoomPercent === 100;
+  }, { passive: false });
   let sceneRefreshAccumulator = 0;
   let sceneUpdateInterval = SCENE_TIME_SAMPLING_RATE;
   const initialHour = randomSceneHour();
