@@ -321,7 +321,6 @@ export class CombatSystem {
   private wave = 0;
   private waveSpawnTimer: number | null = null;
   private awaitingWaveResupply = false;
-  private waveResupplySatisfied = false;
 
   constructor(random: () => number = Math.random, mission: MissionConfig = DEFAULT_MISSION) {
     this.random = random;
@@ -410,7 +409,6 @@ export class CombatSystem {
       ? this.mission.waves.initialAirborneSpawnDelaySec
       : null;
     this.awaitingWaveResupply = false;
-    this.waveResupplySatisfied = false;
   }
 
   public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
@@ -446,7 +444,6 @@ export class CombatSystem {
       ? this.mission.waves.spawnDelayAfterTakeoffSec
       : null;
     this.awaitingWaveResupply = false;
-    this.waveResupplySatisfied = false;
   }
 
   public setGuaranteedPlayerMissileHits(enabled: boolean): void {
@@ -468,6 +465,14 @@ export class CombatSystem {
     this.gunHitRadiusM = radiusM;
   }
 
+  public hasLowConsumable(fuelFraction: number): boolean {
+    const missileCapacity = this.initialAmmo + this.initialSidewinderAmmo;
+    return fuelFraction <= 0.25 ||
+      (missileCapacity > 0 && (this.ammo + this.sidewinderAmmo) / missileCapacity <= 0.25) ||
+      (this.initialFlares > 0 && this.flaresRemaining / this.initialFlares <= 0.25) ||
+      (this.initialGunAmmo > 0 && this.gunAmmo / this.initialGunAmmo <= 0.25);
+  }
+
   public resupply(): boolean {
     this.ammo = this.initialAmmo;
     this.externalMissileAmmo = this.initialExternalMissileAmmo;
@@ -479,18 +484,12 @@ export class CombatSystem {
     this.lockTargetId = null;
     this.lockProgress = 0;
     this.lockTrackingTimeSec = 0;
-    const reloadRequiredBeforeWaves = this.mission.waves.reloadRequiredBeforeWaves;
-    const furtherEnemiesInbound = !this.crazyMode && (
-      this.awaitingWaveResupply ||
-      reloadRequiredBeforeWaves.includes(this.wave + 1));
+    const furtherEnemiesInbound = this.awaitingWaveResupply;
     if (furtherEnemiesInbound) {
-      this.waveResupplySatisfied = true;
-      if (this.awaitingWaveResupply) {
-        this.awaitingWaveResupply = false;
-        this.waveSpawnTimer =
-          this.mission.waves.reloadedMessageDurationSec +
-          this.mission.waves.delayAfterReloadSec;
-      }
+      this.awaitingWaveResupply = false;
+      this.waveSpawnTimer =
+        this.mission.waves.reloadedMessageDurationSec +
+        this.mission.waves.delayAfterReloadSec;
     }
     return furtherEnemiesInbound;
   }
@@ -499,7 +498,8 @@ export class CombatSystem {
     dt: number,
     snapshot: Float64Array,
     buttons: number,
-    groundHeight: (x: number, z: number) => number
+    groundHeight: (x: number, z: number) => number,
+    fuelFraction = 1
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
@@ -524,6 +524,10 @@ export class CombatSystem {
     this.updateEnemyExplosions(h);
     this.updateMissiles(h, snapshot);
     this.removeDestroyedEnemies();
+    if (!this.crazyMode && this.hasLowConsumable(fuelFraction)) {
+      this.awaitingWaveResupply = true;
+      this.waveSpawnTimer = null;
+    }
     this.updateWave(h, snapshot, groundHeight);
   }
 
@@ -921,24 +925,13 @@ export class CombatSystem {
       if (this.waveSpawnTimer <= 0) this.spawnWave(1, snapshot, groundHeight);
       return;
     }
-    if (this.enemies.length > 0 ||
-        (!this.crazyMode && this.wave >= this.mission.waves.enemyCounts.length)) {
+    if (this.enemies.length > 0) return;
+    if (!this.crazyMode && this.wave >= this.mission.waves.enemyCounts.length) {
       this.waveSpawnTimer = null;
       return;
     }
     const nextWave = this.wave + 1;
-    const requiresReload = !this.crazyMode &&
-      this.mission.waves.reloadRequiredBeforeWaves.includes(nextWave);
-    if (requiresReload && !this.waveResupplySatisfied) {
-      this.awaitingWaveResupply = true;
-      this.waveSpawnTimer = null;
-      return;
-    }
-    const spawnDelay = requiresReload
-      ? this.mission.waves.reloadedMessageDurationSec +
-        this.mission.waves.delayAfterReloadSec
-      : this.mission.waves.interWaveSpawnDelaySec;
-    this.waveSpawnTimer = (this.waveSpawnTimer ?? spawnDelay) - dt;
+    this.waveSpawnTimer = (this.waveSpawnTimer ?? this.mission.waves.interWaveSpawnDelaySec) - dt;
     if (this.waveSpawnTimer <= 0) this.spawnWave(nextWave, snapshot, groundHeight);
   }
 
@@ -949,9 +942,6 @@ export class CombatSystem {
   ): void {
     this.wave = wave;
     this.waveSpawnTimer = null;
-    if (this.mission.waves.reloadRequiredBeforeWaves.includes(wave)) {
-      this.waveResupplySatisfied = false;
-    }
     const forward = playerForward(snapshot);
     const horizontalForward = normalized(forward.x, 0, forward.z);
     const horizontalRight = { x: -horizontalForward.z, y: 0, z: horizontalForward.x };

@@ -1306,61 +1306,98 @@ test("the first wave waits for takeoff and contains one enemy", () => {
   expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
 });
 
-test("five enemy waves require reload only before wave four", () => {
+test("five enemy waves progress without a fixed reload break", () => {
   const combat = new CombatSystem(() => 0.8);
-  combat.setGuaranteedPlayerMissileHits(true);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
   takeoffAndSpawnFirstWave(combat, snapshot);
-  step(combat, snapshot, 0, 132);
-  step(combat, snapshot, BTN_MISSILE_FIRE);
-  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
-  step(combat, snapshot, 0, 1_740);
-  expect(combat.getFrame(snapshot).score).toBe(1);
+  for (let wave = 1; wave <= 5; wave++) {
+    expect(combat.getFrame(snapshot).wave).toBe(wave);
+    expect(combat.getFrame(snapshot).enemies).toHaveLength(wave);
+    expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+    for (const enemy of combat["enemies"]) enemy.health = 0;
+    step(combat, snapshot, 0, wave === 5 ? 1 : 970);
+  }
+  expect(combat.getFrame(snapshot).missionComplete).toBe(true);
+});
 
-  step(combat, snapshot, 0, 1_000);
-  const enemies = combat.getFrame(snapshot).enemies;
-  expect(enemies).toHaveLength(2);
-  const selected = combat.getFrame(snapshot).lockedTargetId;
-  step(combat, snapshot, BTN_LOCK_CYCLE);
-  expect(combat.getFrame(snapshot).lockedTargetId).not.toBe(selected);
-  step(combat, snapshot, 0, 132);
-  step(combat, snapshot, BTN_MISSILE_FIRE);
-  step(combat, snapshot, BTN_MISSILE_FIRE, 240);
-  step(combat, snapshot, 0, 1_740);
-  expect(combat.getFrame(snapshot).score).toBe(2);
+test("each equipped consumable triggers at 25%, while absent stores are ignored", () => {
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, true, { missileCount: 6, sidewinderCount: 2, flareCount: 4, gunRounds: 8 });
+  expect(combat.hasLowConsumable(0.251)).toBe(false);
+  expect(combat.hasLowConsumable(0.25)).toBe(true);
+  combat["ammo"] = 1;
+  expect(combat.hasLowConsumable(1)).toBe(false);
+  combat["sidewinderAmmo"] = 1;
+  expect(combat.hasLowConsumable(1)).toBe(true);
+  combat.resupply();
+  combat["flaresRemaining"] = 1;
+  expect(combat.hasLowConsumable(1)).toBe(true);
+  combat.resupply();
+  combat["gunAmmo"] = 2;
+  expect(combat.hasLowConsumable(1)).toBe(true);
+  combat.reset(snapshot, false);
+  expect(combat.hasLowConsumable(1)).toBe(false);
+});
+
+test("low supplies hold the next wave without removing active enemies, until each reload", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, true, { missileCount: 4, flareCount: 4 });
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  for (let i = 0; i < 3; i++) {
+    step(combat, snapshot, BTN_FLARE_DROP);
+    step(combat, snapshot);
+  }
+  expect(combat.getFrame(snapshot).flares).toBe(1);
   expect(combat.getFrame(snapshot).enemies).toHaveLength(1);
-
   for (const enemy of combat["enemies"]) enemy.health = 0;
-  step(combat, snapshot, 0, 959);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
-  step(combat, snapshot, 0, 2);
-  expect(combat.getFrame(snapshot).wave).toBe(3);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(3);
-
-  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
-  for (const enemy of combat["enemies"]) enemy.health = 0;
-  step(combat, snapshot, 0, 1_000);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  step(combat, snapshot, 0, 1_200);
+  expect(combat.getFrame(snapshot).wave).toBe(1);
   expect(combat.resupply()).toBe(true);
   step(combat, snapshot, 0, 479);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
+  expect(combat.getFrame(snapshot).wave).toBe(1);
   step(combat, snapshot, 0, 2);
-  expect(combat.getFrame(snapshot).wave).toBe(4);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(4);
-  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+  expect(combat.getFrame(snapshot).wave).toBe(2);
 
-  for (const enemy of combat["enemies"]) enemy.health = 0;
-  step(combat, snapshot, 0, 959);
-  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(0);
-  step(combat, snapshot, 0, 2);
-  expect(combat.getFrame(snapshot).wave).toBe(5);
-  expect(combat.getFrame(snapshot).enemies).toHaveLength(5);
-  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
-  for (const enemy of combat["enemies"]) enemy.health = 0;
+  combat["ammo"] = 1;
   step(combat, snapshot);
-  expect(combat.getFrame(snapshot).missionComplete).toBe(true);
+  expect(combat.resupply()).toBe(true);
+  expect(combat.getFrame(snapshot).enemies).toHaveLength(2);
+  for (const enemy of combat["enemies"]) enemy.health = 0;
+  step(combat, snapshot, 0, 481);
+  expect(combat.getFrame(snapshot).wave).toBe(3);
+});
+
+test("low fuel holds an already counting wave and crazy mode bypasses the hold", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, false);
+  takeoffAndSpawnFirstWave(combat, snapshot);
+  for (const enemy of combat["enemies"]) enemy.health = 0;
+  step(combat, snapshot, 0, 500);
+  for (let i = 0; i < 1_200; i++) combat.step(1 / 120, snapshot, 0, () => 0, 0.25);
+  expect(combat.getFrame(snapshot).wave).toBe(1);
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 481);
+  expect(combat.getFrame(snapshot).wave).toBe(2);
+  combat.setCrazyMode(true, snapshot);
+  for (let i = 0; i < 730; i++) combat.step(1 / 120, snapshot, 0, () => 0, 0.25);
+  expect(combat.getFrame(snapshot).wave).toBe(1);
+});
+
+test("low fuel can hold the first wave until resupply", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[10] = 250;
+  combat.reset(snapshot, false);
+  for (let i = 0; i < 1_200; i++) combat.step(1 / 120, snapshot, 0, () => 0, 0.25);
+  expect(combat.getFrame(snapshot).wave).toBe(0);
+  expect(combat.resupply()).toBe(true);
+  step(combat, snapshot, 0, 481);
+  expect(combat.getFrame(snapshot).wave).toBe(1);
 });
 
 test("waves four and five spawn aircraft at randomized angles around the full circle", () => {

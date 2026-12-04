@@ -1031,7 +1031,10 @@ async function start(): Promise<void> {
           (pendingMouseFlare ? BTN_FLARE_DROP : 0) |
           ((ctrl.mouseGunHeld || ctrl.touchGunHeld || pendingGunFire || pendingTouchGunFire) ? BTN_GUN_FIRE : 0)
         );
-        combat.step(fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z));
+        combat.step(
+          fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z),
+          sim.remainingFuelKg / sim.fuelCapacityKg
+        );
         const aircraft = configs[currentPreset()];
         let combatFrame = combat.getFrame(sim.snapshot);
         sim.setPayloadMassKg(getStoresMassKg(aircraft, {
@@ -1155,17 +1158,10 @@ async function start(): Promise<void> {
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];
-      const currentLoadout = getCombatLoadout(aircraft);
-      const missileCapacity = currentLoadout.missileCount + (currentLoadout.sidewinderCount ?? 0);
-      const flareCapacity = aircraft.flares?.count ?? 0;
       const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;
       const resupplyHud: ResupplyHudData = {
         fuelPercent,
-        hasLowConsumable:
-          fuelPercent <= 25 ||
-          (missileCapacity > 0 && combatFrame.ammo / missileCapacity <= 0.25) ||
-          (flareCapacity > 0 && combatFrame.flares / flareCapacity <= 0.25) ||
-          (combatFrame.gunCapacity > 0 && combatFrame.gunAmmo / combatFrame.gunCapacity <= 0.25),
+        hasLowConsumable: combat.hasLowConsumable(sim.remainingFuelKg / sim.fuelCapacityKg),
         siteName: currentMap() === "carrier" ? "carrier" : "runway",
         maxSpeedKt: sim.currentStallSpeedMps * mission.resupply.maxStallSpeedRatio * 1.94384,
         minHeightAglM: mission.resupply.minHeightAglM,
