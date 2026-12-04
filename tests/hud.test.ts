@@ -134,8 +134,17 @@ test("stall warning blinks red only while stalled", () => {
     )).toBe(true);
     expect(labels.some((label) => label.text.includes("KILLS 0"))).toBe(true);
     expect(labels.some((label) =>
-      label.text === "GUN 100" && label.x === 86 && label.align === "center"
+      label.text.includes("GUN 100  MSL 3") && label.x === 400 &&
+      label.y === 380 && label.align === "center"
     )).toBe(true);
+    expect(labels.filter((label) => label.x === 86).map((label) => label.y)).toEqual([110, 130, 150]);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, gunAmmo: 0 });
+    expect(labels.some((label) => label.text.includes("GUN 0  MSL 3"))).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, gunCapacity: 0 });
+    expect(labels.some((label) => label.text.includes("GUN "))).toBe(false);
+    expect(labels.some((label) => label.text.includes("LOCK 100%  MSL 3"))).toBe(true);
     labels.length = 0;
     hud.draw(snapshot, false, 2000, { ...combatFrame, enemyTrackingPlayer: true });
     expect(labels).toContainEqual({
@@ -244,6 +253,7 @@ test("stall warning blinks red only while stalled", () => {
       !text.startsWith("SPD <=")
     );
     expect(leftHudLabels.every((label) => label.align === "center" && label.x === 86)).toBe(true);
+    expect(leftHudLabels.map((label) => label.y)).toEqual([100, 120, 140, 160]);
     expect(labels.some((label) => label.text.startsWith("THR "))).toBe(false);
 
     labels.length = 0;

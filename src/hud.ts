@@ -104,16 +104,14 @@ export class FighterHud {
     }
 
     const knots = speed * 1.94384;
-    ctx.strokeRect(24, leftHudCy - 55, 124, combat && combat.gunCapacity > 0 ? 128 : 110);
+    const leftHudTextY = leftHudCy - (resupply ? 28 : 18);
+    ctx.strokeRect(24, leftHudCy - 55, 124, 110);
     ctx.textAlign = "center";
-    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 86, leftHudCy - 22);
-    ctx.fillText(`MCH ${mach.toFixed(2)}`, 86, leftHudCy - 2);
-    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 86, leftHudCy + 18);
+    ctx.fillText(`SPD ${knots.toFixed(0).padStart(4, " ")} KT`, 86, leftHudTextY);
+    ctx.fillText(`MCH ${mach.toFixed(2)}`, 86, leftHudTextY + 20);
+    ctx.fillText(`G   ${gLoad.toFixed(1)}`, 86, leftHudTextY + 40);
     if (resupply) {
-      ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 86, leftHudCy + 43);
-    }
-    if (combat && combat.gunCapacity > 0) {
-      ctx.fillText(`GUN ${combat.gunAmmo}`, 86, leftHudCy + 62);
+      ctx.fillText(`FUEL ${resupply.fuelPercent.toFixed(0)}%`, 86, leftHudTextY + 60);
     }
     ctx.textAlign = "start";
 
@@ -491,7 +489,7 @@ export class FighterHud {
       ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     }
     ctx.fillText(
-      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}${combat.sidewinderAmmo !== undefined ? ` (AIM-9 ${combat.sidewinderAmmo})` : ""}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
+      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}${combat.gunCapacity > 0 ? `  GUN ${combat.gunAmmo}` : ""}  MSL ${combat.ammo}${combat.sidewinderAmmo !== undefined ? ` (AIM-9 ${combat.sidewinderAmmo})` : ""}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
       width / 2,
       height - 20
     );
