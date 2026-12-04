@@ -4,6 +4,7 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { MapEnvironmentController } from "../src/maps";
 import { configureWaterReflections } from "../src/renderer";
+import { CARRIER_CATAPULT_THROTTLE, FlightSim } from "../src/sim";
 import {
   advanceSceneHour,
   nightLightingFactor,
@@ -296,4 +297,109 @@ test("carrier start is offset onto the catapult line and parked F-35s form a dec
     });
     expect(facesLeft).toBe(true);
   }
+});
+
+test("carrier travels at 30 knots around a 10 km right-hand circle with moving deck bounds", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = new THREE.Box3(
+    new THREE.Vector3(-35, 10, -150),
+    new THREE.Vector3(35, 12, 150)
+  );
+  const parked = new THREE.Object3D();
+  parked.position.set(20, 12, 50);
+  maps["carrierGroup"].add(parked);
+  const speed = 30 * 1852 / 3600;
+  const quarterTurn = Math.PI * 5000 / (2 * speed);
+  const motion = maps.advanceCarrier(quarterTurn);
+  expect(motion).toBeDefined();
+  expect(motion!.current.x).toBeCloseTo(5000, 5);
+  expect(motion!.current.z).toBeCloseTo(-5000, 5);
+  expect(motion!.current.heading).toBeCloseTo(-Math.PI / 2);
+  expect(Math.hypot(motion!.current.velocityX, motion!.current.velocityZ)).toBeCloseTo(speed);
+  maps.group.updateMatrixWorld(true);
+  const parkedWorld = parked.getWorldPosition(new THREE.Vector3());
+  expect(parkedWorld.x).toBeCloseTo(4950);
+  expect(parkedWorld.z).toBeCloseTo(-4980);
+  expect(maps.groundHeight(parkedWorld.x, parkedWorld.z)).toBe(12);
+  expect(maps.isWater(parkedWorld.x, parkedWorld.z)).toBe(false);
+  expect(maps.isWater(0, 0)).toBe(true);
+  expect(maps.groundHeight(0, 0)).toBe(0);
+  expect(maps.startPosition.headingRad).toBeCloseTo(Math.PI / 100 - Math.PI / 2);
+  expect(maps.carrierPosition!.x).toBeCloseTo(5000);
+  expect(maps.carrierPosition!.z).toBeCloseTo(-5000);
+  maps.advanceCarrier(quarterTurn * 3);
+  expect(maps.carrierPosition!.x).toBeCloseTo(0);
+  expect(maps.carrierPosition!.z).toBeCloseTo(0);
+});
+
+test("catapult aircraft follows the deck and inherits its velocity on launch", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = new THREE.Box3(
+    new THREE.Vector3(-35, 10, -150),
+    new THREE.Vector3(35, 12, 150)
+  );
+  const sim = new FlightSim(config.physics);
+  sim.setAircraft(config.physics, "ground", maps.startPosition);
+  sim.configureCarrierCatapult(true);
+  const controls = { pitch: 0, roll: 0, yaw: 0 };
+  const dt = 1 / 120;
+  for (let i = 0; i < 1200; i++) {
+    sim.step(dt, 0, controls, 12, 0, maps.advanceCarrier(dt));
+  }
+  expect(sim.snapshot[0]).toBeCloseTo(maps.startPosition.x, 5);
+  expect(sim.snapshot[2]).toBeCloseTo(maps.startPosition.z, 5);
+  expect(2 * Math.atan2(sim.snapshot[8], sim.snapshot[6]))
+    .toBeCloseTo(maps.startPosition.headingRad!, 5);
+  expect(sim.snapshot[10]).toBeCloseTo(30 * 1852 / 3600, 0);
+
+  sim.step(dt, 0, controls, 12, CARRIER_CATAPULT_THROTTLE + 0.01, maps.advanceCarrier(dt));
+  expect(sim.snapshot[10]).toBeGreaterThan(30 * 1852 / 3600);
+  expect(sim.isCarrierCatapultReady).toBe(false);
+  const launchVelocityZ = sim.snapshot[5];
+  for (let i = 0; i < 120; i++) {
+    maps.advanceCarrier(dt);
+    sim.step(dt, 0, controls, 0, 1);
+  }
+  expect(sim.snapshot[5]).toBeLessThan(launchVelocityZ);
+  expect(sim.snapshot[2]).toBeLessThan(maps.startPosition.z - 10);
+});
+
+test("an immediate catapult launch inherits carrier speed", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = new THREE.Box3(
+    new THREE.Vector3(-35, 10, -150),
+    new THREE.Vector3(35, 12, 150)
+  );
+  const sim = new FlightSim(config.physics);
+  sim.setAircraft(config.physics, "ground", maps.startPosition);
+  sim.configureCarrierCatapult(true);
+  sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 }, 12, 1, maps.advanceCarrier(1 / 120));
+  expect(sim.snapshot[10]).toBeGreaterThan(30 * 1852 / 3600);
+});
+
+test("a stationary aircraft on the deck stays with the turning carrier", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = new THREE.Box3(
+    new THREE.Vector3(-35, 10, -150),
+    new THREE.Vector3(35, 12, 150)
+  );
+  const sim = new FlightSim(config.physics);
+  sim.setAircraft(config.physics, "ground", maps.startPosition);
+  const pose = maps.advanceCarrier(0)!.current;
+  sim["s0"][3] = pose.velocityX + pose.angularVelocity * (sim.snapshot[2] - pose.z);
+  sim["s0"][5] = pose.velocityZ - pose.angularVelocity * (sim.snapshot[0] - pose.x);
+  const dt = 1 / 120;
+  for (let i = 0; i < 30 / dt; i++) {
+    sim.step(dt, 0, { pitch: 0, roll: 0, yaw: 0 }, 12, 0, maps.advanceCarrier(dt));
+  }
+  expect(sim.snapshot[0]).toBeCloseTo(maps.startPosition.x, 5);
+  expect(sim.snapshot[2]).toBeCloseTo(maps.startPosition.z, 5);
+  expect(maps.isOnCarrierDeck(sim.snapshot[0], sim.snapshot[2])).toBe(true);
 });

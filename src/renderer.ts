@@ -475,6 +475,14 @@ export class FlightRenderer {
     return this.mapCtrl.carrierPosition;
   }
 
+  public isOnCarrierDeck(x: number, z: number): boolean {
+    return this.mapCtrl.isOnCarrierDeck(x, z);
+  }
+
+  public advanceCarrier(deltaSeconds: number) {
+    return this.mapCtrl.advanceCarrier(deltaSeconds);
+  }
+
   public toggleView(): "rear" | "front" {
     this.view = this.view === "rear" ? "front" : "rear";
     return this.view;

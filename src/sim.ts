@@ -2,6 +2,7 @@ import type { AircraftPhysics } from "./aircraftConfig";
 import { normalizeFlightControls } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
 import { SIMULATION_FEATURES } from "./features";
+import type { CarrierMotion } from "./maps";
 
 export const SNAPSHOT_LEN = 17;
 
@@ -16,6 +17,7 @@ export const CARRIER_CATAPULT_THROTTLE = 0.9;
 
 const CARRIER_CATAPULT_ACCELERATION_MPS2 = 30;
 const CARRIER_CATAPULT_DURATION_SEC = 2.2;
+const CARRIER_DECK_PARKED_SPEED_MPS = 1;
 const CARRIER_CATAPULT_PITCH_RAD =
   (SIMULATION_FEATURES.carrierCatapultPitchDegrees * Math.PI) / 180;
 
@@ -221,10 +223,50 @@ export class FlightSim {
     buttons: number,
     controls: NormalizedFlightControls,
     groundHeight = 0,
-    throttleOverride?: number
+    throttleOverride?: number,
+    carrierMotion?: CarrierMotion
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
+
+    let deckVelocityX = 0;
+    let deckVelocityZ = 0;
+    let deckRelativeSpeed = 0;
+    let deckX = 0;
+    let deckZ = 0;
+    if (carrierMotion) {
+      const { previous, current } = carrierMotion;
+      const dx = this.s0[0] - previous.x;
+      const dz = this.s0[2] - previous.z;
+      const angle = current.heading - previous.heading;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const nextDx = cos * dx + sin * dz;
+      const nextDz = -sin * dx + cos * dz;
+      const oldVelocityX = previous.velocityX + previous.angularVelocity * dz;
+      const oldVelocityZ = previous.velocityZ - previous.angularVelocity * dx;
+      deckVelocityX = current.velocityX + current.angularVelocity * nextDz;
+      deckVelocityZ = current.velocityZ - current.angularVelocity * nextDx;
+      const relativeX = this.isCarrierCatapultReady ? 0 : this.s0[3] - oldVelocityX;
+      const relativeZ = this.isCarrierCatapultReady ? 0 : this.s0[5] - oldVelocityZ;
+      deckRelativeSpeed = Math.hypot(relativeX, relativeZ);
+      deckX = current.x + nextDx;
+      deckZ = current.z + nextDz;
+      this.s0[0] = deckX;
+      this.s0[2] = deckZ;
+      this.s0[3] = deckVelocityX + cos * relativeX + sin * relativeZ;
+      this.s0[5] = deckVelocityZ - sin * relativeX + cos * relativeZ;
+      const halfCos = Math.cos(angle / 2);
+      const halfSin = Math.sin(angle / 2);
+      const w = this.s0[6];
+      const x = this.s0[7];
+      const y = this.s0[8];
+      const z = this.s0[9];
+      this.s0[6] = halfCos * w - halfSin * y;
+      this.s0[7] = halfCos * x + halfSin * z;
+      this.s0[8] = halfCos * y + halfSin * w;
+      this.s0[9] = halfCos * z - halfSin * x;
+    }
 
     if (throttleOverride !== undefined && Number.isFinite(throttleOverride)) {
       this.throttleCmd = Math.max(-1, Math.min(1, throttleOverride));
@@ -246,14 +288,14 @@ export class FlightSim {
 
     if (this.carrierCatapultEnabled && !this.carrierCatapultLaunched) {
       if (this.throttleCmd <= CARRIER_CATAPULT_THROTTLE) {
-        this.s0[3] = 0;
+        this.s0[3] = deckVelocityX;
         this.s0[4] = 0;
-        this.s0[5] = 0;
+        this.s0[5] = deckVelocityZ;
         this.s0[10] = 0;
         this.s0[11] = 0;
         this.s0[12] = 0;
         this.verticalSpeedBeforeContact = 0;
-        this.mach = 0;
+        this.mach = Math.hypot(deckVelocityX, deckVelocityZ) / this.atmosphere[1];
         this.aoaDeg = 0;
         this.stalled = false;
         this.gLoad = 1;
@@ -312,6 +354,17 @@ export class FlightSim {
     const sixth = h / 6;
     for (let i = 0; i < 13; i++) {
       this.s0[i] += sixth * (this.k1[i] + 2 * this.k2[i] + 2 * this.k3[i] + this.k4[i]);
+    }
+    if (carrierMotion) {
+      // The deck transform already advanced the aircraft by the surface motion.
+      this.s0[0] -= deckVelocityX * h;
+      this.s0[2] -= deckVelocityZ * h;
+      if (deckRelativeSpeed < CARRIER_DECK_PARKED_SPEED_MPS && this.throttleCmd <= 0) {
+        this.s0[0] = deckX;
+        this.s0[2] = deckZ;
+        this.s0[3] = deckVelocityX;
+        this.s0[5] = deckVelocityZ;
+      }
     }
     quatNormalize(this.s0, 6);
 

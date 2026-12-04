@@ -1085,8 +1085,12 @@ async function start(): Promise<void> {
       if (!crashed) {
         previous.set(sim.snapshot);
         const groundHeight = world.groundHeight(previous[0], previous[2]);
+        const onCarrier = renderer.isOnCarrierDeck(previous[0], previous[2]) &&
+          previous[1] <= groundHeight + 2.05;
+        const carrierMotion = renderer.advanceCarrier(fixedDt);
         const previousThrottle = sim.snapshot[14];
-        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
+        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle,
+          onCarrier ? carrierMotion : undefined);
         aircraftAudio.updateThrottle(previousThrottle, sim.snapshot[14]);
         const combatButtons = stick.consumeTargetCycle(
           ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0) |

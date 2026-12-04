@@ -12,8 +12,25 @@ export interface MapStartPosition {
   headingRad?: number;
 }
 
+export interface CarrierPose {
+  x: number;
+  z: number;
+  heading: number;
+  velocityX: number;
+  velocityZ: number;
+  angularVelocity: number;
+}
+
+export interface CarrierMotion {
+  previous: CarrierPose;
+  current: CarrierPose;
+}
+
 const CARRIER_LENGTH_METERS = 300;
 const CARRIER_DRAFT_METERS = 10;
+const CARRIER_SPEED_MPS = 30 * 1852 / 3600;
+const CARRIER_TURN_RADIUS_METERS = 5_000;
+const CARRIER_ANGULAR_VELOCITY = -CARRIER_SPEED_MPS / CARRIER_TURN_RADIUS_METERS;
 const FORWARD_RUNWAY_X_FRACTION = 0.72;
 const FORWARD_RUNWAY_Z_FRACTION = 0.45;
 const HALF_F22_WINGSPAN_METERS = 6.78;
@@ -92,6 +109,7 @@ export class MapEnvironmentController {
   private markings: THREE.InstancedMesh;
   private carrierLoad?: Promise<void>;
   private carrierDeck?: THREE.Box3;
+  private carrierHeading = 0;
   private windows?: THREE.MeshStandardMaterial;
   private windowLights?: THREE.DataTexture;
   private terrain?: THREE.BufferGeometry;
@@ -163,6 +181,44 @@ export class MapEnvironmentController {
     }
   }
 
+  private get carrierPose(): CarrierPose {
+    const heading = this.carrierHeading;
+    return {
+      x: CARRIER_TURN_RADIUS_METERS * (1 - Math.cos(heading)),
+      z: CARRIER_TURN_RADIUS_METERS * Math.sin(heading),
+      heading,
+      velocityX: -CARRIER_SPEED_MPS * Math.sin(heading),
+      velocityZ: -CARRIER_SPEED_MPS * Math.cos(heading),
+      angularVelocity: CARRIER_ANGULAR_VELOCITY,
+    };
+  }
+
+  public advanceCarrier(deltaSeconds: number): CarrierMotion | undefined {
+    if (this.activeMap !== "carrier" || !this.carrierDeck) return undefined;
+    const previous = this.carrierPose;
+    this.carrierHeading += CARRIER_ANGULAR_VELOCITY * deltaSeconds;
+    const current = this.carrierPose;
+    this.carrierGroup.position.set(current.x, 0, current.z);
+    this.carrierGroup.rotation.y = current.heading;
+    return { previous, current };
+  }
+
+  private carrierLocalPoint(x: number, z: number): { x: number; z: number } {
+    const pose = this.carrierPose;
+    const dx = x - pose.x;
+    const dz = z - pose.z;
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    return { x: cos * dx - sin * dz, z: sin * dx + cos * dz };
+  }
+
+  public isOnCarrierDeck(x: number, z: number): boolean {
+    if (this.activeMap !== "carrier" || !this.carrierDeck) return false;
+    const local = this.carrierLocalPoint(x, z);
+    return local.x >= this.carrierDeck.min.x && local.x <= this.carrierDeck.max.x &&
+      local.z >= this.carrierDeck.min.z && local.z <= this.carrierDeck.max.z;
+  }
+
   private terrainHeight(x: number, z: number): number | undefined {
     if (this.terrain && Math.abs(x) <= this.terrainSize / 2 && Math.abs(z) <= this.terrainSize / 2) {
       const step = this.terrainSize / this.terrainSegments;
@@ -186,9 +242,7 @@ export class MapEnvironmentController {
   }
 
   public groundHeight(x: number, z: number): number {
-    if (this.activeMap === "carrier" && this.carrierDeck &&
-      x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
-      z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) {
+    if (this.isOnCarrierDeck(x, z) && this.carrierDeck) {
       return this.carrierDeck.max.y;
     }
     const height = this.terrainHeight(x, z) ?? 0;
@@ -199,13 +253,18 @@ export class MapEnvironmentController {
     if (this.activeMap === "carrier" && this.carrierDeck) {
       const deckWidth = this.carrierDeck.max.x - this.carrierDeck.min.x;
       const deckLength = this.carrierDeck.max.z - this.carrierDeck.min.z;
+      const localX = this.carrierDeck.min.x + deckWidth * FORWARD_RUNWAY_X_FRACTION -
+        HALF_F22_WINGSPAN_METERS - CARRIER_CATAPULT_LEFT_OFFSET_METERS;
+      const localZ = this.carrierDeck.min.z + deckLength * FORWARD_RUNWAY_Z_FRACTION -
+        CARRIER_CATAPULT_FORWARD_OFFSET_METERS;
+      const pose = this.carrierPose;
+      const cos = Math.cos(pose.heading);
+      const sin = Math.sin(pose.heading);
       return {
-        x: this.carrierDeck.min.x + deckWidth * FORWARD_RUNWAY_X_FRACTION -
-          HALF_F22_WINGSPAN_METERS - CARRIER_CATAPULT_LEFT_OFFSET_METERS,
-        z: this.carrierDeck.min.z + deckLength * FORWARD_RUNWAY_Z_FRACTION -
-          CARRIER_CATAPULT_FORWARD_OFFSET_METERS,
+        x: pose.x + cos * localX + sin * localZ,
+        z: pose.z - sin * localX + cos * localZ,
         groundHeight: this.carrierDeck.max.y,
-        headingRad: CARRIER_START_HEADING_RAD,
+        headingRad: CARRIER_START_HEADING_RAD + pose.heading,
       };
     }
     return { x: 0, z: 0, groundHeight: this.groundHeight(0, 0) };
@@ -213,22 +272,23 @@ export class MapEnvironmentController {
 
   public get carrierPosition(): { x: number; y: number; z: number } | undefined {
     if (this.activeMap !== "carrier" || !this.carrierDeck) return undefined;
+    const pose = this.carrierPose;
+    const localX = (this.carrierDeck.min.x + this.carrierDeck.max.x) / 2;
+    const localZ = (this.carrierDeck.min.z + this.carrierDeck.max.z) / 2;
     return {
-      x: (this.carrierDeck.min.x + this.carrierDeck.max.x) / 2,
+      x: pose.x + Math.cos(pose.heading) * localX + Math.sin(pose.heading) * localZ,
       y: this.carrierDeck.max.y,
-      z: (this.carrierDeck.min.z + this.carrierDeck.max.z) / 2,
+      z: pose.z - Math.sin(pose.heading) * localX + Math.cos(pose.heading) * localZ,
     };
   }
 
   public isWater(x: number, z: number): boolean {
-    if (this.activeMap === "carrier" && this.carrierDeck &&
-      x >= this.carrierDeck.min.x && x <= this.carrierDeck.max.x &&
-      z >= this.carrierDeck.min.z && z <= this.carrierDeck.max.z) return false;
+    if (this.isOnCarrierDeck(x, z)) return false;
+    if (this.activeMap === "carrier") return true;
     if (Math.abs(x) <= 30 && Math.abs(z) <= 1250) return false;
     if (this.activeMap === "ocean") return true;
     if (this.activeMap === "moon") return false;
     if (this.activeMap === "manhattan") return Math.abs(x) > 3800 || Math.abs(z) > 4700;
-    if (this.activeMap === "carrier") return true;
     return (this.terrainHeight(x, z) ?? -1) <= 0;
   }
 
