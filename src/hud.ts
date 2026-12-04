@@ -474,7 +474,7 @@ export class FighterHud {
     ctx.textAlign = "center";
     ctx.fillText("RADAR 15 KM", cx, cy + radius + 13);
     ctx.fillText(
-      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
+      `${combat.lockedTargetId ? `LOCK ${Math.round(combat.lockProgress * 100)}%` : "NO LOCK"}  MSL ${combat.ammo}${combat.sidewinderAmmo !== undefined ? ` (AIM-9 ${combat.sidewinderAmmo})` : ""}  FLR ${combat.flares}  HULL ${combat.playerHealth}  KILLS ${combat.score}`,
       width / 2,
       height - 20
     );

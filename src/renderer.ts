@@ -265,6 +265,7 @@ export class FlightRenderer {
 
   public async loadCombatAircraft(): Promise<void> {
     this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35a));
+    this.combatVisuals.setSidewinderModel(await this.rig.cloneSidewinderModel(this.configs.f22));
   }
 
   public async prewarmCrashEffects(): Promise<void> {

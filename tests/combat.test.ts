@@ -162,6 +162,97 @@ test("F-35 gun fires at its configured cadence, exhausts ammunition, and resuppl
   expect(combat.getFrame(snapshot).gunProjectiles).toHaveLength(0);
 });
 
+test("F-22 selects missiles by range, deploys from the bays, and restores both types", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  snapshot[5] = -250;
+  const loadout = {
+    missileCount: config.missiles.count,
+    sidewinderCount: config.sidewinders.count,
+    flareCount: config.flares.count,
+    gunRounds: config.gun.rounds,
+    gunRoundsPerMinute: config.gun.roundsPerMinute,
+    internalMissileBay: true,
+  };
+  combat.reset(snapshot, true, loadout);
+  step(combat, snapshot, 0, 970);
+  const enemy = combat["enemies"][0];
+  enemy.x = snapshot[0];
+  enemy.y = snapshot[1];
+  enemy.z = snapshot[2] - 10000;
+  combat["lockTargetId"] = enemy.id;
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  let frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(7);
+  expect(frame.sidewinderAmmo).toBe(2);
+  const amraam = combat["missiles"].find((missile) => missile.team === "player")!;
+  expect(amraam.deploying).toBe(true);
+  for (let i = 0; i < 12; i++) combat["updateMissiles"](0.05, snapshot);
+  expect(amraam.deploying).toBe(false);
+  expect(amraam.y).toBeCloseTo(snapshot[1] - 3.5);
+  expect(amraam.z).toBeCloseTo(snapshot[2]);
+
+  enemy.z = snapshot[2] - 7000;
+  combat["firePlayerMissile"](snapshot);
+  frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(6);
+  expect(frame.sidewinderAmmo).toBe(1);
+  const sidewinder = combat["missiles"].find((missile) => missile.type === "sidewinder")!;
+  for (let i = 0; i < 12; i++) combat["updateMissiles"](0.05, snapshot);
+  expect(sidewinder.deploying).toBe(false);
+  expect(sidewinder.x).toBeCloseTo(snapshot[0] - 3.5);
+  expect(sidewinder.y).toBeCloseTo(snapshot[1] - 1);
+  combat["updateMissiles"](0.05, snapshot);
+  expect(Math.hypot(sidewinder.vx, sidewinder.vy, sidewinder.vz)).toBeCloseTo(288.5);
+  sidewinder.vx = 0;
+  sidewinder.vy = 0;
+  sidewinder.vz = -849;
+  combat["updateMissiles"](0.05, snapshot);
+  expect(Math.hypot(sidewinder.vx, sidewinder.vy, sidewinder.vz)).toBeCloseTo(850);
+  sidewinder.distanceTravelled = 17990;
+  combat["updateMissiles"](0.05, snapshot);
+  expect(combat["missiles"]).not.toContain(sidewinder);
+
+  combat["ammo"] = 0;
+  enemy.z = snapshot[2] - 17000;
+  combat["firePlayerMissile"](snapshot);
+  expect(combat.getFrame(snapshot).sidewinderAmmo).toBe(0);
+  expect(combat["missiles"].filter((missile) => missile.type === "sidewinder")).toHaveLength(1);
+  combat.resupply();
+  frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(8);
+  expect(frame.sidewinderAmmo).toBe(2);
+  expect(frame.gunAmmo).toBe(480);
+});
+
+test("F-22 gun cadence and mixed stores mass track firing and resupply", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const combat = new CombatSystem();
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  const loadout = {
+    missileCount: config.missiles.count,
+    sidewinderCount: config.sidewinders.count,
+    flareCount: config.flares.count,
+    gunRounds: config.gun.rounds,
+    gunRoundsPerMinute: config.gun.roundsPerMinute,
+  };
+  const fullMass = getStoresMassKg(config, loadout);
+  expect(fullMass).toBeCloseTo(6 * 152 + 2 * 85.3 + 6 * 0.45 + 480 * 0.26);
+  combat.reset(snapshot, true, loadout);
+  step(combat, snapshot, BTN_GUN_FIRE, 120);
+  const frame = combat.getFrame(snapshot);
+  expect(frame.gunAmmo).toBe(380);
+  expect(getStoresMassKg(config, { ...loadout, gunRounds: frame.gunAmmo })).toBeCloseTo(fullMass - 26);
+  step(combat, snapshot, BTN_GUN_FIRE, 600);
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(0);
+  combat.resupply();
+  expect(combat.getFrame(snapshot).gunAmmo).toBe(480);
+});
+
 test("fired gun rounds reduce payload mass and resupply restores it", async () => {
   const config = await Bun.file(new URL("../public/models/f35a.json", import.meta.url)).json();
   const loadout = { missileCount: 4, flareCount: 5, gunRounds: 181 };

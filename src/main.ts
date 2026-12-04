@@ -170,8 +170,11 @@ function showError(error: unknown): void {
 function getCombatLoadout(config: AircraftConfig): CombatLoadout {
   return {
     missileCount: config.missiles?.count ?? 0,
+    sidewinderCount: config.sidewinders?.count ?? 0,
     flareCount: config.flares?.count ?? 0,
-    gunRounds: config.id === "f35a" ? 181 : 0,
+    gunRounds: config.gun?.rounds ?? (config.id === "f35a" ? 181 : 0),
+    gunRoundsPerMinute: config.gun?.roundsPerMinute,
+    internalMissileBay: config.id === "f22",
   };
 }
 
@@ -557,7 +560,7 @@ async function start(): Promise<void> {
       throttle: touchThrottleEl,
     },
     () => !crashed,
-    () => currentPreset() === "f35a"
+    () => (getCombatLoadout(configs[currentPreset()]).gunRounds ?? 0) > 0
   );
   const setMousePointerLock = createMousePointerLock(
     sceneCanvas,
@@ -978,7 +981,8 @@ async function start(): Promise<void> {
         const aircraft = configs[currentPreset()];
         let combatFrame = combat.getFrame(sim.snapshot);
         sim.setPayloadMassKg(getStoresMassKg(aircraft, {
-          missileCount: combatFrame.ammo,
+          missileCount: combatFrame.ammo - (combatFrame.sidewinderAmmo ?? 0),
+          sidewinderCount: combatFrame.sidewinderAmmo,
           flareCount: combatFrame.flares,
           gunRounds: combatFrame.gunAmmo,
         }));
@@ -996,7 +1000,8 @@ async function start(): Promise<void> {
           }, mission.waves.reloadedMessageDurationSec * 1_000);
           combatFrame = combat.getFrame(sim.snapshot);
           sim.setPayloadMassKg(getStoresMassKg(aircraft, {
-            missileCount: combatFrame.ammo,
+            missileCount: combatFrame.ammo - (combatFrame.sidewinderAmmo ?? 0),
+            sidewinderCount: combatFrame.sidewinderAmmo,
             flareCount: combatFrame.flares,
             gunRounds: combatFrame.gunAmmo,
           }));
@@ -1029,7 +1034,7 @@ async function start(): Promise<void> {
 
     const combatFrame = combat.getFrame(sim.snapshot);
     combatAudio.setGunFiring(
-      !crashed && currentPreset() === "f35a" &&
+      !crashed && combatFrame.gunCapacity > 0 &&
       (((ctrl.mouseGunHeld || ctrl.touchGunHeld) && combatFrame.gunAmmo > 0) ||
         combatFrame.gunShotCount > previousCombatAudioFrame.gunShotCount)
     );
@@ -1087,7 +1092,7 @@ async function start(): Promise<void> {
     if (!crashed) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];
-      const missileCapacity = aircraft.missiles?.count ?? 0;
+      const missileCapacity = (aircraft.missiles?.count ?? 0) + (aircraft.sidewinders?.count ?? 0);
       const flareCapacity = aircraft.flares?.count ?? 0;
       const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;
       const resupplyHud: ResupplyHudData = {

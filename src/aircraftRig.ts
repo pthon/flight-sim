@@ -378,13 +378,43 @@ export class AircraftRig {
       body.position.sub(center);
 
       const mount = new THREE.Group();
-      const mountHeight = config.id === "f22" ? -1.0 : -1.1;
-      mount.position.set(side * (2.8 + row * 1.5), mountHeight, row * 1.8);
+      if (config.id === "f22") mount.position.set(side * (0.5 + row * 0.4), -0.5, 0);
+      else mount.position.set(side * (2.8 + row * 1.5), -1.1, row * 1.8);
       mount.rotation.x = Math.PI;
       mount.add(body);
       rack.add(mount);
     }
+    if (config.id === "f22") {
+      if (config.sidewinders?.modelUrl) {
+        const sidewinder = await this.cloneSidewinderModel(config);
+        for (let i = 0; i < config.sidewinders.count; i++) {
+          const mount = new THREE.Group();
+          mount.position.set(i === 0 ? -1.5 : 1.5, -0.5, 0);
+          mount.add(sidewinder.clone(true));
+          rack.add(mount);
+        }
+      }
+      rack.visible = false;
+    }
     return rack;
+  }
+
+  public async cloneSidewinderModel(config: AircraftConfig): Promise<THREE.Group> {
+    if (!config.sidewinders?.modelUrl) throw new Error("Sidewinder model URL is missing");
+    const body = (await this.loadMissileModel(config.sidewinders.modelUrl)).clone(true);
+    const size = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3());
+    const longestAxis = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(longestAxis) || longestAxis <= 0) {
+      throw new Error("Sidewinder model has no measurable geometry");
+    }
+    if (size.x >= size.y && size.x >= size.z) body.rotation.y = Math.PI / 2;
+    else if (size.y >= size.z) body.rotation.x = -Math.PI / 2;
+    body.scale.setScalar(3.02 / longestAxis);
+    body.position.sub(new THREE.Box3().setFromObject(body).getCenter(new THREE.Vector3()));
+    const model = new THREE.Group();
+    model.rotation.x = Math.PI;
+    model.add(body);
+    return model;
   }
 
   public setMissilesRemaining(count: number): void {

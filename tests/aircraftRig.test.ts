@@ -47,6 +47,24 @@ test("fallback vapor anchors follow swept wing geometry instead of the fuselage 
   expect(left.y).toBeCloseTo(0.08);
 });
 
+test("F-22 stores are hidden inside the main and side bays", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  config.missiles.modelUrl = "amraam.glb";
+  config.sidewinders.modelUrl = "sidewinder.glb";
+  const rig = new AircraftRig();
+  rig["loadMissileModel"] = async () => {
+    const model = new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 4)));
+    return model;
+  };
+  const rack = await rig["buildMissileRack"](config);
+  expect(rack).not.toBeNull();
+  expect(rack!.visible).toBe(false);
+  expect(rack!.children).toHaveLength(8);
+  expect(rack!.children[6].position.x).toBeLessThan(0);
+  expect(rack!.children[7].position.x).toBeGreaterThan(0);
+});
+
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   const rig = new AircraftRig();

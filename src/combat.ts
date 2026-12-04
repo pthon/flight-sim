@@ -12,6 +12,12 @@ const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 16;
 const MISSILE_MAX_RANGE_M = 20_000;
+const SIDEWINDER_MAX_RANGE_M = 18_000;
+const SIDEWINDER_SELECTION_RANGE_M = 8_000;
+const SIDEWINDER_MAX_SPEED_MPS = 850;
+const SIDEWINDER_ACCELERATION_MPS2 = 170;
+const SIDEWINDER_TTL_SEC = 35;
+const BAY_DEPLOYMENT_SEC = 0.6;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
@@ -55,6 +61,8 @@ export interface CombatMissile {
   vx: number;
   vy: number;
   vz: number;
+  type?: "sidewinder";
+  deploying?: boolean;
 }
 
 export interface CombatFlare {
@@ -97,6 +105,7 @@ export interface CombatFrame {
   lockProgress: number;
   lockGuidanceChance: number;
   ammo: number;
+  sidewinderAmmo?: number;
   flares: number;
   playerHealth: number;
   score: number;
@@ -111,14 +120,18 @@ export interface CombatFrame {
 
 export interface CombatLoadout {
   missileCount: number;
+  sidewinderCount?: number;
   flareCount: number;
   gunRounds?: number;
+  gunRoundsPerMinute?: number;
+  internalMissileBay?: boolean;
 }
 
 export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout): number {
   return loadout.missileCount * (config.missiles?.massKg ?? 0) +
+    (loadout.sidewinderCount ?? 0) * (config.sidewinders?.massKg ?? 0) +
     loadout.flareCount * (config.flares?.massKg ?? 0) +
-    (loadout.gunRounds ?? 0) * GUN_PROJECTILE_MASS_KG;
+    (loadout.gunRounds ?? 0) * (config.gun?.roundMassKg ?? GUN_PROJECTILE_MASS_KG);
 }
 
 interface Enemy extends CombatContact {
@@ -136,6 +149,7 @@ interface Missile extends CombatMissile {
   guidanceRetentionChance: number;
   assisted: boolean;
   previousTargetVelocity: Vector3 | null;
+  deploymentSide?: number;
 }
 
 interface Flare {
@@ -259,10 +273,14 @@ export class CombatSystem {
   private ammo = INITIAL_AMMO;
   private flaresRemaining = INITIAL_FLARES;
   private initialAmmo = INITIAL_AMMO;
+  private sidewinderAmmo = 0;
+  private initialSidewinderAmmo = 0;
+  private internalMissileBay = false;
   private initialFlares = INITIAL_FLARES;
   private gunAmmo = 0;
   private initialGunAmmo = 0;
   private gunCooldown = 0;
+  private gunRoundsPerSecond = GUN_ROUNDS_PER_SECOND;
   private gunShotCount = 0;
   private playerHealth = 3;
   private score = 0;
@@ -299,10 +317,14 @@ export class CombatSystem {
     if (
       !Number.isInteger(loadout.missileCount) ||
       loadout.missileCount < 0 ||
+      !Number.isInteger(loadout.sidewinderCount ?? 0) ||
+      (loadout.sidewinderCount ?? 0) < 0 ||
       !Number.isInteger(loadout.flareCount) ||
       loadout.flareCount < 0 ||
       !Number.isInteger(loadout.gunRounds ?? 0) ||
-      (loadout.gunRounds ?? 0) < 0
+      (loadout.gunRounds ?? 0) < 0 ||
+      (loadout.gunRoundsPerMinute !== undefined &&
+        (!Number.isFinite(loadout.gunRoundsPerMinute) || loadout.gunRoundsPerMinute <= 0))
     ) {
       throw new RangeError("Combat loadout counts must be non-negative integers");
     }
@@ -325,12 +347,16 @@ export class CombatSystem {
     this.lockProgress = 0;
     this.lockTrackingTimeSec = 0;
     this.initialAmmo = isArmed ? loadout.missileCount : 0;
+    this.initialSidewinderAmmo = isArmed ? (loadout.sidewinderCount ?? 0) : 0;
+    this.sidewinderAmmo = this.initialSidewinderAmmo;
+    this.internalMissileBay = loadout.internalMissileBay ?? false;
     this.initialFlares = isArmed ? loadout.flareCount : 0;
     this.ammo = this.initialAmmo;
     this.flaresRemaining = this.initialFlares;
     this.initialGunAmmo = isArmed ? (loadout.gunRounds ?? 0) : 0;
     this.gunAmmo = this.initialGunAmmo;
     this.gunCooldown = 0;
+    this.gunRoundsPerSecond = (loadout.gunRoundsPerMinute ?? 3300) / 60;
     this.gunShotCount = 0;
     this.playerHealth = 3;
     this.score = 0;
@@ -405,6 +431,7 @@ export class CombatSystem {
 
   public resupply(): boolean {
     this.ammo = this.initialAmmo;
+    this.sidewinderAmmo = this.initialSidewinderAmmo;
     this.flaresRemaining = this.initialFlares;
     this.gunAmmo = this.initialGunAmmo;
     this.lockIndex = 0;
@@ -484,8 +511,8 @@ export class CombatSystem {
         .map(({ id, x, y, z, vx, vy, vz, heading, state, health }) =>
           ({ id, x, y, z, vx, vy, vz, heading, state, health })),
       wave: this.wave,
-      missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz }) => ({
-        id, team, targetId, x, y, z, vx, vy, vz,
+      missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz, type, deploying }) => ({
+        id, team, targetId, x, y, z, vx, vy, vz, type, deploying,
       })),
       flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
       enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
@@ -498,7 +525,8 @@ export class CombatSystem {
       lockGuidanceChance: this.lockTargetId
         ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance)
         : 0,
-      ammo: this.ammo,
+      ammo: this.ammo + this.sidewinderAmmo,
+      sidewinderAmmo: this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined,
       flares: this.flaresRemaining,
       playerHealth: this.playerHealth,
       score: this.score,
@@ -592,23 +620,34 @@ export class CombatSystem {
   }
 
   private firePlayerMissile(snapshot: Float64Array): void {
-    if (!this.isArmed || this.ammo <= 0 || !this.lockTargetId || this.lockProgress < 1) return;
+    if (!this.isArmed || this.ammo + this.sidewinderAmmo <= 0 || !this.lockTargetId || this.lockProgress < 1) return;
     const target = this.enemies.find(
       (enemy) => enemy.id === this.lockTargetId && enemy.health > 0
     );
     if (!target) return;
+    const distance = Math.hypot(target.x - snapshot[0], target.y - snapshot[1], target.z - snapshot[2]);
+    const useSidewinder = this.sidewinderAmmo > 0 &&
+      distance <= SIDEWINDER_MAX_RANGE_M &&
+      (distance <= SIDEWINDER_SELECTION_RANGE_M || this.ammo === 0);
+    if (!useSidewinder && this.ammo === 0) return;
     const nose = playerForward(snapshot);
     const speed = snapshot[10] + 650;
+    const deploy = this.internalMissileBay;
+    const deploymentSide = useSidewinder ? (this.sidewinderAmmo % 2 === 0 ? -1 : 1) : 0;
+    const bay = rotateByQuaternion(deploymentSide * 1.5, -0.5, 0, snapshot);
     this.missiles.push({
       id: `missile-${this.nextMissileId++}`,
       team: "player",
       targetId: target.id,
-      x: snapshot[0] + nose.x * 10,
-      y: snapshot[1] + nose.y * 10,
-      z: snapshot[2] + nose.z * 10,
-      vx: snapshot[3] + nose.x * speed,
-      vy: snapshot[4] + nose.y * speed,
-      vz: snapshot[5] + nose.z * speed,
+      x: snapshot[0] + (deploy ? bay.x : nose.x * 10),
+      y: snapshot[1] + (deploy ? bay.y : nose.y * 10),
+      z: snapshot[2] + (deploy ? bay.z : nose.z * 10),
+      vx: snapshot[3] + nose.x * (deploy ? 0 : speed),
+      vy: snapshot[4] + nose.y * (deploy ? 0 : speed),
+      vz: snapshot[5] + nose.z * (deploy ? 0 : speed),
+      type: useSidewinder ? "sidewinder" : undefined,
+      deploying: deploy,
+      deploymentSide,
       age: 0,
       distanceTravelled: 0,
       decoyed: false,
@@ -619,7 +658,10 @@ export class CombatSystem {
       assisted: this.guaranteePlayerMissileHits,
       previousTargetVelocity: null,
     });
-    if (!this.crazyMode) this.ammo--;
+    if (!this.crazyMode) {
+      if (useSidewinder) this.sidewinderAmmo--;
+      else this.ammo--;
+    }
     this.missileLaunchCount++;
   }
 
@@ -656,7 +698,7 @@ export class CombatSystem {
       if (this.advanceGunProjectile(projectile, dt - shotTime, groundHeight)) {
         this.gunProjectiles.push(projectile);
       }
-      shotTime += 1 / GUN_ROUNDS_PER_SECOND;
+      shotTime += 1 / this.gunRoundsPerSecond;
     }
     this.gunCooldown = Math.max(0, shotTime - dt);
   }
@@ -950,6 +992,26 @@ export class CombatSystem {
   private updateMissiles(dt: number, snapshot: Float64Array): void {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const missile = this.missiles[i];
+      if (missile.deploying) {
+        missile.age = Math.min(BAY_DEPLOYMENT_SEC, missile.age + dt);
+        const progress = missile.age / BAY_DEPLOYMENT_SEC;
+        const side = missile.deploymentSide ?? 0;
+        const offset = rotateByQuaternion(
+          side * (1.5 + 2 * progress), -0.5 - (side === 0 ? 3 * progress : 0.5 * progress), 0, snapshot
+        );
+        missile.x = snapshot[0] + offset.x;
+        missile.y = snapshot[1] + offset.y;
+        missile.z = snapshot[2] + offset.z;
+        const nose = playerForward(snapshot);
+        missile.vx = snapshot[3] + nose.x * 30;
+        missile.vy = snapshot[4] + nose.y * 30;
+        missile.vz = snapshot[5] + nose.z * 30;
+        if (progress >= 1) {
+          missile.deploying = false;
+          missile.age = 0;
+        }
+        continue;
+      }
       const target = missile.targetId === "player"
         ? { x: snapshot[0], y: snapshot[1], z: snapshot[2], vx: snapshot[3], vy: snapshot[4], vz: snapshot[5] }
         : missile.targetId.startsWith("flare-")
@@ -1006,7 +1068,11 @@ export class CombatSystem {
         dy + actualTarget.vy * leadTime,
         dz + actualTarget.vz * leadTime
       );
-      const speed = Math.min(900, Math.hypot(missile.vx, missile.vy, missile.vz) + 180 * dt);
+      const speed = Math.min(
+        missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
+        Math.hypot(missile.vx, missile.vy, missile.vz) +
+          (missile.type === "sidewinder" ? SIDEWINDER_ACCELERATION_MPS2 : 180) * dt
+      );
       const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
       const assistedPlayerMissile = missile.assisted;
       const targetInSeekerView = assistedPlayerMissile || (!missile.guidanceLost &&
@@ -1067,8 +1133,10 @@ export class CombatSystem {
         missile.nearMissWarned = true;
         this.nearMissCount++;
       }
+      const ttl = missile.type === "sidewinder" ? SIDEWINDER_TTL_SEC : MISSILE_TTL_SEC;
+      const maxRange = missile.type === "sidewinder" ? SIDEWINDER_MAX_RANGE_M : MISSILE_MAX_RANGE_M;
       const guaranteedPlayerHit = assistedPlayerMissile &&
-        (missile.age >= MISSILE_TTL_SEC || missile.distanceTravelled >= MISSILE_MAX_RANGE_M);
+        (missile.age >= ttl || missile.distanceTravelled >= maxRange);
       if (hitDistance <= MISSILE_HIT_RADIUS_M || guaranteedPlayerHit) {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
@@ -1079,7 +1147,7 @@ export class CombatSystem {
           this.playerHealth = Math.max(0, this.playerHealth - 1);
         }
         this.missiles.splice(i, 1);
-      } else if (missile.age >= MISSILE_TTL_SEC || missile.distanceTravelled >= MISSILE_MAX_RANGE_M) {
+      } else if (missile.age >= ttl || missile.distanceTravelled >= maxRange) {
         this.missiles.splice(i, 1);
       }
     }

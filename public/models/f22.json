@@ -10,8 +10,18 @@
   "yawOffsetRad": -1.5707963267948966,
   "missiles": {
     "modelFile": "Missile_AIM_120_AMRAAM/aim-120_amraam_missile.glb",
-    "count": 4,
+    "count": 6,
     "massKg": 152
+  },
+  "sidewinders": {
+    "modelFile": "sidewinder/aim-9b_sidewinder.glb",
+    "count": 2,
+    "massKg": 85.3
+  },
+  "gun": {
+    "rounds": 480,
+    "roundMassKg": 0.26,
+    "roundsPerMinute": 6000
   },
   "flares": {
     "count": 6,

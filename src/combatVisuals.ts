@@ -109,6 +109,7 @@ export class CombatVisuals {
     new THREE.LineBasicMaterial({ color: 0xffc45a, toneMapped: false })
   );
   private enemyModelTemplate: THREE.Group | null = null;
+  private sidewinderModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
     transparent: true,
@@ -174,6 +175,10 @@ export class CombatVisuals {
 
   public setEnemyModel(model: THREE.Group): void {
     this.enemyModelTemplate = model;
+  }
+
+  public setSidewinderModel(model: THREE.Group): void {
+    this.sidewinderModelTemplate = model;
   }
 
   constructor() {
@@ -373,7 +378,12 @@ export class CombatVisuals {
         const exhaustPlume = new THREE.Mesh(this.missileExhaustPlumeGeometry, this.exhaustPlumeMaterial);
         exhaustPlume.rotation.x = -Math.PI / 2;
         exhaustPlume.position.z = 2.15;
-        group.add(body, nose, exhaustPlume, exhaustGlow, exhaustCore);
+        if (missile.type === "sidewinder" && this.sidewinderModelTemplate) {
+          group.add(this.sidewinderModelTemplate.clone(true));
+        } else {
+          group.add(body, nose);
+        }
+        group.add(exhaustPlume, exhaustGlow, exhaustCore);
         const buffer = new Float32Array(20 * 3);
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.BufferAttribute(buffer, 3));
@@ -388,6 +398,9 @@ export class CombatVisuals {
         this.group.add(group, trail);
       }
       visual.group.position.set(missile.x, missile.y, missile.z);
+      visual.exhaustCore.visible = !missile.deploying;
+      visual.exhaustGlow.visible = !missile.deploying;
+      visual.exhaustPlume.visible = !missile.deploying;
       const direction = new THREE.Vector3(missile.vx, missile.vy, missile.vz).normalize();
       visual.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), direction);
       const exhaustPulse = 0.9 + Math.sin(performance.now() * 0.035) * 0.18;

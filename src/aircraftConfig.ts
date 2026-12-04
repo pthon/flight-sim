@@ -49,6 +49,17 @@ export interface AircraftConfig {
     count: number;
     massKg: number;
   };
+  sidewinders?: {
+    modelFile: string;
+    modelUrl?: string;
+    count: number;
+    massKg: number;
+  };
+  gun?: {
+    rounds: number;
+    roundMassKg: number;
+    roundsPerMinute: number;
+  };
   flares?: {
     count: number;
     massKg: number;
@@ -124,6 +135,18 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
         value.missiles.count <= 8 &&
         isFiniteNumber(value.missiles.massKg) &&
         value.missiles.massKg > 0)) &&
+    (value.sidewinders === undefined ||
+      (isRecord(value.sidewinders) &&
+        isModelFilePath(value.sidewinders.modelFile) &&
+        Number.isInteger(value.sidewinders.count) &&
+        isFiniteNumber(value.sidewinders.count) &&
+        value.sidewinders.count > 0 && value.sidewinders.count <= 2 &&
+        isFiniteNumber(value.sidewinders.massKg) && value.sidewinders.massKg > 0)) &&
+    (value.gun === undefined ||
+      (isRecord(value.gun) &&
+        isFiniteNumber(value.gun.rounds) && Number.isInteger(value.gun.rounds) && value.gun.rounds > 0 &&
+        isFiniteNumber(value.gun.roundMassKg) && value.gun.roundMassKg > 0 &&
+        isFiniteNumber(value.gun.roundsPerMinute) && value.gun.roundsPerMinute > 0)) &&
     (value.flares === undefined ||
       (isRecord(value.flares) &&
         isFiniteNumber(value.flares.count) &&
@@ -199,6 +222,9 @@ async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig>
           ...value.missiles,
           modelUrl: new URL(value.missiles.modelFile, configUrl).href,
         }
+      : undefined,
+    sidewinders: value.sidewinders
+      ? { ...value.sidewinders, modelUrl: new URL(value.sidewinders.modelFile, baseUrl).href }
       : undefined,
   };
 }
