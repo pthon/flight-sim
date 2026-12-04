@@ -18,6 +18,8 @@ import {
 } from "./scenes";
 import { SnapshotInterpolator } from "./snapshotInterpolation";
 
+const GUN_AIM_DISTANCE = 10_000;
+
 export function adjustCameraZoom(
   camera: THREE.PerspectiveCamera,
   deltaY: number,
@@ -34,28 +36,31 @@ export function adjustCameraZoom(
   return zoom * 100;
 }
 
-export function setFreeViewOrbit(
+export function applyFreeViewOrbit(
   offset: THREE.Vector3,
+  lookTarget: THREE.Vector3,
   up: THREE.Vector3,
-  cameraHeight: number,
-  cameraDistance: number,
+  aircraftOrientation: THREE.Quaternion,
+  orbitRotation: THREE.Quaternion,
+  inverseOrientation: THREE.Quaternion,
   cameraSide: number,
   yaw: number,
   pitch: number
 ): void {
-  const elevation = Math.atan2(cameraHeight, cameraDistance) + pitch;
-  const distance = Math.hypot(cameraHeight, cameraDistance);
-  const azimuth = yaw + (cameraSide === 1 ? 0 : Math.PI);
-  const sinAzimuth = Math.sin(azimuth);
-  const cosAzimuth = Math.cos(azimuth);
-  const sinElevation = Math.sin(elevation);
-  const cosElevation = Math.cos(elevation);
-  offset.set(
-    distance * cosElevation * sinAzimuth,
-    distance * sinElevation,
-    distance * cosElevation * cosAzimuth
+  const halfYaw = yaw / 2;
+  const halfPitch = -cameraSide * pitch / 2;
+  const sinYaw = Math.sin(halfYaw);
+  const cosYaw = Math.cos(halfYaw);
+  const sinPitch = Math.sin(halfPitch);
+  const cosPitch = Math.cos(halfPitch);
+  orbitRotation.set(
+    cosYaw * sinPitch, sinYaw * cosPitch, -sinYaw * sinPitch, cosYaw * cosPitch
   );
-  up.set(-sinElevation * sinAzimuth, cosElevation, -sinElevation * cosAzimuth);
+  offset.applyQuaternion(orbitRotation);
+  lookTarget.applyQuaternion(orbitRotation);
+  up.applyQuaternion(inverseOrientation.copy(aircraftOrientation).invert())
+    .applyQuaternion(orbitRotation)
+    .applyQuaternion(aircraftOrientation);
 }
 
 export function gunAimWorldPoint(
@@ -63,7 +68,7 @@ export function gunAimWorldPoint(
   aircraftOrientation: THREE.Quaternion,
   target: THREE.Vector3
 ): THREE.Vector3 {
-  return target.set(0, 0, -10_000).applyQuaternion(aircraftOrientation).add(aircraftPosition);
+  return target.set(0, 0, -GUN_AIM_DISTANCE).applyQuaternion(aircraftOrientation).add(aircraftPosition);
 }
 
 export function projectGunAim(
@@ -179,6 +184,8 @@ export class FlightRenderer {
   private sceneHour = 12;
   private mapPreset: MapPresetId = "carrier";
   private tmpQuat = new THREE.Quaternion();
+  private tmpOrbitQuat = new THREE.Quaternion();
+  private tmpInverseQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
   private tmpDesiredPos = new THREE.Vector3();
   private tmpLookTarget = new THREE.Vector3();
@@ -450,15 +457,18 @@ export class FlightRenderer {
     const cameraSide = this.view === "rear" && !rearView ? 1 : -1;
     const cameraHeight = this.rig.cameraHeight * (this.crashed ? 1.8 : 1);
     const cameraDistance = this.rig.cameraDistance * (this.crashed ? 3 : 1);
-    if (freeView?.active) {
-      setFreeViewOrbit(
-        this.tmpOffset, this.camera.up, cameraHeight, cameraDistance, cameraSide,
-        freeView.yaw, freeView.pitch
-      );
-      this.camera.up.applyQuaternion(this.tmpQuat);
+    this.tmpOffset.set(0, cameraHeight, cameraDistance * cameraSide);
+    this.camera.up.set(0, 1, 0);
+    if (combat && combat.gunCapacity > 0 && cameraSide === 1 && !this.crashed) {
+      this.tmpLookTarget.set(0, 0, -GUN_AIM_DISTANCE);
     } else {
-      this.tmpOffset.set(0, cameraHeight, cameraDistance * cameraSide);
-      this.camera.up.set(0, 1, 0);
+      this.tmpLookTarget.set(0, 1, this.crashed ? 0 : -25 * cameraSide);
+    }
+    if (freeView?.active) {
+      applyFreeViewOrbit(
+        this.tmpOffset, this.tmpLookTarget, this.camera.up, this.tmpQuat,
+        this.tmpOrbitQuat, this.tmpInverseQuat, cameraSide, freeView.yaw, freeView.pitch
+      );
     }
     this.tmpOffset.applyQuaternion(this.tmpQuat);
     this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
@@ -467,14 +477,7 @@ export class FlightRenderer {
     // Exponential damping keeps camera follow consistent across frame rates; 15/s matches ~0.22 at 60 FPS.
     const cameraFollowAlpha = 1 - Math.exp(-15 * frameDelta);
     this.camera.position.lerp(this.tmpDesiredPos, cameraFollowAlpha);
-    if (combat && combat.gunCapacity > 0 && cameraSide === 1 && !this.crashed && !freeView?.active) {
-      gunAimWorldPoint(this.rig.root.position, this.tmpQuat, this.tmpLookTarget);
-    } else {
-      this.tmpLookTarget
-        .set(0, 1, this.crashed || freeView?.active ? 0 : -25 * cameraSide)
-        .applyQuaternion(this.tmpQuat)
-        .add(this.rig.root.position);
-    }
+    this.tmpLookTarget.applyQuaternion(this.tmpQuat).add(this.rig.root.position);
     this.camera.lookAt(this.tmpLookTarget);
 
     const target = this.sunLight.target.position;

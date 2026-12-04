@@ -55,7 +55,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 
 ## Controls
 
-- **Keybindings: H**: show or hide the categorized controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
+- **Help: H**: show or hide the categorized controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
 - **Settings**: click the burger menu to open aircraft, start mode, time, map, enemy toggle, play again, view, sound, and audio mix controls.
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll
@@ -67,7 +67,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 - During flight, Ctrl+A/D/E/F/G/H/M/P/Q/R/S/T/W are suppressed as browser shortcuts so their flight controls still work with Ctrl held. Other shortcuts remain available, as do shortcuts in editable fields; browsers may reserve some combinations. Leaving or refreshing during an active flight prompts for confirmation when supported by the browser. Context menus, dragging, selection, and mouse-wheel scrolling are suppressed during desktop play.
 - **Hold R**: look behind the aircraft; release to return to the selected view.
 - **P**: pause or resume the simulation; audio continues while paused.
-- **Hold Space and move the mouse**: orbit the camera freely around the aircraft, including over and under it. Release Space to return to the selected rear or front view. Flight controls remain active during free view. Near the ground, the camera remains above the surface.
+- **Hold Space and move the mouse**: orbit the camera freely around the aircraft, starting from the current view and including over and under it. Release Space to return to the selected rear or front view. Flight controls remain active during free view. Near the ground, the camera remains above the surface.
 - **Mouse wheel**: zoom the camera in or out, from 50% to 400%. Zoom snaps to the default 100% when crossing it; scroll again to continue past it. The zoom level appears in the upper-right corner whenever it differs from 100%.
 - **M** or **Mouse control** in Settings toggles mouse pitch/roll control and locks the pointer. Move the mouse to steer; faster movement gives more input. Press Escape to release the pointer and disable mouse control. The help panel shows when mouse control is enabled. Mouse input is normalized and combined with keyboard controls; it does not control yaw. Left clicks do not toggle mouse control.
 

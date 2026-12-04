@@ -1,38 +1,69 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
-import { setFreeViewOrbit } from "../src/renderer";
+import { applyFreeViewOrbit } from "../src/renderer";
 
-test("free view circles continuously through both poles in rear and front views", () => {
-  const height = 5.5;
-  const distance = 18;
-  const initialElevation = Math.atan2(height, distance);
-  const orientation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0.6, -0.5));
+function orbitPose(
+  side: number,
+  orientation: THREE.Quaternion,
+  lookTarget: THREE.Vector3,
+  yaw: number,
+  pitch: number
+) {
+  const offset = new THREE.Vector3(0, 5.5, 18 * side);
+  const target = lookTarget.clone();
+  const up = new THREE.Vector3(0, 1, 0);
+  applyFreeViewOrbit(
+    offset, target, up, orientation, new THREE.Quaternion(), new THREE.Quaternion(),
+    side, yaw, pitch
+  );
   const camera = new THREE.PerspectiveCamera();
-  const offset = new THREE.Vector3();
-  const lookTarget = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation);
+  camera.position.copy(offset).applyQuaternion(orientation);
+  camera.up.copy(up);
+  camera.lookAt(target.applyQuaternion(orientation));
+  return { offset, target, up, rotation: camera.quaternion.clone() };
+}
 
+test("entering free view preserves the chase view, including banked and inverted attitudes", () => {
+  for (const rotation of [
+    new THREE.Euler(0, 0, 0),
+    new THREE.Euler(0.5, -0.8, 1.2),
+    new THREE.Euler(-0.2, 0.6, Math.PI),
+  ]) {
+    const orientation = new THREE.Quaternion().setFromEuler(rotation);
+    for (const side of [1, -1]) {
+      for (const localTarget of [new THREE.Vector3(0, 1, -25 * side), new THREE.Vector3(0, 0, -10_000)]) {
+        const camera = new THREE.PerspectiveCamera();
+        camera.position.set(0, 5.5, 18 * side).applyQuaternion(orientation);
+        camera.lookAt(localTarget.clone().applyQuaternion(orientation));
+        const pose = orbitPose(side, orientation, localTarget, 0, 0);
+        expect(pose.offset.distanceTo(new THREE.Vector3(0, 5.5, 18 * side))).toBeLessThan(1e-10);
+        expect(pose.target.distanceTo(localTarget.clone().applyQuaternion(orientation))).toBeLessThan(1e-10);
+        expect(pose.up.distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-10);
+        expect(pose.rotation.angleTo(camera.quaternion)).toBeLessThan(1e-7);
+        expect(orbitPose(side, orientation, localTarget, 0.0001, -0.0001)
+          .rotation.angleTo(camera.quaternion)).toBeLessThan(0.001);
+      }
+    }
+  }
+});
+
+test("free view circles continuously through both poles and a full turn", () => {
+  const orientation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0.6, -0.5));
   for (const side of [1, -1]) {
-    const pose = (pitch: number) => {
-      setFreeViewOrbit(offset, camera.up, height, distance, side, 0.4, pitch);
-      camera.position.copy(offset).applyQuaternion(orientation);
-      camera.up.applyQuaternion(orientation);
-      camera.lookAt(lookTarget);
-      return { position: camera.position.clone(), rotation: camera.quaternion.clone() };
-    };
-
+    const target = new THREE.Vector3(0, 1, -25 * side);
+    const initialElevation = Math.atan2(5.5, 18);
     for (const elevation of [Math.PI / 2, -Math.PI / 2]) {
       const pitch = elevation - initialElevation;
-      const before = pose(pitch - 0.0001);
-      const after = pose(pitch + 0.0001);
-      expect(before.position.distanceTo(after.position)).toBeLessThan(0.01);
+      const before = orbitPose(side, orientation, target, 0.4, pitch - 0.0001);
+      const after = orbitPose(side, orientation, target, 0.4, pitch + 0.0001);
+      expect(before.offset.distanceTo(after.offset)).toBeLessThan(0.01);
       expect(before.rotation.angleTo(after.rotation)).toBeLessThan(0.01);
     }
-
-    const start = pose(0);
-    const halfway = pose(Math.PI);
-    const fullTurn = pose(2 * Math.PI);
-    expect(start.position.distanceTo(halfway.position)).toBeCloseTo(2 * Math.hypot(height, distance));
-    expect(start.position.distanceTo(fullTurn.position)).toBeLessThan(1e-10);
+    const start = orbitPose(side, orientation, target, 0, 0);
+    const halfway = orbitPose(side, orientation, target, 0, Math.PI);
+    const fullTurn = orbitPose(side, orientation, target, 0, 2 * Math.PI);
+    expect(start.offset.distanceTo(halfway.offset)).toBeCloseTo(2 * Math.hypot(5.5, 18));
+    expect(start.offset.distanceTo(fullTurn.offset)).toBeLessThan(1e-10);
     expect(start.rotation.angleTo(fullTurn.rotation)).toBeLessThan(1e-7);
   }
 });
