@@ -55,7 +55,7 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 
 ## Controls
 
-- **Help: H**: show or hide the controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
+- **Keybindings: H**: show or hide the categorized controls guide; it automatically collapses after five seconds. Press **H** or click the button to toggle it.
 - **Settings**: click the burger menu to open aircraft, start mode, time, map, enemy toggle, play again, view, sound, and audio mix controls.
 - **W / S** or **Up / Down**: inverted-Y pitch control
 - **A / D** or **Left / Right**: roll

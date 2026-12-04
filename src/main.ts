@@ -114,7 +114,8 @@ if (!window.matchMedia("(pointer: coarse)").matches) {
     if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
   });
   document.addEventListener("wheel", (event) => {
-    if (!(event.target instanceof Node && multiplayerPanel.contains(event.target))) event.preventDefault();
+    if (!(event.target instanceof Node &&
+      (multiplayerPanel.contains(event.target) || helpPanel.contains(event.target)))) event.preventDefault();
   }, { passive: false });
 }
 
