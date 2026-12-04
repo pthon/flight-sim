@@ -326,6 +326,7 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   expect(missile.type).toBe("sidewinder");
   expect(missile.deploying).toBe(false);
   expect(missile.x).toBeCloseTo(5.8);
+  expect(missile.z).toBeCloseTo(snapshot[2] + 2.6);
   let frame = combat.getFrame(snapshot);
   expect(frame.ammo).toBe(11);
   expect(frame.externalSidewinderAmmo).toBe(1);
@@ -337,6 +338,7 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   expect(getExternalStoresDragAreaM2(6, 5)).toBeLessThan(getExternalStoresDragAreaM2(6, 6));
   combat["firePlayerMissile"](snapshot);
   expect(combat["missiles"].at(-1)!.x).toBeCloseTo(-5.8);
+  expect(combat["missiles"].at(-1)!.z).toBeCloseTo(snapshot[2] + 2.6);
   enemy.z = snapshot[2] - 10000;
   for (let i = 0; i < 4; i++) {
     combat["firePlayerMissile"](snapshot);

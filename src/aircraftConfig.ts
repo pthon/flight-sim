@@ -15,7 +15,7 @@ export function f22ExternalMissileMount(index: number): { x: number; y: number; 
 export function f35cExternalMissileMount(index: number, sidewinder = false): { x: number; y: number; z: number } {
   const side = index % 2 === 0 ? -1 : 1;
   const row = sidewinder ? 2 : Math.floor(index / 2);
-  return { x: side * (2.8 + row * 1.5), y: -1.1, z: row * 1.8 };
+  return { x: side * (2.8 + row * 1.5), y: -1.1, z: sidewinder ? 2.6 : row * 1.8 };
 }
 
 export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;

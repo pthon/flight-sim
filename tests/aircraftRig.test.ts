@@ -102,7 +102,7 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
     [-2.8, -1.1, 0], [2.8, -1.1, 0], [-4.3, -1.1, 1.8], [4.3, -1.1, 1.8],
   ]);
   expect(sidewinders.children.map((mount) => mount.position.toArray())).toEqual([
-    [-5.8, -1.1, 3.6], [5.8, -1.1, 3.6],
+    [-5.8, -1.1, 2.6], [5.8, -1.1, 2.6],
   ]);
   rig["activePreset"] = "f35c";
   rig["missileRack"] = rack;
