@@ -136,10 +136,19 @@ export interface CombatLoadout {
 }
 
 export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout): number {
-  return loadout.missileCount * (config.missiles?.massKg ?? 0) +
-    (loadout.sidewinderCount ?? 0) * (config.sidewinders?.massKg ?? 0) +
-    loadout.flareCount * (config.flares?.massKg ?? 0) +
-    (loadout.gunRounds ?? 0) * (config.gun?.roundMassKg ?? GUN_PROJECTILE_MASS_KG);
+  return storesMassKg(
+    config, loadout.missileCount, loadout.sidewinderCount ?? 0,
+    loadout.flareCount, loadout.gunRounds ?? 0
+  );
+}
+
+function storesMassKg(
+  config: AircraftConfig, missiles: number, sidewinders: number, flares: number, gunRounds: number
+): number {
+  return missiles * (config.missiles?.massKg ?? 0) +
+    sidewinders * (config.sidewinders?.massKg ?? 0) +
+    flares * (config.flares?.massKg ?? 0) +
+    gunRounds * (config.gun?.roundMassKg ?? GUN_PROJECTILE_MASS_KG);
 }
 
 export function getExternalStoresDragAreaM2(pylonCount: number, missileCount: number): number {
@@ -471,6 +480,17 @@ export class CombatSystem {
       (missileCapacity > 0 && (this.ammo + this.sidewinderAmmo) / missileCapacity <= 0.25) ||
       (this.initialFlares > 0 && this.flaresRemaining / this.initialFlares <= 0.25) ||
       (this.initialGunAmmo > 0 && this.gunAmmo / this.initialGunAmmo <= 0.25);
+  }
+
+  public getPayloadMassKg(config: AircraftConfig): number {
+    return storesMassKg(config, this.ammo, this.sidewinderAmmo, this.flaresRemaining, this.gunAmmo);
+  }
+
+  public getPayloadDragAreaM2(): number {
+    return getExternalStoresDragAreaM2(
+      this.initialExternalMissileAmmo + this.initialExternalSidewinderAmmo,
+      this.externalMissileAmmo + this.externalSidewinderAmmo
+    );
   }
 
   public resupply(): boolean {

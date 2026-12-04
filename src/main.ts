@@ -302,6 +302,8 @@ async function start(): Promise<void> {
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
   const renderer = new FlightRenderer(renderCanvas, configs);
+  const world = renderer.collisionWorld;
+  const groundHeightAt = (x: number, z: number): number => world.groundHeight(x, z);
   sceneCanvas.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.deltaY === 0) return;
     event.preventDefault();
@@ -1047,7 +1049,6 @@ async function start(): Promise<void> {
     while (accumulator >= fixedDt) {
       if (!crashed) {
         previous.set(sim.snapshot);
-        const world = renderer.collisionWorld;
         const groundHeight = world.groundHeight(previous[0], previous[2]);
         const previousThrottle = sim.snapshot[14];
         sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle);
@@ -1058,27 +1059,16 @@ async function start(): Promise<void> {
           ((ctrl.mouseGunHeld || ctrl.touchGunHeld || pendingGunFire || pendingTouchGunFire) ? BTN_GUN_FIRE : 0)
         );
         combat.step(
-          fixedDt, sim.snapshot, combatButtons, (x, z) => world.groundHeight(x, z),
+          fixedDt, sim.snapshot, combatButtons, groundHeightAt,
           sim.remainingFuelKg / sim.fuelCapacityKg
         );
         const aircraft = configs[currentPreset()];
-        let combatFrame = combat.getFrame(sim.snapshot);
-        sim.setPayloadMassKg(getStoresMassKg(aircraft, {
-          missileCount: combatFrame.ammo - (combatFrame.sidewinderAmmo ?? 0),
-          sidewinderCount: combatFrame.sidewinderAmmo,
-          flareCount: combatFrame.flares,
-          gunRounds: combatFrame.gunAmmo,
-        }));
-        const equippedLoadout = getCombatLoadout(aircraft);
-        const externalPylons = (equippedLoadout.externalMissileCount ?? 0) +
-          (equippedLoadout.externalSidewinderCount ?? 0);
-        sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-          externalPylons, (combatFrame.externalMissileAmmo ?? 0) + (combatFrame.externalSidewinderAmmo ?? 0)
-        ));
+        sim.setPayloadMassKg(combat.getPayloadMassKg(aircraft));
+        sim.setPayloadDragAreaM2(combat.getPayloadDragAreaM2());
         if (resupplyDetector.check(
           sim.snapshot,
           renderer.startPosition,
-          (x, z) => world.groundHeight(x, z),
+          groundHeightAt,
           sim.currentStallSpeedMps
         )) {
           sim.refuel();
@@ -1087,16 +1077,8 @@ async function start(): Promise<void> {
             text: "reloaded",
             type: "update",
           }, mission.waves.reloadedMessageDurationSec * 1_000);
-          combatFrame = combat.getFrame(sim.snapshot);
-          sim.setPayloadMassKg(getStoresMassKg(aircraft, {
-            missileCount: combatFrame.ammo - (combatFrame.sidewinderAmmo ?? 0),
-            sidewinderCount: combatFrame.sidewinderAmmo,
-            flareCount: combatFrame.flares,
-            gunRounds: combatFrame.gunAmmo,
-          }));
-          sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(
-            externalPylons, (combatFrame.externalMissileAmmo ?? 0) + (combatFrame.externalSidewinderAmmo ?? 0)
-          ));
+          sim.setPayloadMassKg(combat.getPayloadMassKg(aircraft));
+          sim.setPayloadDragAreaM2(combat.getPayloadDragAreaM2());
         }
         pendingMissileFire = false;
         pendingGunFire = false;

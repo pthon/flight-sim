@@ -415,10 +415,14 @@ test("F-22 gun cadence and mixed stores mass track firing and resupply", async (
   const frame = combat.getFrame(snapshot);
   expect(frame.gunAmmo).toBe(380);
   expect(getStoresMassKg(config, { ...loadout, gunRounds: frame.gunAmmo })).toBeCloseTo(fullMass - 26);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass - 26);
+  step(combat, snapshot, BTN_FLARE_DROP);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass - 26 - config.flares.massKg);
   step(combat, snapshot, BTN_GUN_FIRE, 600);
   expect(combat.getFrame(snapshot).gunAmmo).toBe(0);
   combat.resupply();
   expect(combat.getFrame(snapshot).gunAmmo).toBe(480);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass);
 });
 
 test("F-22 beast mode fires external AIM-120s first and resupplies all stores", async () => {
@@ -475,6 +479,7 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   combat.reset(snapshot, true, stealth);
   expect(combat.getFrame(snapshot).ammo).toBe(6);
   expect(getExternalStoresDragAreaM2(0, 0)).toBe(0);
+  expect(combat.getPayloadDragAreaM2()).toBe(0);
   const beast = {
     ...stealth, missileCount: 10, externalMissileCount: 4, sidewinderCount: 2,
     externalSidewinderCount: 2, externalMountAircraft: "f35c" as const,
@@ -482,6 +487,8 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   const fullMass = getStoresMassKg(config, beast);
   expect(fullMass - getStoresMassKg(config, stealth)).toBeCloseTo(4 * 152 + 2 * 85.3);
   combat.reset(snapshot, true, beast);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass);
+  expect(combat.getPayloadDragAreaM2()).toBeCloseTo(getExternalStoresDragAreaM2(6, 6));
   step(combat, snapshot, 0, 970);
   const enemy = combat["enemies"][0];
   enemy.x = snapshot[0];
@@ -499,6 +506,8 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   expect(frame.ammo).toBe(11);
   expect(frame.externalSidewinderAmmo).toBe(1);
   expect(frame.externalMissileAmmo).toBe(4);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass - 85.3);
+  expect(combat.getPayloadDragAreaM2()).toBeCloseTo(getExternalStoresDragAreaM2(6, 5));
   expect(getStoresMassKg(config, {
     missileCount: frame.ammo - (frame.sidewinderAmmo ?? 0),
     sidewinderCount: frame.sidewinderAmmo, flareCount: frame.flares,
@@ -518,6 +527,8 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   expect(frame.externalMissileAmmo).toBe(0);
   expect(frame.externalSidewinderAmmo).toBe(0);
   expect(getExternalStoresDragAreaM2(6, 0)).toBeGreaterThan(0);
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass - 2 * 85.3 - 4 * 152);
+  expect(combat.getPayloadDragAreaM2()).toBeCloseTo(getExternalStoresDragAreaM2(6, 0));
   combat["firePlayerMissile"](snapshot);
   expect(combat["missiles"].at(-1)!.deploying).toBe(true);
   combat.resupply();
@@ -527,6 +538,11 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   expect(frame.externalSidewinderAmmo).toBe(2);
   expect(getExternalStoresDragAreaM2(6, frame.externalMissileAmmo! + frame.externalSidewinderAmmo!))
     .toBeCloseTo(getExternalStoresDragAreaM2(6, 6));
+  expect(combat.getPayloadMassKg(config)).toBeCloseTo(fullMass);
+  expect(combat.getPayloadDragAreaM2()).toBeCloseTo(getExternalStoresDragAreaM2(6, 6));
+  combat.reset(snapshot, false, beast);
+  expect(combat.getPayloadMassKg(config)).toBe(0);
+  expect(combat.getPayloadDragAreaM2()).toBe(0);
 });
 
 test("fired gun rounds reduce payload mass and resupply restores it", async () => {
