@@ -75,6 +75,8 @@ The GitHub Actions workflow deploys the site to GitHub Pages on pushes to `main`
 
 Use **View: Rear / Front** to switch the chase camera side. **Sound: On / Off** enables or disables all audio. **Radio: On / Off** independently controls the mission voice cues and background radio chatter, and is enabled by default. Radio chatter starts five seconds after the startup voice cues finish, then pauses for 20 seconds between plays. The F-22 and F-35C share a continuous engine sound; the F-22 plays a startup cue before the loop. A throttle reduction plays one engine power-down cue at 70% of its previous level; after reducing throttle to 10% or lower, increasing it restarts the engine sound. Audio playback starts on the first user interaction when required by browser autoplay policies. **Audio assets and playback settings** are centralized in the sound registry and audio manager. The **Mix** slider sets the balance from sound-only at 0, evenly split at 5, to music-only at 10; it defaults to 6. The tracks in `public/soundtracks/` play sequentially in an endless loop.
 
+The Graphics menu's **Follow aircraft orientation** is on by default, keeping the chase view aligned with the aircraft through turns and rolls. Turn it off for the legacy world-up, smoothly following camera. Near the ground the camera stays above the surface in either mode.
+
 On supported browsers, system and hardware media controls can play, pause, or skip soundtrack tracks. They do not override the Sound setting.
 
 Use the aircraft selector to switch between presets. This is an early prototype: its aerodynamic and aircraft models are deliberately approximate and are not intended for real-world flight training.

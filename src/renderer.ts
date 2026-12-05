@@ -63,6 +63,35 @@ export function applyFreeViewOrbit(
     .applyQuaternion(aircraftOrientation);
 }
 
+export function updateChaseCamera(
+  camera: THREE.Camera,
+  aircraftPosition: THREE.Vector3,
+  aircraftOrientation: THREE.Quaternion,
+  offset: THREE.Vector3,
+  lookTarget: THREE.Vector3,
+  orbitRotation: THREE.Quaternion,
+  inverseOrientation: THREE.Quaternion,
+  cameraSide: number,
+  followOrientation: boolean,
+  followAlpha: number,
+  freeView?: ControlFrame["freeView"]
+): void {
+  camera.up.set(0, 1, 0);
+  if (followOrientation) camera.up.applyQuaternion(aircraftOrientation);
+  if (freeView?.active) {
+    applyFreeViewOrbit(
+      offset, lookTarget, camera.up, aircraftOrientation,
+      orbitRotation, inverseOrientation, cameraSide, freeView.yaw, freeView.pitch
+    );
+  }
+  offset.applyQuaternion(aircraftOrientation).add(aircraftPosition);
+  offset.y = Math.max(offset.y, 1.5);
+  if (followOrientation) camera.position.copy(offset);
+  else camera.position.lerp(offset, followAlpha);
+  lookTarget.applyQuaternion(aircraftOrientation).add(aircraftPosition);
+  camera.lookAt(lookTarget);
+}
+
 export function gunAimWorldPoint(
   aircraftPosition: THREE.Vector3,
   aircraftOrientation: THREE.Quaternion,
@@ -211,10 +240,10 @@ export class FlightRenderer {
   private tmpOrbitQuat = new THREE.Quaternion();
   private tmpInverseQuat = new THREE.Quaternion();
   private tmpOffset = new THREE.Vector3();
-  private tmpDesiredPos = new THREE.Vector3();
   private tmpLookTarget = new THREE.Vector3();
   private configs: Record<AircraftPresetId, AircraftConfig>;
   private view: "rear" | "front" = "rear";
+  private followAircraftOrientation = true;
   private resolutionScale = 1;
   private antialias = true;
   private readonly setWaterReflections: (enabled: boolean) => void;
@@ -488,6 +517,10 @@ export class FlightRenderer {
     return this.view;
   }
 
+  public setFollowAircraftOrientation(enabled: boolean): void {
+    this.followAircraftOrientation = enabled;
+  }
+
   public getGunAimPoint(): { x: number; y: number } | null {
     return projectGunAim(this.camera, this.rig.root.position, this.rig.root.quaternion);
   }
@@ -542,27 +575,18 @@ export class FlightRenderer {
     const cameraHeight = this.rig.cameraHeight * (this.crashed ? 1.8 : 1);
     const cameraDistance = this.rig.cameraDistance * (this.crashed ? 3 : 1);
     this.tmpOffset.set(0, cameraHeight, cameraDistance * cameraSide);
-    this.camera.up.set(0, 1, 0);
     if (combat && combat.gunCapacity > 0 && cameraSide === 1 && !this.crashed) {
       this.tmpLookTarget.set(0, 0, -GUN_AIM_DISTANCE);
     } else {
       this.tmpLookTarget.set(0, 1, this.crashed ? 0 : -25 * cameraSide);
     }
-    if (freeView?.active) {
-      applyFreeViewOrbit(
-        this.tmpOffset, this.tmpLookTarget, this.camera.up, this.tmpQuat,
-        this.tmpOrbitQuat, this.tmpInverseQuat, cameraSide, freeView.yaw, freeView.pitch
-      );
-    }
-    this.tmpOffset.applyQuaternion(this.tmpQuat);
-    this.tmpDesiredPos.set(x, y, z).add(this.tmpOffset);
-    if (this.tmpDesiredPos.y < 1.5) this.tmpDesiredPos.y = 1.5;
-
     // Exponential damping keeps camera follow consistent across frame rates; 15/s matches ~0.22 at 60 FPS.
     const cameraFollowAlpha = 1 - Math.exp(-15 * frameDelta);
-    this.camera.position.lerp(this.tmpDesiredPos, cameraFollowAlpha);
-    this.tmpLookTarget.applyQuaternion(this.tmpQuat).add(this.rig.root.position);
-    this.camera.lookAt(this.tmpLookTarget);
+    updateChaseCamera(
+      this.camera, this.rig.root.position, this.tmpQuat, this.tmpOffset, this.tmpLookTarget,
+      this.tmpOrbitQuat, this.tmpInverseQuat, cameraSide, this.followAircraftOrientation,
+      cameraFollowAlpha, freeView
+    );
 
     const target = this.sunLight.target.position;
     target.set(x, y, z);
