@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  createMousePointerLock, getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick,
+  createMousePointerLock, getPitchInput, getYawInput, installFlightShortcuts, isBrowserShortcut, KeyboardStick,
   PendingStepInput, type ControlFrame,
 } from "../src/input";
 import {
@@ -39,6 +39,60 @@ test("pitch keys use inverted-Y directions", () => {
   expect(getPitchInput(pitchUpKeys)).toBe(-1);
   expect(getPitchInput(pitchDownKeys)).toBe(1);
   expect(getPitchInput(new Set())).toBe(0);
+});
+
+test("Enter restarts an ended flight without interfering with buttons or links", () => {
+  const names = ["window", "HTMLElement", "HTMLInputElement", "HTMLSelectElement",
+    "HTMLTextAreaElement", "HTMLButtonElement", "HTMLAnchorElement"] as const;
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  class ElementStub { isContentEditable = false; }
+  class ButtonStub extends ElementStub {}
+  class AnchorStub extends ElementStub {}
+  const handlers = new Map<string, (event: KeyboardEvent) => void>();
+  const globals = {
+    window: { addEventListener: (name: string, handler: (event: KeyboardEvent) => void) => handlers.set(name, handler) },
+    HTMLElement: ElementStub, HTMLInputElement: class extends ElementStub {},
+    HTMLSelectElement: class extends ElementStub {}, HTMLTextAreaElement: class extends ElementStub {},
+    HTMLButtonElement: ButtonStub, HTMLAnchorElement: AnchorStub,
+  };
+  for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, value: globals[name] });
+  let ended = false;
+  let restarts = 0;
+  let pauses = 0;
+  try {
+    installFlightShortcuts({
+      isFlightEnded: () => ended,
+      restart: () => { restarts++; },
+      pause: () => { pauses++; },
+      help: () => {},
+      blur: () => {},
+    });
+    const key = (key: string, target: EventTarget | null = null) => {
+      let prevented = false;
+      handlers.get("keydown")?.({
+        key, code: key === "p" ? "KeyP" : key, target, repeat: false,
+        ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+        preventDefault() { prevented = true; },
+      } as KeyboardEvent);
+      return prevented;
+    };
+    expect(key("Enter")).toBe(false);
+    key("p");
+    expect(pauses).toBe(1);
+    ended = true;
+    expect(key("Enter")).toBe(true);
+    expect(restarts).toBe(1);
+    key("p");
+    expect(pauses).toBe(1);
+    key("Enter", new ButtonStub() as unknown as EventTarget);
+    key("Enter", new AnchorStub() as unknown as EventTarget);
+    expect(restarts).toBe(1);
+  } finally {
+    names.forEach((name, i) => {
+      if (saved[i]) Object.defineProperty(globalThis, name, saved[i]!);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
 });
 
 test("Page Up and Page Down control yaw like Q and E", () => {

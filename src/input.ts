@@ -88,7 +88,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function installFlightShortcuts(handlers: {
-  isCrashed: () => boolean;
+  isFlightEnded: () => boolean;
   restart: () => void;
   pause: () => void;
   help: () => void;
@@ -96,13 +96,13 @@ export function installFlightShortcuts(handlers: {
 }): void {
   window.addEventListener("keydown", (event) => {
     const target = event.target;
-    if (event.repeat || (event.ctrlKey && (handlers.isCrashed() || !isFlightControlShortcut(event))) ||
+    if (event.repeat || (event.ctrlKey && (handlers.isFlightEnded() || !isFlightControlShortcut(event))) ||
         event.altKey || event.metaKey || isEditableTarget(target)) return;
-    if (event.key === "Enter" && handlers.isCrashed() && !event.shiftKey &&
+    if (event.key === "Enter" && handlers.isFlightEnded() && !event.shiftKey &&
         !(target instanceof HTMLButtonElement) && !(target instanceof HTMLAnchorElement)) {
       event.preventDefault();
       handlers.restart();
-    } else if (event.code === "KeyP" && !handlers.isCrashed()) {
+    } else if (event.code === "KeyP" && !handlers.isFlightEnded()) {
       handlers.pause();
     } else if (event.code === "KeyH") {
       handlers.help();

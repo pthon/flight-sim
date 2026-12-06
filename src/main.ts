@@ -51,7 +51,8 @@ type LanState =
   | { kind: "waiting-connection"; link: LanFlightLink }
   | { kind: "connected"; link: LanFlightLink };
 
-type FlightState = { kind: "flying" } | { kind: "paused"; since: number } | { kind: "crashed" };
+type FlightState = { kind: "flying" } | { kind: "paused"; since: number } |
+  { kind: "crashed" } | { kind: "completed" };
 
 const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35c";
 
@@ -123,6 +124,7 @@ const statusEl = document.getElementById("status") as HTMLDivElement;
 const pauseIndicator = document.getElementById("pause-indicator") as HTMLDivElement;
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
+const crashOverlayTitle = crashOverlay.querySelector("strong") as HTMLElement;
 let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
@@ -337,7 +339,7 @@ async function start(): Promise<void> {
   let audioEnabled = true;
   let radioEnabled = true;
   let flightState: FlightState = { kind: "flying" };
-  const isCrashed = () => flightState.kind === "crashed";
+  const isFlightEnded = () => flightState.kind === "crashed" || flightState.kind === "completed";
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
 
@@ -569,10 +571,11 @@ async function start(): Promise<void> {
     combatAudio.setIncoming(false);
     combatAudio.setGunFiring(false);
     flight.reset();
-    if (flightState.kind === "crashed") flightState = { kind: "flying" };
+    if (isFlightEnded()) flightState = { kind: "flying" };
     setFlightUnloadGuard(true);
     renderer.resetCrash();
     crashOverlay.classList.remove("active");
+    crashOverlay.classList.remove("completed");
     crashOverlay.setAttribute("aria-hidden", "true");
     crashRestartBtn.tabIndex = -1;
     hudCanvas.style.visibility = "";
@@ -583,13 +586,17 @@ async function start(): Promise<void> {
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
 
-  function triggerCrash(): void {
-    if (isCrashed()) return;
-    flightState = { kind: "crashed" };
+  function showFlightEnd(kind: "crashed" | "completed"): void {
+    if (isFlightEnded()) return;
+    flightState = { kind };
     cancelTouchGun();
     setFlightUnloadGuard(false);
-    renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
-    explosionAudio.play();
+    if (kind === "crashed") {
+      renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
+      explosionAudio.play();
+    }
+    crashOverlayTitle.textContent = kind === "crashed" ? "WASTED" : "MISSION COMPLETE";
+    crashOverlay.classList.toggle("completed", kind === "completed");
     crashOverlay.classList.add("active");
     crashOverlay.setAttribute("aria-hidden", "false");
     crashRestartBtn.tabIndex = 0;
@@ -610,7 +617,7 @@ async function start(): Promise<void> {
       stick: touchStickEl,
       throttle: touchThrottleEl,
     },
-    () => !isCrashed(),
+    () => !isFlightEnded(),
     () => (currentLoadout().gunRounds ?? 0) > 0,
     showError
   );
@@ -852,7 +859,7 @@ async function start(): Promise<void> {
   });
 
   installFlightShortcuts({
-    isCrashed,
+    isFlightEnded,
     restart: resetFlight,
     pause: () => {
         if (flightState.kind !== "paused") {
@@ -1039,7 +1046,7 @@ async function start(): Promise<void> {
   resetBtn.addEventListener("click", resetFlight);
   crashOverlay.addEventListener("click", (event) => {
     if (event.target instanceof HTMLAnchorElement) return;
-    if (isCrashed()) resetFlight();
+    if (isFlightEnded()) resetFlight();
   });
 
   viewBtn.addEventListener("click", () => {
@@ -1060,7 +1067,7 @@ async function start(): Promise<void> {
     missionAudio.setEnabled(audioEnabled && radioEnabled);
     radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
     void aircraftAudio
-      .setEnabled(audioEnabled && !isCrashed())
+      .setEnabled(audioEnabled && !isFlightEnded())
       .catch(showError);
     void soundtrackAudio.setEnabled(audioEnabled).catch(showError);
   }
@@ -1077,7 +1084,7 @@ async function start(): Promise<void> {
   mobileFireBtn.addEventListener("click", () => stick.requestMissileFire());
   mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
   mobileTargetBtn.addEventListener("click", () => {
-    if (!isCrashed()) stick.requestTargetCycle();
+    if (!isFlightEnded()) stick.requestTargetCycle();
   });
 
   audioMixEl.addEventListener("input", () => {
@@ -1110,7 +1117,7 @@ async function start(): Promise<void> {
     const ctrl = stick.sample(rawDt);
     pendingInput.add(ctrl);
     while (accumulator >= fixedDt) {
-      if (!isCrashed()) {
+      if (!isFlightEnded()) {
         const combatButtons = stick.consumeTargetCycle(pendingInput.consume(ctrl));
         const aircraft = configs[currentPreset()];
         flight.step(fixedDt, ctrl, ctrl.buttons, combatButtons, ctrl.throttle, aircraft);
@@ -1121,18 +1128,18 @@ async function start(): Promise<void> {
             type: "update",
           }, mission.waves.reloadedMessageDurationSec * 1_000);
         }
-        if (flight.crashed) triggerCrash();
+        if (flight.crashed) showFlightEnd("crashed");
       }
       accumulator -= fixedDt;
     }
-    if (isCrashed()) {
+    if (isFlightEnded()) {
       pendingInput.clear();
       stick.resetTargetCycles();
     }
 
     const combatFrame = combat.getFrame(sim.snapshot, combatFrameBuffer);
     combatAudio.setGunFiring(
-      !isCrashed() && combatFrame.gunCapacity > 0 &&
+      !isFlightEnded() && combatFrame.gunCapacity > 0 &&
       (((ctrl.mouseGunHeld || ctrl.touchGunHeld) && combatFrame.gunAmmo > 0) ||
         combatFrame.gunShotCount > previousCombatAudioFrame.gunShotCount)
     );
@@ -1147,13 +1154,13 @@ async function start(): Promise<void> {
         !combatFrame.missionComplete && !combatFrame.carrierBattle.failed) {
       showMissionMessage({ text: "enemy carrier sunk: return to friendly carrier", type: "update" }, 8_000);
     }
-    if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {
-      showMissionMessage({ text: "mission accomplished", type: "complete" });
+    if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete && !isFlightEnded()) {
+      showFlightEnd("completed");
     }
     if (!previousCombatAudioFrame.carrierBattle?.failed && combatFrame.carrierBattle?.failed) {
       showMissionMessage({ text: "mission failed: carrier lost", type: "complete" });
     }
-    if (!isCrashed()) {
+    if (!isFlightEnded()) {
       combatAudio.updateEnemyFlybys(combatFrame.enemies, sim.snapshot);
       if (
         combatFrame.lockProgress >= 1 &&
@@ -1183,8 +1190,8 @@ async function start(): Promise<void> {
     previousCombatAudioFrame = combatFrame;
     combatFrameBuffer = spareCombatFrameBuffer;
     spareCombatFrameBuffer = combatFrame;
-    combatAudio.setIncoming(!isCrashed() && combatFrame.nearestThreatDistM !== null);
-    if (!isCrashed()) renderer.advanceSceneClock(rawDt, timerate);
+    combatAudio.setIncoming(!isFlightEnded() && combatFrame.nearestThreatDistM !== null);
+    if (!isFlightEnded()) renderer.advanceSceneClock(rawDt, timerate);
     sceneRefreshAccumulator += rawDt;
     if (sceneRefreshAccumulator >= sceneUpdateInterval) {
       sceneRefreshAccumulator %= sceneUpdateInterval;
@@ -1197,8 +1204,8 @@ async function start(): Promise<void> {
       ctrl.yaw,
       rawDt,
       ctrl.freeView,
-      isCrashed() ? sim.snapshot : previous,
-      isCrashed() ? 1 : accumulator / fixedDt,
+      isFlightEnded() ? sim.snapshot : previous,
+      isFlightEnded() ? 1 : accumulator / fixedDt,
       combatFrame,
       ctrl.rearView
     );
@@ -1206,7 +1213,7 @@ async function start(): Promise<void> {
       const fps = fpsCounter.recordFrame(now);
       if (fps !== undefined) fpsIndicator.value = `FPS ${fps}`;
     }
-    if (!isCrashed()) {
+    if (!isFlightEnded()) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];
       const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;
