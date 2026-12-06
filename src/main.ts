@@ -66,7 +66,7 @@ const sceneUpdateIntervalInput = document.getElementById("scene-update-interval"
 const renderResolutionEl = document.getElementById("render-resolution") as HTMLSelectElement;
 const antialiasBtn = document.getElementById("antialias-btn") as HTMLButtonElement;
 const waterReflectionsBtn = document.getElementById("water-reflections-btn") as HTMLButtonElement;
-const cameraOrientationBtn = document.getElementById("camera-orientation-btn") as HTMLButtonElement;
+const cameraModeEl = document.getElementById("camera-mode") as HTMLSelectElement;
 const explosionStyleToggle = document.getElementById("explosion-style") as HTMLInputElement;
 const enemyExplosionLightingBtn = document.getElementById("enemy-explosion-lighting-btn") as HTMLButtonElement;
 const fpsBtn = document.getElementById("fps-btn") as HTMLButtonElement;
@@ -676,12 +676,13 @@ async function start(): Promise<void> {
     waterReflectionsBtn.textContent = `Water reflections: ${waterReflections ? "On" : "Off"}`;
     waterReflectionsBtn.setAttribute("aria-pressed", String(waterReflections));
   });
-  let followAircraftOrientation = true;
-  cameraOrientationBtn.addEventListener("click", () => {
-    followAircraftOrientation = !followAircraftOrientation;
-    renderer.setFollowAircraftOrientation(followAircraftOrientation);
-    cameraOrientationBtn.textContent = `Follow aircraft orientation: ${followAircraftOrientation ? "On" : "Off"}`;
-    cameraOrientationBtn.setAttribute("aria-pressed", String(followAircraftOrientation));
+  cameraModeEl.addEventListener("change", () => {
+    const mode = cameraModeEl.value;
+    if (mode === "aircraft" || mode === "horizon" || mode === "flight-path" || mode === "flight-path-aircraft") {
+      renderer.setCameraMode(mode);
+    } else {
+      showError(new RangeError(`Unknown camera alignment: ${mode}`));
+    }
   });
   explosionStyleToggle.addEventListener("change", () => {
     renderer.setExplosionStyle(explosionStyleToggle.checked ? "realistic" : "arcade");
