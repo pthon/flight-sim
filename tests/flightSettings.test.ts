@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import {
   getCombatLoadout, parseAircraftPreset, parseBoundedNumber, parseLoadoutMode,
@@ -25,7 +26,7 @@ test("numeric boundary parsing rejects empty, non-finite and out-of-range values
 
 test("loadout calculation depends on the parsed mode rather than the DOM", async () => {
   const config: AircraftConfig = {
-    ...await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json(),
+    ...getAircraftConfig("f35c", new URL("http://localhost/")),
     modelUrl: "model.glb",
   };
   const stealth = getCombatLoadout(config, "stealth");

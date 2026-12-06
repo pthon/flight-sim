@@ -18,7 +18,7 @@ Near Mach 1, a soft condensation collar appears around the aircraft; hard turns 
 
 The Graphics menu offers 100%, 75%, and 50% render resolution, plus toggles for antialiasing and water reflections. Lower resolution or disabling these effects can improve performance; the HUD stays at full resolution. Changes apply during flight. Turning off reflections keeps animated water but removes the extra reflection render. The explosion switch chooses between the default realistic particle animation and the original arcade animation for enemy explosions and player crashes. Enemy explosion lighting is off by default to avoid shader-compilation stalls; turn it on to restore illumination of nearby objects. The optional FPS counter is off by default and displays the rendered frame rate in the upper-right corner, averaged over one second; it shows `--` while paused or waiting for a sample.
 
-Aircraft models and their matching JSON flight/visual configuration live together in [`public/models/`](./public/models/). The app fetches the small JSON configurations at startup, then loads an aircraft GLB only when that aircraft is selected and the carrier GLB only when the carrier map is selected. Loaded models are reused for later selections in the same session.
+Typed flight and visual specifications live in [`src/aircraft/`](./src/aircraft/); GLB assets remain in [`public/models/`](./public/models/) and [`public/sidewinder/`](./public/sidewinder/). Specifications are bundled with the application, while an aircraft GLB loads only when selected and the carrier GLB only when the carrier map is selected. Loaded models are reused for later selections in the same session.
 
 ## Requirements
 

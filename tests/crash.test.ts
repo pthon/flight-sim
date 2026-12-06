@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { CrashDetector, type CollisionWorld } from "../src/crash";
@@ -83,7 +84,7 @@ test("plain quaternion touchdown checks match YXZ pitch and bank at arbitrary at
 });
 
 test("negative terrain does not get clamped to sea level", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "ground");
   sim["s0"][1] = -9;
   sim["s0"][4] = -30;
@@ -92,7 +93,7 @@ test("negative terrain does not get clamped to sea level", async () => {
 });
 
 test("touchdown uses velocity before the simulator clamps ground contact", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "ground");
   const world: CollisionWorld = {
     groundHeight: () => 0,

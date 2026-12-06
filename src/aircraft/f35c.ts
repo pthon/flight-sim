@@ -1,0 +1,32 @@
+import type { AircraftSpecification } from "../aircraftConfig";
+
+export const f35c = {
+  id: "f35c",
+  displayName: "F-35C Lightning II",
+  gameplay: { role: "fighter", launchSites: ["runway", "carrier"] },
+  modelFile: "F35A Lightning II CAS/f-35a_lightning_ii_cas_2__usaf_warno_mod.glb",
+  targetMaxDimensionMeters: 15.7,
+  yawOffsetRad: 1.5707963267948966,
+  missiles: { modelFile: "Missile_AIM_120_AMRAAM/aim-120_amraam_missile.glb", count: 6, massKg: 152 },
+  sidewinders: { modelFile: "sidewinder/aim-9b_sidewinder.glb", count: 2, massKg: 85.3 },
+  flares: { count: 6, massKg: 0.45 },
+  exhaust: { z: 9.1, y: -1, spacingX: 0, count: 1 },
+  physics: {
+    emptyMassKg: 15686,
+    fuelCapacityKg: 8958,
+    fuelFlowKgPerHour: { idle: 700, military: 11000, afterburner: 55000 },
+    ixx: 49140,
+    iyy: 173780,
+    izz: 203740,
+    wingAreaM2: 62.06,
+    dryThrustN: 125000,
+    abThrustN: 191000,
+    maxMach: 1.6,
+    maxAoADeg: 50,
+    rollRateDps: 180,
+    hasFbw: true,
+    stallAoADeg: 24,
+    clMax: 1.6,
+    aspectRatio: 2.7,
+  },
+} satisfies AircraftSpecification;

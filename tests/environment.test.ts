@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
@@ -349,7 +350,7 @@ test("carrier travels at 30 knots around a 10 km right-hand circle with moving d
 });
 
 test("catapult aircraft follows the deck and inherits its velocity on launch", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const maps = new MapEnvironmentController(fakeOcean());
   maps["activeMap"] = "carrier";
   maps["carrierDeck"] = new THREE.Box3(
@@ -383,7 +384,7 @@ test("catapult aircraft follows the deck and inherits its velocity on launch", a
 });
 
 test("an immediate catapult launch inherits carrier speed", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const maps = new MapEnvironmentController(fakeOcean());
   maps["activeMap"] = "carrier";
   maps["carrierDeck"] = new THREE.Box3(
@@ -398,7 +399,7 @@ test("an immediate catapult launch inherits carrier speed", async () => {
 });
 
 test("a stationary aircraft on the deck stays with the turning carrier", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const maps = new MapEnvironmentController(fakeOcean());
   maps["activeMap"] = "carrier";
   maps["carrierDeck"] = new THREE.Box3(

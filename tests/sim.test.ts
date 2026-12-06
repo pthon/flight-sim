@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import {
   BTN_THROTTLE_UP,
@@ -9,7 +10,7 @@ import { SIMULATION_FEATURES } from "../src/features";
 import { getExternalStoresDragAreaM2 } from "../src/combat";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "fl100");
   let previousAngle = 0;
   let pitchTravel = 0;
@@ -45,7 +46,7 @@ test("F-22 can complete a loop with afterburner", async () => {
 });
 
 test("start modes initialize altitude, speed, and throttle", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const { physics } = config;
 
   const fl350 = new FlightSim(physics, "fl350").snapshot;
@@ -67,7 +68,7 @@ test("start modes initialize altitude, speed, and throttle", async () => {
 });
 
 test("setAircraft applies the selected start mode on reset", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "fl350");
 
   sim.setAircraft(config.physics, "ground");
@@ -78,7 +79,7 @@ test("setAircraft applies the selected start mode on reset", async () => {
 });
 
 test("ground start uses the selected map position and deck height", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
 
   sim.setAircraft(config.physics, "ground", { x: 12, z: 85, groundHeight: 27 });
@@ -90,7 +91,7 @@ test("ground start uses the selected map position and deck height", async () => 
 });
 
 test("carrier catapult holds the aircraft until throttle exceeds 90 percent", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "ground");
   const start = { x: 5, z: 20, groundHeight: 12, headingRad: 0 };
   sim.setAircraft(config.physics, "ground", start);
@@ -134,7 +135,7 @@ test("carrier catapult holds the aircraft until throttle exceeds 90 percent", as
 });
 
 test("direct throttle input overrides incremental keyboard throttle", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
 
   sim.step(1 / 120, BTN_THROTTLE_UP, { pitch: 0, roll: 0, yaw: 0 }, 0, 0.63);
@@ -143,7 +144,7 @@ test("direct throttle input overrides incremental keyboard throttle", async () =
 });
 
 test("negative throttle deploys airbrakes without producing reverse thrust", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
   const derivative = new Float64Array(13);
 
@@ -165,7 +166,7 @@ test("negative throttle deploys airbrakes without producing reverse thrust", asy
 });
 
 test("afterburner thrust stages above military power and greatly increases fuel flow", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "fl100");
   const derivative = new Float64Array(13);
   const forwardAcceleration = (throttle: number) => {
@@ -192,7 +193,7 @@ test("afterburner thrust stages above military power and greatly increases fuel 
 });
 
 test("lift peaks continuously at the configured stall angle and post-stall drag rises", async () => {
-  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const config = getAircraftConfig("b52", new URL("http://localhost/"));
   const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");
   const coefficients = (degrees: number) => sim["aeroCoefficients"](degrees * Math.PI / 180, 0.3);
   const peak = coefficients(15);
@@ -207,7 +208,7 @@ test("lift peaks continuously at the configured stall angle and post-stall drag 
 });
 
 test("stall status, lift-based G, and recovery follow the actual angle of attack", async () => {
-  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const config = getAircraftConfig("b52", new URL("http://localhost/"));
   const sim = new FlightSim({ ...config.physics, stallAoADeg: 15, clMax: 1.5 }, "fl100");
   const state = sim["s0"];
   const setAngle = (degrees: number) => {
@@ -235,7 +236,7 @@ test("stall status, lift-based G, and recovery follow the actual angle of attack
 });
 
 test("airborne spawn uses 1.25 times the physical stall speed when necessary", async () => {
-  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const config = getAircraftConfig("b52", new URL("http://localhost/"));
   const physics = { ...config.physics, maxMach: 0.01, clMax: 1.5 };
   const sim = new FlightSim(physics, "fl100");
   const altitude = 10_000 * 0.3048;
@@ -249,7 +250,7 @@ test("airborne spawn uses 1.25 times the physical stall speed when necessary", a
 });
 
 test("fuel burn reduces aircraft mass and empty tanks remove engine thrust", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
   const initialFuel = sim.remainingFuelKg;
   const initialMass = sim.currentMassKg;
@@ -270,7 +271,7 @@ test("fuel burn reduces aircraft mass and empty tanks remove engine thrust", asy
 });
 
 test("unlimited fuel refills, survives aircraft reset, and resumes burning when disabled", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
   const advance = () => {
     for (let i = 0; i < 120; i++) {
@@ -290,7 +291,7 @@ test("unlimited fuel refills, survives aircraft reset, and resumes burning when 
 });
 
 test("payload mass contributes to aircraft weight and decreases when stores are released", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics);
   const baseMass = sim.currentMassKg;
 
@@ -303,7 +304,7 @@ test("payload mass contributes to aircraft weight and decreases when stores are 
 });
 
 test("external stores add speed-dependent drag, retaining pylon drag after release", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "fl100");
   const state = sim["s0"];
   const derivative = new Float64Array(13);
@@ -333,7 +334,7 @@ test("external stores add speed-dependent drag, retaining pylon drag after relea
 });
 
 test("post-stall flight produces less upward force and more drag at the same speed", async () => {
-  const config = await Bun.file(new URL("../public/models/b52.json", import.meta.url)).json();
+  const config = getAircraftConfig("b52", new URL("http://localhost/"));
   const sim = new FlightSim({ ...config.physics, stallAoADeg: 15 }, "fl100");
   sim["throttleEff"] = 0;
   const state = sim["s0"];
@@ -354,7 +355,7 @@ test("post-stall flight produces less upward force and more drag at the same spe
 });
 
 test("body rates rotate about the pitch, yaw, and roll axes", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "fl100");
   const state = sim["s0"];
   const derivative = new Float64Array(13);

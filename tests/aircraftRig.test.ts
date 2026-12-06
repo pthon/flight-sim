@@ -1,9 +1,10 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { AircraftRig } from "../src/aircraftRig";
 
 test("an older load cannot replace a newer request for the same aircraft", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   delete config.missiles;
   delete config.sidewinders;
   const rig = new AircraftRig();
@@ -27,7 +28,7 @@ test("an older load cannot replace a newer request for the same aircraft", async
 });
 
 test("vapor anchors use model-local bounds or named wingtips after moving the aircraft", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   delete config.missiles;
   const rig = new AircraftRig();
   const model = new THREE.Group();
@@ -50,7 +51,7 @@ test("vapor anchors use model-local bounds or named wingtips after moving the ai
 });
 
 test("fallback vapor anchors follow swept wing geometry instead of the fuselage center", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   delete config.missiles;
   const rig = new AircraftRig();
   const model = new THREE.Group();
@@ -72,7 +73,7 @@ test("fallback vapor anchors follow swept wing geometry instead of the fuselage 
 });
 
 test("F-22 stores are hidden inside the main and side bays", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   config.missiles.modelUrl = "amraam.glb";
   config.sidewinders.modelUrl = "sidewinder.glb";
   const rig = new AircraftRig();
@@ -106,7 +107,7 @@ test("F-22 stores are hidden inside the main and side bays", async () => {
 });
 
 test("F-35C hides internal missiles and tracks both kinds of external stores", async () => {
-  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
   config.missiles.modelUrl = "amraam.glb";
   config.sidewinders.modelUrl = "sidewinder.glb";
   const rig = new AircraftRig();
@@ -141,7 +142,7 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
 });
 
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const rig = new AircraftRig();
   rig["rebuildPlumes"](config);
   const dryCone = rig["plumeCores"][0];
@@ -177,7 +178,7 @@ test("F-22 exhaust cones retain their afterburner-only appearance", async () => 
 });
 
 test("F-35 exhaust ramps orange before adding blue, with independent flicker", async () => {
-  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
   const rig = new AircraftRig();
   rig["rebuildPlumes"](config);
   const outerCone = rig["plumes"][0];

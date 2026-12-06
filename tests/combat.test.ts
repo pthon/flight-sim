@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import { CombatSystem, createCombatFrameBuffer, GUN_PROJECTILE_MASS_KG, getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
 import {
@@ -352,7 +353,7 @@ test("F-35C arcade gun fires at its configured cadence, exhausts ammunition, and
 });
 
 test("F-22 selects missiles by range, deploys from the bays, and restores both types", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
   snapshot[1] = 10000;
@@ -418,7 +419,7 @@ test("F-22 selects missiles by range, deploys from the bays, and restores both t
 });
 
 test("F-22 gun cadence and mixed stores mass track firing and resupply", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   snapshot[1] = 10000;
@@ -447,7 +448,7 @@ test("F-22 gun cadence and mixed stores mass track firing and resupply", async (
 });
 
 test("F-22 beast mode fires external AIM-120s first and resupplies all stores", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
   snapshot[1] = 10000;
@@ -492,7 +493,7 @@ test("F-22 beast mode fires external AIM-120s first and resupplies all stores", 
 });
 
 test("F-35C loadouts track internal and external missiles, weight, drag and resupply", async () => {
-  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
   snapshot[1] = 10000;
@@ -567,7 +568,7 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
 });
 
 test("fired gun rounds reduce payload mass and resupply restores it", async () => {
-  const config = await Bun.file(new URL("../public/models/f35c.json", import.meta.url)).json();
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
   const loadout = { missileCount: 4, flareCount: 5, gunRounds: 181 };
   const sim = new FlightSim(config.physics, "fl100");
   sim.setAircraft(config.physics, "fl100", undefined, getStoresMassKg(config, loadout));
@@ -677,7 +678,7 @@ test("gun proximity radius is configurable and applies to swept projectile paths
 });
 
 test("F-22 configured gun radius distinguishes hits at 18 meters", async () => {
-  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const combat = new CombatSystem();
   combat.setGunHitRadius(config.gun.hitRadiusM);
   combat["enemies"].push({
@@ -1200,8 +1201,8 @@ test("each flare in a sequence uses the aircraft attitude at release", () => {
 });
 
 test("fighter loadouts provide six flare charges and resupply restores them", async () => {
-  for (const aircraft of ["f22", "f35c"]) {
-    const config = await Bun.file(new URL(`../public/models/${aircraft}.json`, import.meta.url)).json();
+  for (const aircraft of ["f22", "f35c"] as const) {
+    const config = getAircraftConfig(aircraft, new URL("http://localhost/"));
     const combat = new CombatSystem();
     const snapshot = playerSnapshot();
     combat.reset(snapshot, true, { missileCount: 0, flareCount: config.flares.count });

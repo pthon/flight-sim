@@ -1,3 +1,9 @@
+import { b2 } from "./aircraft/b2";
+import { b52 } from "./aircraft/b52";
+import { f22 } from "./aircraft/f22";
+import { f35c } from "./aircraft/f35c";
+import { sr71 } from "./aircraft/sr71";
+
 export const AIRCRAFT_PRESET_IDS = ["f22", "b52", "b2", "f35c", "sr71"] as const;
 
 export type AircraftPresetId = (typeof AIRCRAFT_PRESET_IDS)[number];
@@ -49,7 +55,7 @@ export interface AircraftPhysics {
   aspectRatio?: number;
 }
 
-export interface AircraftConfig {
+export interface AircraftSpecification {
   id: AircraftPresetId;
   displayName: string;
   gameplay: {
@@ -61,13 +67,11 @@ export interface AircraftConfig {
   yawOffsetRad: number;
   missiles?: {
     modelFile: string;
-    modelUrl?: string;
     count: number;
     massKg: number;
   };
   sidewinders?: {
     modelFile: string;
-    modelUrl?: string;
     count: number;
     massKg: number;
   };
@@ -88,8 +92,17 @@ export interface AircraftConfig {
     count: number;
   };
   physics: AircraftPhysics;
-  modelUrl: string;
 }
+
+export interface AircraftConfig extends AircraftSpecification {
+  modelUrl: string;
+  missiles?: NonNullable<AircraftSpecification["missiles"]> & { modelUrl: string };
+  sidewinders?: NonNullable<AircraftSpecification["sidewinders"]> & { modelUrl: string };
+}
+
+const AIRCRAFT_SPECIFICATIONS = {
+  f22, b52, b2, f35c, sr71,
+} satisfies { [Id in AircraftPresetId]: AircraftSpecification & { id: Id } };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -121,7 +134,7 @@ function isModelFilePath(value: unknown): value is string {
   );
 }
 
-function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<AircraftConfig, "modelUrl"> {
+function isAircraftSpecification(value: unknown, id: AircraftPresetId): value is AircraftSpecification {
   if (
     !isRecord(value) ||
     !isRecord(value.gameplay) ||
@@ -220,26 +233,20 @@ function isAircraftConfig(value: unknown, id: AircraftPresetId): value is Omit<A
   );
 }
 
-async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig> {
-  const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
-  const configUrl = new URL(`models/${id}.json`, baseUrl);
-  const response = await fetch(configUrl, { cache: "no-cache" });
-  if (!response.ok) {
-    throw new Error(`Could not load aircraft configuration ${configUrl.pathname}: ${response.status}`);
+export function getAircraftConfig(id: AircraftPresetId, baseUrl: URL): AircraftConfig {
+  const value: AircraftSpecification = structuredClone(AIRCRAFT_SPECIFICATIONS[id]);
+  if (!isAircraftSpecification(value, id)) {
+    throw new Error(`Aircraft specification ${id} is invalid`);
   }
 
-  const value: unknown = await response.json();
-  if (!isAircraftConfig(value, id)) {
-    throw new Error(`Aircraft configuration ${configUrl.pathname} is invalid`);
-  }
-
+  const modelsUrl = new URL("models/", baseUrl);
   return {
     ...value,
-    modelUrl: new URL(value.modelFile, configUrl).href,
+    modelUrl: new URL(value.modelFile, modelsUrl).href,
     missiles: value.missiles
       ? {
           ...value.missiles,
-          modelUrl: new URL(value.missiles.modelFile, configUrl).href,
+          modelUrl: new URL(value.missiles.modelFile, modelsUrl).href,
         }
       : undefined,
     sidewinders: value.sidewinders
@@ -248,13 +255,12 @@ async function loadAircraftConfig(id: AircraftPresetId): Promise<AircraftConfig>
   };
 }
 
-export async function loadAircraftConfigs(): Promise<Record<AircraftPresetId, AircraftConfig>> {
-  const [f22, b52, b2, f35c, sr71] = await Promise.all([
-    loadAircraftConfig("f22"),
-    loadAircraftConfig("b52"),
-    loadAircraftConfig("b2"),
-    loadAircraftConfig("f35c"),
-    loadAircraftConfig("sr71"),
-  ]);
-  return { f22, b52, b2, f35c, sr71 };
+export function getAircraftConfigs(baseUrl: URL): Record<AircraftPresetId, AircraftConfig> {
+  return {
+    f22: getAircraftConfig("f22", baseUrl),
+    b52: getAircraftConfig("b52", baseUrl),
+    b2: getAircraftConfig("b2", baseUrl),
+    f35c: getAircraftConfig("f35c", baseUrl),
+    sr71: getAircraftConfig("sr71", baseUrl),
+  };
 }

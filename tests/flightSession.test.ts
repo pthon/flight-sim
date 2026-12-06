@@ -1,3 +1,4 @@
+import { getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import type { AircraftConfig } from "../src/aircraftConfig";
 import { CombatSystem } from "../src/combat";
@@ -8,7 +9,7 @@ import { FlightSim } from "../src/sim";
 
 test("fixed steps report contact and reset the detector for the next flight", async () => {
   const aircraft: AircraftConfig = {
-    ...await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json(),
+    ...getAircraftConfig("f22", new URL("http://localhost/")),
     modelUrl: "model.glb",
   };
   const sim = new FlightSim(aircraft.physics, "ground");

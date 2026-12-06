@@ -1,4 +1,4 @@
-import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
+import { AIRCRAFT_PRESET_IDS, getAircraftConfigs } from "./aircraftConfig";
 import type { AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
@@ -200,8 +200,8 @@ function setHelpOpen(open: boolean): void {
 }
 
 async function start(): Promise<void> {
-  setStatus("Loading aircraft configuration...");
-  const configs = await loadAircraftConfigs();
+  setStatus("Loading aircraft...");
+  const configs = getAircraftConfigs(new URL(import.meta.env.BASE_URL, document.baseURI));
   let enemiesEnabled = SIMULATION_FEATURES.enableEnemies;
   let guaranteedMissileHits = SIMULATION_FEATURES.guaranteePlayerMissileHits;
 
