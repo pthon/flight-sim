@@ -111,6 +111,7 @@ const mobileGunBtn = document.getElementById("mobile-gun-btn") as HTMLButtonElem
 const mobileFlareBtn = document.getElementById("mobile-flare-btn") as HTMLButtonElement;
 const mobileTargetBtn = document.getElementById("mobile-target-btn") as HTMLButtonElement;
 const mobileFullscreenBtn = document.getElementById("mobile-fullscreen-btn") as HTMLButtonElement;
+const fullscreenBtn = document.getElementById("fullscreen-btn") as HTMLButtonElement;
 const audioMixEl = document.getElementById("audio-mix") as HTMLInputElement;
 const audioMixValueEl = document.getElementById("audio-mix-value") as HTMLOutputElement;
 const touchStickEl = document.getElementById("touch-stick") as HTMLDivElement;
@@ -202,6 +203,81 @@ function setHelpOpen(open: boolean): void {
 
 async function start(): Promise<void> {
   setStatus("Loading aircraft...");
+  const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
+  const fullscreenDocument = document as FullscreenDocument;
+  const fullscreenElement = document.documentElement as FullscreenElement;
+  let mouseControlEnabled = false;
+  let mouseControlReady = false;
+  let defaultDisplayPending = true;
+  let enableDefaultMouse = () => updateMouseControl(true);
+  let onPointerLockLost = () => updateMouseControl(false);
+  const setMousePointerLock = createMousePointerLock(
+    sceneCanvas, () => onPointerLockLost(), showError
+  );
+  function updateMouseControl(enabled: boolean): void {
+    mouseControlEnabled = enabled;
+    mouseControlStatus.hidden = !enabled;
+    mouseControlButton.textContent = `Mouse control: ${enabled ? "On" : "Off"} (M)`;
+    setMousePointerLock(enabled);
+  }
+  function updateFullscreenButton(): void {
+    const active = Boolean(
+      fullscreenDocument.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement
+    );
+    mobileFullscreenBtn.setAttribute("aria-pressed", String(active));
+    mobileFullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+    mobileFullscreenBtn.title = active ? "Exit fullscreen" : "Enter fullscreen";
+    fullscreenBtn.textContent = `Fullscreen: ${active ? "On" : "Off"}`;
+    fullscreenBtn.setAttribute("aria-pressed", String(active));
+  }
+  async function toggleFullscreen(): Promise<void> {
+    if (fullscreenDocument.fullscreenElement || fullscreenDocument.webkitFullscreenElement) {
+      const exitFullscreen = fullscreenDocument.exitFullscreen?.bind(fullscreenDocument) ??
+        fullscreenDocument.webkitExitFullscreen?.bind(fullscreenDocument);
+      if (!exitFullscreen) throw new Error("Exiting fullscreen is not supported by this browser");
+      await exitFullscreen();
+      return;
+    }
+    const requestFullscreen = fullscreenElement.requestFullscreen?.bind(fullscreenElement) ??
+      fullscreenElement.webkitRequestFullscreen?.bind(fullscreenElement);
+    if (!requestFullscreen) throw new Error("Fullscreen is not supported by this browser");
+    await requestFullscreen();
+  }
+  mobileFullscreenBtn.addEventListener("click", () => { void toggleFullscreen().catch(showError); });
+  fullscreenBtn.addEventListener("click", () => { void toggleFullscreen().catch(showError); });
+  document.addEventListener("fullscreenchange", updateFullscreenButton);
+  document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+  updateFullscreenButton();
+
+  function requestDefaultDisplay(event: MouseEvent | PointerEvent | KeyboardEvent): void {
+    if (event instanceof KeyboardEvent) {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+          ["Escape", "Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key) ||
+          (event.target instanceof HTMLElement &&
+            (event.target.isContentEditable || event.target.closest("button, input, select, textarea, a")))) return;
+    }
+    window.removeEventListener("click", requestDefaultDisplay);
+    window.removeEventListener("keydown", requestDefaultDisplay);
+    window.removeEventListener("pointerdown", requestDefaultDisplay);
+    fullscreenBtn.removeEventListener("click", requestDefaultDisplay, true);
+    mobileFullscreenBtn.removeEventListener("click", requestDefaultDisplay, true);
+    defaultDisplayPending = false;
+    const target = event.target instanceof Element ? event.target : null;
+    const mouseToggle = target?.closest("#mouse-control-btn");
+    const mouseKey = event instanceof KeyboardEvent && event.code === "KeyM" && mouseControlReady;
+    // Fullscreen consumes the activation required by pointer lock.
+    if (!isTouchDevice && !mouseControlEnabled && !mouseToggle && !mouseKey) enableDefaultMouse();
+    if (!target?.closest("#fullscreen-btn, #mobile-fullscreen-btn") &&
+        !(fullscreenDocument.fullscreenElement || fullscreenDocument.webkitFullscreenElement)) {
+      void toggleFullscreen().catch(showError);
+    }
+  }
+  window.addEventListener("click", requestDefaultDisplay);
+  window.addEventListener("keydown", requestDefaultDisplay);
+  fullscreenBtn.addEventListener("click", requestDefaultDisplay, true);
+  mobileFullscreenBtn.addEventListener("click", requestDefaultDisplay, true);
+  if (isTouchDevice) window.addEventListener("pointerdown", requestDefaultDisplay);
+
   const configs = getAircraftConfigs(new URL(import.meta.env.BASE_URL, document.baseURI));
   let enemiesEnabled = SIMULATION_FEATURES.enableEnemies;
   let guaranteedMissileHits = SIMULATION_FEATURES.guaranteePlayerMissileHits;
@@ -520,7 +596,6 @@ async function start(): Promise<void> {
     if (lanStatus.textContent !== message) lanStatus.textContent = message;
   }
 
-  const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
   let syncTouchThrottle = (_value: number): void => { };
   let touchGunPointerId: number | undefined;
 
@@ -608,11 +683,7 @@ async function start(): Promise<void> {
   }
   const stick = new KeyboardStick(
     sceneCanvas,
-    (enabled) => {
-      mouseControlStatus.hidden = !enabled;
-      mouseControlButton.textContent = `Mouse control: ${enabled ? "On" : "Off"} (M)`;
-      setMousePointerLock(enabled);
-    },
+    updateMouseControl,
     {
       stick: touchStickEl,
       throttle: touchThrottleEl,
@@ -621,11 +692,15 @@ async function start(): Promise<void> {
     () => (currentLoadout().gunRounds ?? 0) > 0,
     showError
   );
-  const setMousePointerLock = createMousePointerLock(
-    sceneCanvas,
-    () => stick.toggleMouseControl(),
-    showError
-  );
+  onPointerLockLost = () => stick.toggleMouseControl();
+  if (mouseControlEnabled) stick.toggleMouseControl();
+  enableDefaultMouse = () => stick.toggleMouseControl();
+  mouseControlReady = true;
+  if (defaultDisplayPending) {
+    // Let the M shortcut request pointer lock before fullscreen consumes activation.
+    window.removeEventListener("keydown", requestDefaultDisplay);
+    window.addEventListener("keydown", requestDefaultDisplay);
+  }
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
   mobileGunBtn.hidden = (initialLoadout.gunRounds ?? 0) <= 0;
   mobileGunBtn.addEventListener("pointerdown", (event) => {
@@ -813,39 +888,6 @@ async function start(): Promise<void> {
     combat.setGuaranteedPlayerMissileHits(guaranteedMissileHits);
     updateMissileAssistButton();
   });
-
-  const fullscreenDocument = document as FullscreenDocument;
-  const fullscreenElement = document.documentElement as FullscreenElement;
-  function updateFullscreenButton(): void {
-    const active = Boolean(
-      fullscreenDocument.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement
-    );
-    mobileFullscreenBtn.setAttribute("aria-pressed", String(active));
-    mobileFullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
-    mobileFullscreenBtn.title = active ? "Exit fullscreen" : "Enter fullscreen";
-  }
-
-  async function toggleFullscreen(): Promise<void> {
-    if (fullscreenDocument.fullscreenElement || fullscreenDocument.webkitFullscreenElement) {
-      const exitFullscreen = fullscreenDocument.exitFullscreen?.bind(fullscreenDocument) ??
-        fullscreenDocument.webkitExitFullscreen?.bind(fullscreenDocument);
-      if (!exitFullscreen) throw new Error("Exiting fullscreen is not supported by this browser");
-      await exitFullscreen();
-      return;
-    }
-
-    const requestFullscreen = fullscreenElement.requestFullscreen?.bind(fullscreenElement) ??
-      fullscreenElement.webkitRequestFullscreen?.bind(fullscreenElement);
-    if (!requestFullscreen) throw new Error("Fullscreen is not supported by this browser");
-    await requestFullscreen();
-  }
-
-  mobileFullscreenBtn.addEventListener("click", () => {
-    void toggleFullscreen().catch(showError);
-  });
-  document.addEventListener("fullscreenchange", updateFullscreenButton);
-  document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
-  updateFullscreenButton();
 
   mouseControlButton.addEventListener("click", () => stick.toggleMouseControl());
 
