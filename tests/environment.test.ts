@@ -276,6 +276,40 @@ test("carrier radar position follows the active map and loaded deck", () => {
   expect(maps.carrierPosition).toBeUndefined();
 });
 
+test("destroyed enemy carrier tips forward to 80 degrees before slowly sinking and resets", () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  maps["activeMap"] = "carrier";
+  maps["carrierDeck"] = new THREE.Box3(new THREE.Vector3(-35, 10, -150), new THREE.Vector3(35, 12, 150));
+  const target = { x: 200, y: 12, z: -35_000, health: 2 };
+  maps.updateEnemyCarrier(target, 1);
+  const carrier = maps["enemyCarrierGroup"]!;
+  expect(carrier.visible).toBe(true);
+  expect(carrier.position.y).toBeCloseTo(0);
+  maps.updateEnemyCarrier({ ...target, health: 1 }, 1);
+  expect(carrier.rotation.x).toBeCloseTo(0);
+  maps.updateEnemyCarrier({ ...target, health: 0 }, 7.5);
+  expect(carrier.visible).toBe(true);
+  expect(carrier.rotation.x).toBeCloseTo(-40 * Math.PI / 180);
+  expect(carrier.position.y).toBeCloseTo(0);
+  const forward = new THREE.Vector3(0, 0, -1).applyEuler(carrier.rotation);
+  expect(forward.y).toBeLessThan(0);
+  maps.updateEnemyCarrier({ ...target, health: 0 }, 7.5);
+  expect(carrier.rotation.x).toBeCloseTo(-80 * Math.PI / 180);
+  expect(carrier.position.y).toBeCloseTo(0);
+  maps.updateEnemyCarrier({ ...target, health: 0 }, 15);
+  expect(carrier.position.y).toBeCloseTo(-110);
+  expect(carrier.rotation.x).toBeCloseTo(-80 * Math.PI / 180);
+  maps.updateEnemyCarrier({ ...target, health: 0 }, 30);
+  expect(carrier.position.y).toBe(-220);
+  maps.updateEnemyCarrier(target);
+  expect(carrier.position.y).toBeCloseTo(0);
+  expect(carrier.rotation.x).toBeCloseTo(0);
+  maps.updateEnemyCarrier(undefined);
+  expect(carrier.visible).toBe(false);
+  maps.updateEnemyCarrier({ ...target, health: 0 }, 1);
+  expect(carrier.rotation.x).toBeCloseTo(-80 * Math.PI / 180 / 15);
+});
+
 test("carrier start is offset onto the catapult line and parked F-35s form a deck row", () => {
   const maps = new MapEnvironmentController(fakeOcean());
   const deck = new THREE.Box3(

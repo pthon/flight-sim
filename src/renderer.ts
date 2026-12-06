@@ -622,7 +622,7 @@ export class FlightRenderer {
         this.mapPreset !== "moon", this.renderer.domElement.height);
     }
     if (combat) {
-      this.mapCtrl.updateEnemyCarrier(combat.carrierBattle?.enemy);
+      this.mapCtrl.updateEnemyCarrier(combat.carrierBattle?.enemy, frameDelta);
       this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
       this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo, combat.externalSidewinderAmmo,
         combat.lrasmAmmo);

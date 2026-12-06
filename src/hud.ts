@@ -350,7 +350,17 @@ export class FighterHud {
       const distance = Math.hypot(offsetX, offsetY);
       const scale = distance > radius - 5 ? (radius - 5) / distance : 1;
       ctx.fillStyle = "#fb5b55";
-      if (enemy.health > 0) ctx.fillRect(cx + offsetX * scale - 4, cy + offsetY * scale - 4, 8, 8);
+      if (enemy.health > 0) {
+        const x = cx + offsetX * scale;
+        const y = cy + offsetY * scale;
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+        if (combat.lockedTargetId === enemy.id) {
+          ctx.strokeStyle = combat.lockProgress >= 1 ? "#fde047" : "#fbbf24";
+          ctx.beginPath();
+          ctx.arc(x, y, 9 + Math.sin(now / 120) * 1.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
       ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
       ctx.fillText(
@@ -449,8 +459,10 @@ export class FighterHud {
           : `${rangeM.toFixed(0)}M`;
         const tgoLabel = timeToGo === null ? "TGO --" : `TGO~${timeToGo.toFixed(1)}S`;
         ctx.fillStyle = phase === "ACT" ? "#fde047" : "#6ee7b7";
+        const chance = missile.type === "lrasm" && missile.hitChance !== undefined
+          ? ` HIT ${Math.floor(missile.hitChance * 100)}%` : "";
         ctx.fillText(
-          `${missileNumber} ${phase} ${rangeLabel} ${tgoLabel}`,
+          `${missileNumber} ${phase} ${rangeLabel} ${tgoLabel}${chance}`,
           width / 2,
           panelY + 27 + index * 15
         );
@@ -469,9 +481,13 @@ export class FighterHud {
       ctx.fillText(
         locked
           ? combat.lockedTargetId === "enemy-carrier"
-            ? "ENEMY CARRIER LOCKED | PRESS F FOR LRASM"
+            ? combat.carrierBattle?.lrasmAmmo
+              ? "ENEMY CARRIER LOCKED | PRESS F FOR LRASM"
+              : "ENEMY CARRIER LOCKED | MAINTAIN LOCK"
             : `LOCKED | GUIDANCE ${Math.round(combat.lockGuidanceChance * 100)}% | PRESS F`
-          : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
+          : combat.lockedTargetId === "enemy-carrier"
+            ? `ENEMY CARRIER | ACQUIRING ${Math.round(combat.lockProgress * 100)}%`
+            : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
         width / 2,
         lockStatusY
       );

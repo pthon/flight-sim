@@ -89,6 +89,7 @@ export class CombatVisuals {
 
   private readonly enemyVisuals = new Map<string, THREE.Group>();
   private readonly enemyMarkers = new Map<string, THREE.LineSegments>();
+  private readonly carrierMarker = new THREE.LineSegments();
   private readonly missileVisuals = new Map<string, MissileVisual>();
   private readonly flareVisuals = new Map<string, FlareVisual>();
   private readonly flareSmokePuffs: FlareSmokePuff[] = Array.from(
@@ -189,6 +190,10 @@ export class CombatVisuals {
   }
 
   constructor() {
+    this.carrierMarker.geometry = this.markerGeometry;
+    this.carrierMarker.material = this.enemyMarkerMaterial;
+    this.carrierMarker.renderOrder = 10;
+    this.carrierMarker.visible = false;
     this.enemyExplosionPool.push(new Explosion(this.enemyExplosionLightingEnabled));
     this.gunTracers.geometry.setAttribute(
       "position", new THREE.BufferAttribute(this.gunTracerPositions, 3)
@@ -345,6 +350,19 @@ export class CombatVisuals {
     }
     this.lockMarkerMaterial.color.setHex(combat.lockProgress >= 1 ? 0xfde047 : 0x34d399);
     this.lockMarkerMaterial.opacity = combat.lockProgress >= 1 ? 1 : 0.65 + Math.sin(performance.now() / 120) * 0.25;
+    const carrier = combat.carrierBattle?.enemy;
+    this.carrierMarker.visible = !!carrier && carrier.health > 0;
+    if (carrier && this.carrierMarker.visible) {
+      if (!this.carrierMarker.parent) this.group.add(this.carrierMarker);
+      this.carrierMarker.material = carrier.id === combat.lockedTargetId
+        ? this.lockMarkerMaterial : this.enemyMarkerMaterial;
+      this.carrierMarker.position.set(carrier.x, carrier.y, carrier.z);
+      this.carrierMarker.quaternion.copy(camera.quaternion);
+      const size = THREE.MathUtils.clamp(camera.position.distanceTo(this.carrierMarker.position) * 0.02, 160, 700);
+      this.carrierMarker.scale.set(size, size, 1);
+    } else {
+      this.group.remove(this.carrierMarker);
+    }
     for (const enemy of combat.enemies) {
       let visual = this.enemyVisuals.get(enemy.id);
       if (!visual) {
@@ -532,7 +550,9 @@ export class CombatVisuals {
       if (!visual) {
         const effect = this.enemyExplosionPool.pop() ?? new Explosion(this.enemyExplosionLightingEnabled);
         effect.setStyle(this.explosionStyle);
-        effect.start(explosion.x, explosion.y, explosion.z, 18.9, explosion.vx, explosion.vy, explosion.vz);
+        const scale = explosion.kind === "carrier-fatal" ? 50 : explosion.kind === "carrier-hit" ? 5 : 1;
+        effect.start(explosion.x, explosion.y, explosion.z, 18.9 * scale,
+          explosion.vx, explosion.vy, explosion.vz);
         visual = { effect };
         this.enemyExplosionVisuals.set(explosion.id, visual);
         this.group.add(effect.group);

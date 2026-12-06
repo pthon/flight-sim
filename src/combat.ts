@@ -19,9 +19,10 @@ const SIDEWINDER_MAX_SPEED_MPS = 850;
 const SIDEWINDER_ACCELERATION_MPS2 = 170;
 const SIDEWINDER_TTL_SEC = 35;
 export const LRASM_MASS_KG = 1250;
-export const LRASM_LAUNCH_RANGE_M = 15_000;
+export const LRASM_LAUNCH_RANGE_M = 10_000;
 const LRASM_SPEED_MPS = 310;
 const LRASM_TTL_SEC = 90;
+const CARRIER_HIT_RADIUS_M = 100;
 const BAY_DEPLOYMENT_SEC = 0.6;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
@@ -68,6 +69,7 @@ export interface CombatMissile {
   vz: number;
   type?: "sidewinder" | "lrasm";
   deploying?: boolean;
+  hitChance?: number;
 }
 
 export interface CombatFlare {
@@ -87,6 +89,7 @@ export interface CombatExplosion {
   vy: number;
   vz: number;
   age: number;
+  kind?: "carrier-hit" | "carrier-fatal";
 }
 
 export interface CombatProjectile {
@@ -212,6 +215,9 @@ interface Missile extends CombatMissile {
   assisted: boolean;
   previousTargetVelocity: Vector3 | null;
   deploymentSide?: number;
+  lrasmInitialDistanceM?: number;
+  lrasmPreviousDistanceM?: number;
+  lrasmTrackedDistanceM?: number;
 }
 
 interface Flare {
@@ -474,7 +480,7 @@ export class CombatSystem {
     this.carrierBattle = {
       friendly: { ...friendly, health: 2 },
       enemy: {
-        id: "enemy-carrier", x: friendly.x, y: friendly.y, z: friendly.z - 25_000,
+        id: "enemy-carrier", x: friendly.x, y: friendly.y, z: friendly.z - 35_000,
         vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: 2,
       },
       lrasmAmmo: this.lrasmAmmo,
@@ -670,6 +676,7 @@ export class CombatSystem {
       out.x = missile.x; out.y = missile.y; out.z = missile.z;
       out.vx = missile.vx; out.vy = missile.vy; out.vz = missile.vz;
       out.type = missile.type; out.deploying = missile.deploying;
+      out.hitChance = missile.type === "lrasm" ? missile.hitChance : undefined;
     }
     target.missiles.length = this.missiles.length;
     for (let i = 0; i < this.flares.length; i++) {
@@ -685,6 +692,7 @@ export class CombatSystem {
       });
       out.id = explosion.id; out.x = explosion.x; out.y = explosion.y; out.z = explosion.z;
       out.vx = explosion.vx; out.vy = explosion.vy; out.vz = explosion.vz; out.age = explosion.age;
+      out.kind = explosion.kind;
     }
     target.enemyExplosions.length = this.enemyExplosions.length;
     for (let i = 0; i < this.gunProjectiles.length; i++) {
@@ -760,7 +768,10 @@ export class CombatSystem {
   private getLockCandidates(snapshot: Float64Array): CombatContact[] {
     const forward = playerForward(snapshot);
     const candidates: CombatContact[] = [...this.enemies];
-    if (this.carrierBattle && this.lrasmAmmo > 0) candidates.push(this.carrierBattle.enemy);
+    if (this.carrierBattle && (this.lrasmAmmo > 0 ||
+        this.missiles.some((missile) => missile.type === "lrasm" && missile.targetId === "enemy-carrier"))) {
+      candidates.push(this.carrierBattle.enemy);
+    }
     return candidates
       .filter((enemy) => {
         if (enemy.health <= 0) return false;
@@ -885,16 +896,22 @@ export class CombatSystem {
   private fireLrasm(snapshot: Float64Array): void {
     const target = this.carrierBattle?.enemy;
     if (!target || target.health <= 0 || this.lrasmAmmo <= 0 || this.lockProgress < 1 ||
-        Math.hypot(target.x - snapshot[0], target.y - snapshot[1], target.z - snapshot[2]) > LRASM_LAUNCH_RANGE_M) return;
+        !this.getLockCandidates(snapshot).some((candidate) => candidate.id === target.id)) return;
     const forward = playerForward(snapshot);
     const side = this.lrasmAmmo % 2 === 0 ? 1 : -1;
     const offset = rotateByQuaternion(side * 2.8, -1.1, 0, snapshot);
+    const distance = Math.hypot(
+      target.x - snapshot[0] - offset.x, target.y - snapshot[1] - offset.y,
+      target.z - snapshot[2] - offset.z
+    );
     this.missiles.push({
       id: `missile-${this.nextMissileId++}`, team: "player", targetId: target.id, type: "lrasm",
       x: snapshot[0] + offset.x, y: snapshot[1] + offset.y, z: snapshot[2] + offset.z,
       vx: forward.x * LRASM_SPEED_MPS, vy: forward.y * LRASM_SPEED_MPS, vz: forward.z * LRASM_SPEED_MPS,
       age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
       guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
+      hitChance: 0.5, lrasmInitialDistanceM: Math.max(distance - CARRIER_HIT_RADIUS_M, 0.001),
+      lrasmPreviousDistanceM: distance, lrasmTrackedDistanceM: 0,
     });
     if (!this.crazyMode) this.lrasmAmmo--;
     this.missileLaunchCount++;
@@ -1371,6 +1388,23 @@ export class CombatSystem {
         actualTarget.y - missile.y,
         actualTarget.z - missile.z
       );
+      if (missile.type === "lrasm") {
+        const previousDistance = missile.lrasmPreviousDistanceM;
+        const initialDistance = missile.lrasmInitialDistanceM;
+        const trackedDistance = missile.lrasmTrackedDistanceM;
+        if (previousDistance === undefined || initialDistance === undefined || trackedDistance === undefined) {
+          throw new Error("LRASM tracking state is missing");
+        }
+        if (this.lockTargetId === missile.targetId && this.lockProgress >= 1) {
+          missile.lrasmTrackedDistanceM = trackedDistance +
+            Math.max(0, Math.max(previousDistance, CARRIER_HIT_RADIUS_M) -
+              Math.max(hitDistance, CARRIER_HIT_RADIUS_M));
+          const progress = missile.lrasmTrackedDistanceM + 1e-6 >= initialDistance
+            ? 1 : missile.lrasmTrackedDistanceM / initialDistance;
+          missile.hitChance = 0.5 + 0.5 * progress;
+        }
+        missile.lrasmPreviousDistanceM = hitDistance;
+      }
       const relativeX = actualTarget.x - missile.x;
       const relativeY = actualTarget.y - missile.y;
       const relativeZ = actualTarget.z - missile.z;
@@ -1406,18 +1440,20 @@ export class CombatSystem {
         missile.type === "sidewinder" ? SIDEWINDER_MAX_RANGE_M : MISSILE_MAX_RANGE_M;
       const guaranteedPlayerHit = assistedPlayerMissile &&
         (missile.age >= ttl || missile.distanceTravelled >= maxRange);
-      const hitRadius = missile.targetId.endsWith("carrier") ? 100 : MISSILE_HIT_RADIUS_M;
+      const hitRadius = missile.targetId.endsWith("carrier") ? CARRIER_HIT_RADIUS_M : MISSILE_HIT_RADIUS_M;
       if (hitDistance <= hitRadius || guaranteedPlayerHit) {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
           if (enemy && enemy.health > 0) {
             this.destroyEnemy(enemy);
-          } else if (missile.targetId === "enemy-carrier" && this.carrierBattle) {
+          } else if (missile.targetId === "enemy-carrier" && this.carrierBattle &&
+              missile.hitChance !== undefined && this.random() < missile.hitChance) {
             this.carrierBattle.enemy.health = Math.max(0, this.carrierBattle.enemy.health - 1);
             this.hitConfirmedRemainingSec = 2.5;
             this.enemyExplosions.push({
               id: `enemy-explosion-${this.nextExplosionId++}`,
               x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0,
+              kind: this.carrierBattle.enemy.health === 0 ? "carrier-fatal" : "carrier-hit",
             });
           }
         } else if (missile.targetId === "friendly-carrier" && this.carrierBattle &&
@@ -1426,6 +1462,7 @@ export class CombatSystem {
           this.enemyExplosions.push({
             id: `enemy-explosion-${this.nextExplosionId++}`,
             x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0,
+            kind: this.carrierBattle.friendly.health === 0 ? "carrier-fatal" : "carrier-hit",
           });
         } else if (missile.targetId === "player" && !this.crazyMode) {
           this.playerHealth = Math.max(0, this.playerHealth - 1);

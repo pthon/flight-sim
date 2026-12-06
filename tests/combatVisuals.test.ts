@@ -39,6 +39,24 @@ test("enemy brackets track all contacts and preserve the selected lock cue", () 
   expect(markers()).toHaveLength(0);
 });
 
+test("carrier bracket follows selection and disappears with the target", () => {
+  const combat = new CombatSystem();
+  const snapshot = new Float64Array(18);
+  combat.setCarrierBattle(true, { x: 100, y: 20, z: 0 });
+  const frame = combat.getFrame(snapshot);
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  visuals.update(frame, camera, 0);
+  const marker = visuals["carrierMarker"];
+  expect(visuals.group.children).toContain(marker);
+  expect(marker.position.toArray()).toEqual([100, 20, -35_000]);
+  expect(marker.material.color.getHex()).toBe(0x34d399);
+  visuals.update({ ...frame, lockedTargetId: "enemy-carrier", lockProgress: 1 }, camera, 0);
+  expect(marker.material.color.getHex()).toBe(0xfde047);
+  visuals.update({ ...frame, carrierBattle: undefined }, camera, 0);
+  expect(visuals.group.children).not.toContain(marker);
+});
+
 test("flare smoke follows the moving flare, lingers, and clears on reset", () => {
   const visuals = new CombatVisuals();
   const camera = new THREE.PerspectiveCamera();
@@ -99,6 +117,25 @@ test("enemy explosion lighting can be toggled for active and pooled effects", ()
   visuals.setEnemyExplosionLightingEnabled(false);
   visuals.update({ ...frame, enemyExplosions: [first, second, third] }, camera, 0.1);
   expect([...lights, thirdLight].every((light) => !light.visible)).toBe(true);
+});
+
+test("carrier impacts use 5x and fatal hits 50x explosion size without affecting pooled effects", () => {
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = new CombatSystem().getFrame(new Float64Array(18));
+  const explosion = { id: "impact", x: 0, y: 100, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
+  visuals.update({ ...frame, enemyExplosions: [{ ...explosion, kind: "carrier-hit" }] }, camera, 0.1);
+  const effect = visuals["enemyExplosionVisuals"].get("impact")!.effect;
+  expect(effect["size"]).toBeCloseTo(18.9 * 5);
+  visuals.update(frame, camera, 0);
+  visuals.update({ ...frame, enemyExplosions: [{ ...explosion, id: "fatal", kind: "carrier-fatal" }] }, camera, 0.1);
+  expect(visuals["enemyExplosionVisuals"].get("fatal")!.effect).toBe(effect);
+  expect(effect["size"]).toBeCloseTo(18.9 * 50);
+  visuals.setExplosionStyle("arcade");
+  expect(effect["size"]).toBeCloseTo(18.9 * 50);
+  visuals.update(frame, camera, 0);
+  visuals.update({ ...frame, enemyExplosions: [explosion] }, camera, 0.1);
+  expect(effect["size"]).toBeCloseTo(18.9);
 });
 
 test("enemy explosion style applies to active, pooled and newly created effects", () => {

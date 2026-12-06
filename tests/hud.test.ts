@@ -217,6 +217,25 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
     expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
 
+    labels.length = 0;
+    const carrier = {
+      id: "enemy-carrier", x: 0, y: 0, z: -5000, vx: 0, vy: 0, vz: 0,
+      heading: 0, state: "PATROL" as const, health: 2,
+    };
+    hud.draw(snapshot, false, 2025, {
+      ...combatFrame, lockedTargetId: carrier.id,
+      carrierBattle: { enemy: carrier, friendly: { x: 0, y: 0, z: 0, health: 2 }, lrasmAmmo: 0, failed: false },
+      missiles: [
+        { id: "missile-2", team: "player", targetId: carrier.id, type: "lrasm",
+          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -310, hitChance: 0.62 },
+        { id: "missile-3", team: "player", targetId: carrier.id, type: "lrasm",
+          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -310, hitChance: 0.999 },
+      ],
+    });
+    expect(labels.some((label) => label.text.includes("M2 MIDCOURSE") && label.text.endsWith("HIT 62%"))).toBe(true);
+    expect(labels.some((label) => label.text.includes("M3 ACT") && label.text.endsWith("HIT 99%"))).toBe(true);
+    expect(labels.some((label) => label.text === "ENEMY CARRIER LOCKED | MAINTAIN LOCK")).toBe(true);
+
     coarsePointer = false;
     labels.length = 0;
     hud.draw(snapshot, false, 2026, missilesInFlightFrame);

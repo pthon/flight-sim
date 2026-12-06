@@ -10,6 +10,10 @@ export type { CarrierMotion, CarrierPose, MapPresetId, MapStartPosition } from "
 
 const CARRIER_LENGTH_METERS = 300;
 const CARRIER_DRAFT_METERS = 10;
+const CARRIER_SINK_TILT_SEC = 15;
+const CARRIER_SINK_DESCENT_SEC = 30;
+const CARRIER_SINK_DEPTH_METERS = 220;
+const CARRIER_SINK_TILT_RAD = 80 * Math.PI / 180;
 const CARRIER_SPEED_MPS = 30 * 1852 / 3600;
 const CARRIER_TURN_RADIUS_METERS = 5_000;
 const CARRIER_ANGULAR_VELOCITY = -CARRIER_SPEED_MPS / CARRIER_TURN_RADIUS_METERS;
@@ -86,6 +90,7 @@ export class MapEnvironmentController {
   private readonly content = new THREE.Group();
   private readonly carrierGroup = new THREE.Group();
   private enemyCarrierGroup?: THREE.Group;
+  private enemyCarrierSinkElapsed = 0;
   private readonly carrierLoader = new GLTFLoader();
   private activeMap: MapPresetId = "ocean";
   private mapGeneration = 0;
@@ -264,19 +269,30 @@ export class MapEnvironmentController {
     };
   }
 
-  public updateEnemyCarrier(position?: { x: number; y: number; z: number; health: number }): void {
+  public updateEnemyCarrier(
+    position?: { x: number; y: number; z: number; health: number },
+    deltaSeconds = 0
+  ): void {
     if (!position || this.activeMap !== "carrier") {
       if (this.enemyCarrierGroup) this.enemyCarrierGroup.visible = false;
+      this.enemyCarrierSinkElapsed = 0;
       return;
     }
     if (!this.enemyCarrierGroup) {
       if (!this.carrierDeck) throw new Error("Cannot display enemy carrier before the carrier map loads");
       this.enemyCarrierGroup = this.carrierGroup.clone(true);
+      this.enemyCarrierGroup.rotation.order = "YXZ";
       this.group.add(this.enemyCarrierGroup);
     }
-    this.enemyCarrierGroup.visible = position.health > 0;
-    this.enemyCarrierGroup.position.set(position.x, 0, position.z);
+    this.enemyCarrierSinkElapsed = position.health > 0
+      ? 0 : this.enemyCarrierSinkElapsed + Math.max(0, deltaSeconds);
+    const tiltProgress = Math.min(1, this.enemyCarrierSinkElapsed / CARRIER_SINK_TILT_SEC);
+    const sinkProgress = Math.min(1, Math.max(0, this.enemyCarrierSinkElapsed - CARRIER_SINK_TILT_SEC) /
+      CARRIER_SINK_DESCENT_SEC);
+    this.enemyCarrierGroup.visible = true;
+    this.enemyCarrierGroup.position.set(position.x, -CARRIER_SINK_DEPTH_METERS * sinkProgress, position.z);
     this.enemyCarrierGroup.rotation.y = Math.PI;
+    this.enemyCarrierGroup.rotation.x = -CARRIER_SINK_TILT_RAD * tiltProgress;
   }
 
   public isWater(x: number, z: number): boolean {
