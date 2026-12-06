@@ -7,7 +7,8 @@ import {
   THROTTLE_MIL_DETENT,
 } from "../src/sim";
 import { SIMULATION_FEATURES } from "../src/features";
-import { getExternalStoresDragAreaM2 } from "../src/combat";
+import { getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
+import { getCombatLoadout } from "../src/flightSettings";
 
 async function simulateLoop(afterburner: boolean, durationSeconds: number) {
   const config = getAircraftConfig("f22", new URL("http://localhost/"));
@@ -88,6 +89,25 @@ test("ground start uses the selected map position and deck height", async () => 
   expect(sim.snapshot[1]).toBe(29);
   expect(sim.snapshot[2]).toBe(85);
   expect(sim.snapshot[10]).toBe(0);
+});
+
+test("carrier approach starts behind and aligned with the moving deck", () => {
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
+  const sim = new FlightSim(config.physics);
+  sim.setAircraft(config.physics, "ground", undefined, getStoresMassKg(config, getCombatLoadout(config, "stealth")));
+  const pose = { x: 100, z: 200, heading: -Math.PI / 2,
+    velocityX: 15, velocityZ: 0, angularVelocity: -0.003 };
+  sim.startCarrierApproach(pose, { x: 100, y: 20, z: 200 });
+  expect(sim.snapshot[0]).toBeCloseTo(-1900);
+  expect(sim.snapshot[1]).toBe(170);
+  expect(sim.snapshot[2]).toBeCloseTo(200);
+  expect(sim.snapshot[3]).toBeCloseTo(85);
+  expect(sim.snapshot[4]).toBe(-3);
+  expect(sim.snapshot[5]).toBeCloseTo(0);
+  expect(sim.isCarrierCatapultReady).toBe(false);
+  for (let i = 0; i < 8 * 120; i++) sim.step(1 / 120, 0, { pitch: 0, roll: 0, yaw: 0 });
+  expect(sim.snapshot[1]).toBeGreaterThan(100);
+  expect(sim.stalled).toBe(false);
 });
 
 test("carrier catapult holds the aircraft until throttle exceeds 90 percent", async () => {

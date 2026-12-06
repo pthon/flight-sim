@@ -378,6 +378,9 @@ test("carrier travels at 30 knots around a 10 km right-hand circle with moving d
   expect(maps.startPosition.headingRad).toBeCloseTo(Math.PI / 100 - Math.PI / 2);
   expect(maps.carrierPosition!.x).toBeCloseTo(5000);
   expect(maps.carrierPosition!.z).toBeCloseTo(-5000);
+  expect(maps.isOnCarrierLandingArea(4950, -5000)).toBe(true);
+  expect(maps.isOnCarrierLandingArea(5050, -5000)).toBe(false);
+  expect(maps.getCarrierPose()!.heading).toBeCloseTo(-Math.PI / 2);
   maps.advanceCarrier(quarterTurn * 3);
   expect(maps.carrierPosition!.x).toBeCloseTo(0);
   expect(maps.carrierPosition!.z).toBeCloseTo(0);

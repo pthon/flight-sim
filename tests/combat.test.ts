@@ -432,6 +432,29 @@ test("enemy radar missiles depend on their own live launcher until autonomous ac
   expect(missile.radar!.x).toBe(snapshot[0]);
 });
 
+test("carrier landing practice begins in recovery without threats and resets cleanly", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, true);
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, true);
+  step(combat, snapshot, 0, 1000);
+  let frame = combat.getFrame(snapshot);
+  expect(frame.carrierBattle?.landingPractice).toBe(true);
+  expect(frame.enemies).toHaveLength(0);
+  expect(frame.missiles).toHaveLength(0);
+  expect(combat.carrierRecoveryPending).toBe(true);
+  expect(frame.missionComplete).toBe(false);
+  combat.completeCarrierRecovery();
+  expect(combat.getFrame(snapshot).missionComplete).toBe(true);
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, true);
+  expect(combat.getFrame(snapshot).missionComplete).toBe(false);
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 });
+  frame = combat.getFrame(snapshot);
+  expect(frame.carrierBattle?.landingPractice).toBe(false);
+  expect(frame.carrierBattle?.enemy.health).toBe(2);
+  expect(combat.carrierRecoveryPending).toBe(false);
+});
+
 test("LRASM acquisition is limited to 10 km and two fully tracked missiles destroy the carrier", () => {
   const combat = new CombatSystem(() => 1 - Number.EPSILON);
   const snapshot = playerSnapshot();
@@ -471,7 +494,8 @@ test("LRASM acquisition is limited to 10 km and two fully tracked missiles destr
   step(combat, snapshot, 0, 6500);
   const result = combat.getFrame(snapshot);
   expect(result.carrierBattle?.enemy.health).toBe(0);
-  expect(result.missionComplete).toBe(true);
+  expect(result.missionComplete).toBe(false);
+  expect(combat.carrierRecoveryPending).toBe(true);
   combat.resupply();
   expect(combat.getFrame(snapshot).lrasmAmmo).toBe(2);
   expect(combat.getPayloadMassKg(config)).toBe(fullMass);

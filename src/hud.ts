@@ -1,6 +1,7 @@
 import { RADAR_GIMBAL_HALF_ANGLE_DEG } from "./combat";
 import type { CombatFrame } from "./combat";
 import { CARRIER_CATAPULT_THROTTLE, THROTTLE_MIL_DETENT } from "./sim";
+import type { CarrierPose } from "./world";
 
 export interface ResupplyHudData {
   fuelPercent: number;
@@ -46,7 +47,9 @@ export class FighterHud {
     carrierCatapultReady = false,
     gunAimPoint?: { x: number; y: number } | null,
     gunLeadPoint?: { x: number; y: number } | null,
-    carrierPosition?: { x: number; y: number; z: number }
+    carrierPosition?: { x: number; y: number; z: number },
+    carrierPose?: CarrierPose,
+    carrierLandingStatus?: "arresting" | "missed"
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -135,9 +138,10 @@ export class FighterHud {
     }
 
     const combatHudBottom = combat
-      ? this.drawCombat(snap, combat, now, w, h, mobileLandscape, carrierPosition)
+      ? this.drawCombat(snap, combat, now, w, h, mobileLandscape, carrierPosition, carrierPose, carrierLandingStatus)
       : 0;
-    if (resupply?.hasLowConsumable) {
+    if (resupply?.hasLowConsumable && !(combat?.carrierBattle?.enemy.health === 0 &&
+        !combat.missionComplete && !combat.carrierBattle.failed)) {
       const guidanceY = mobileLandscape ? Math.max(160, combatHudBottom + 8) : 96;
       this.drawResupplyGuidance(resupply, w, guidanceY);
     }
@@ -282,7 +286,9 @@ export class FighterHud {
     width: number,
     height: number,
     mobileLandscape: boolean,
-    carrierPosition?: { x: number; y: number; z: number }
+    carrierPosition?: { x: number; y: number; z: number },
+    carrierPose?: CarrierPose,
+    carrierLandingStatus?: "arresting" | "missed"
   ): number {
     const ctx = this.ctx;
     const radius = Math.min(64, Math.max(46, width * 0.075));
@@ -343,6 +349,9 @@ export class FighterHud {
       const distance = Math.hypot(offsetX, offsetY);
       const scale = distance > radius - 4 ? (radius - 4) / distance : 1;
       ctx.fillStyle = "#60a5fa";
+      if (carrierLandingStatus) {
+        ctx.fillText(carrierLandingStatus === "arresting" ? "WIRE CAUGHT | ARRESTING" : "MISSED WIRE | GO AROUND", width / 2, height - 104);
+      }
       ctx.beginPath();
       ctx.arc(cx + offsetX * scale, cy + offsetY * scale, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -371,14 +380,32 @@ export class FighterHud {
       }
       ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(
-        `ENEMY CARRIER ${(Math.hypot(dx, dy, dz) / 1000).toFixed(1)}KM | LRASM ${combat.carrierBattle.lrasmAmmo}`,
-        width / 2, height - 76
-      );
-      ctx.fillText(
-        `CARRIERS: FRIENDLY ${combat.carrierBattle.friendly.health}/2 | ENEMY ${enemy.health}/2`,
-        width / 2, height - 62
-      );
+      if (enemy.health <= 0 && !combat.missionComplete && !combat.carrierBattle.failed &&
+          carrierPosition && carrierPose) {
+        const homeDx = carrierPosition.x - snap[0];
+        const homeDz = carrierPosition.z - snap[2];
+        const bearing = (Math.round(Math.atan2(homeDx, -homeDz) * 180 / Math.PI) + 360) % 360;
+        const heading = (Math.round(-carrierPose.heading * 180 / Math.PI) % 360 + 360) % 360;
+        const deckVx = carrierPose.velocityX + carrierPose.angularVelocity * (carrierPosition.z - carrierPose.z);
+        const deckVz = carrierPose.velocityZ - carrierPose.angularVelocity * (carrierPosition.x - carrierPose.x);
+        const relativeKt = Math.hypot(snap[3] - deckVx, snap[5] - deckVz) * 1.94384;
+        const forwardX = -2 * (snap[7] * snap[9] + snap[6] * snap[8]);
+        const forwardZ = -(1 - 2 * (snap[7] ** 2 + snap[8] ** 2));
+        const ownHeading = (Math.round(Math.atan2(forwardX, -forwardZ) * 180 / Math.PI) + 360) % 360;
+        ctx.fillStyle = "#60a5fa";
+        ctx.fillText(`RETURN ${(Math.hypot(homeDx, homeDz) / 1000).toFixed(1)}KM | BRG ${String(bearing).padStart(3, "0")}° | HDG ${String(ownHeading).padStart(3, "0")}° | DECK ${String(heading).padStart(3, "0")}°`, width / 2, height - 90);
+        ctx.fillText(`LAND ON AFT DECK | ALIGN WITH SHIP | REL ${relativeKt.toFixed(0)} KT (49-175)`, width / 2, height - 76);
+        ctx.fillText("DESCENT ≤ 5 M/S | PITCH ≤ 20° | BANK ≤ 15°", width / 2, height - 62);
+      } else if (!combat.carrierBattle.landingPractice) {
+        ctx.fillText(
+          `ENEMY CARRIER ${(Math.hypot(dx, dy, dz) / 1000).toFixed(1)}KM | LRASM ${combat.carrierBattle.lrasmAmmo}`,
+          width / 2, height - 76
+        );
+        ctx.fillText(
+          `CARRIERS: FRIENDLY ${combat.carrierBattle.friendly.health}/2 | ENEMY ${enemy.health}/2`,
+          width / 2, height - 62
+        );
+      }
       if (combat.missiles.some((missile) => missile.targetId === "friendly-carrier")) {
         ctx.fillText("FRIENDLY CARRIER UNDER ATTACK", width / 2, height - 90);
       }

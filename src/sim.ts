@@ -2,7 +2,7 @@ import type { AircraftPhysics } from "./aircraftConfig";
 import { normalizeFlightControls } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
 import { SIMULATION_FEATURES } from "./features";
-import type { CarrierMotion } from "./world";
+import type { CarrierMotion, CarrierPose } from "./world";
 
 export const SNAPSHOT_LEN = 17;
 
@@ -219,6 +219,40 @@ export class FlightSim {
     this.carrierCatapultElapsedSec = 0;
   }
 
+  public startCarrierApproach(pose: CarrierPose, deck: { x: number; y: number; z: number }): void {
+    const sin = Math.sin(pose.heading);
+    const cos = Math.cos(pose.heading);
+    const pitchHalf = 12 * DEG2RAD / 2;
+    const headingHalf = pose.heading / 2;
+    const pitchCos = Math.cos(pitchHalf);
+    const pitchSin = Math.sin(pitchHalf);
+    const headingCos = Math.cos(headingHalf);
+    const headingSin = Math.sin(headingHalf);
+    this.s0.fill(0);
+    this.s0[0] = deck.x + sin * 2000;
+    this.s0[1] = deck.y + 150;
+    this.s0[2] = deck.z + cos * 2000;
+    this.s0[3] = pose.velocityX - sin * 70;
+    this.s0[4] = -3;
+    this.s0[5] = pose.velocityZ - cos * 70;
+    this.s0[6] = headingCos * pitchCos;
+    this.s0[7] = headingCos * pitchSin;
+    this.s0[8] = headingSin * pitchCos;
+    this.s0[9] = -headingSin * pitchSin;
+    this.configureCarrierCatapult(false);
+    this.throttleCmd = 0.3;
+    this.throttleEff = 0.3;
+    this.airbrakeEff = 0;
+    this.isaAtmosphere(this.s0[1]);
+    this.mach = Math.hypot(this.s0[3], this.s0[4], this.s0[5]) / this.atmosphere[1];
+    rotateToBody(this.s0, 6, this.s0[3], this.s0[4], this.s0[5], this.tmpQ1, this.vBody);
+    this.aoaDeg = Math.atan2(-this.vBody[1], -this.vBody[2]) / DEG2RAD;
+    this.gLoad = 1;
+    this.stalled = false;
+    this.verticalSpeedBeforeContact = this.s0[4];
+    this.writeSnapshot();
+  }
+
   public step(
     dt: number,
     buttons: number,
@@ -418,6 +452,22 @@ export class FlightSim {
     this.s0[1] = groundHeight + 2;
     this.s0[4] = 0;
     this.writeSnapshot();
+  }
+
+  public arrestOnCarrier(groundHeight: number, pose: CarrierPose, dt: number): boolean {
+    const dx = this.s0[0] - pose.x;
+    const dz = this.s0[2] - pose.z;
+    const deckVx = pose.velocityX + pose.angularVelocity * dz;
+    const deckVz = pose.velocityZ - pose.angularVelocity * dx;
+    const vx = this.s0[3] - deckVx;
+    const vz = this.s0[5] - deckVz;
+    const speed = Math.hypot(vx, vz);
+    const remaining = Math.max(0, speed - 25 * dt);
+    const scale = speed > 0 ? remaining / speed : 0;
+    this.s0[3] = deckVx + vx * scale;
+    this.s0[5] = deckVz + vz * scale;
+    this.settleOnGround(groundHeight);
+    return remaining === 0;
   }
 
   public setPayloadMassKg(payloadMassKg: number): void {

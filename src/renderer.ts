@@ -564,6 +564,14 @@ export class FlightRenderer {
     return this.mapCtrl.isOnCarrierDeck(x, z);
   }
 
+  public isOnCarrierLandingArea(x: number, z: number): boolean {
+    return this.mapCtrl.isOnCarrierLandingArea(x, z);
+  }
+
+  public getCarrierPose() {
+    return this.mapCtrl.getCarrierPose();
+  }
+
   public advanceCarrier(deltaSeconds: number) {
     return this.mapCtrl.advanceCarrier(deltaSeconds);
   }
@@ -622,7 +630,9 @@ export class FlightRenderer {
         this.mapPreset !== "moon", this.renderer.domElement.height);
     }
     if (combat) {
-      this.mapCtrl.updateEnemyCarrier(combat.carrierBattle?.enemy, frameDelta);
+      this.mapCtrl.updateEnemyCarrier(
+        combat.carrierBattle?.landingPractice ? undefined : combat.carrierBattle?.enemy, frameDelta
+      );
       this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
       this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo, combat.externalSidewinderAmmo,
         combat.lrasmAmmo);

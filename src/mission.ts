@@ -78,9 +78,16 @@ export const CARRIER_VS_CARRIER_MISSION: MissionConfig = {
   name: "Carrier vs Carrier",
 };
 
+export const CARRIER_LANDING_MISSION: MissionConfig = {
+  ...CARRIER_DEFENSE_MISSION,
+  id: "carrier-landing",
+  name: "Carrier Landing",
+};
+
 export const MISSIONS: Readonly<Record<string, MissionConfig>> = {
   [CARRIER_DEFENSE_MISSION.id]: CARRIER_DEFENSE_MISSION,
   [CARRIER_VS_CARRIER_MISSION.id]: CARRIER_VS_CARRIER_MISSION,
+  [CARRIER_LANDING_MISSION.id]: CARRIER_LANDING_MISSION,
 };
 
 export const DEFAULT_MISSION = CARRIER_VS_CARRIER_MISSION;

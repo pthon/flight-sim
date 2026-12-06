@@ -183,6 +183,37 @@ test("stall warning blinks red only while stalled", () => {
     expect(fillArcs.some((arc) => arc.color === "#60a5fa")).toBe(false);
     snapshot[8] = 0;
 
+    snapshot[6] = 1;
+    snapshot[5] = -75;
+    labels.length = 0;
+    const carrierBattle = {
+      enemy: { id: "enemy-carrier", x: 0, y: 0, z: -35_000, vx: 0, vy: 0, vz: 0,
+        heading: 0, state: "PATROL" as const, health: 0 },
+      friendly: { x: 1000, y: 20, z: 0, health: 2 },
+      lrasmAmmo: 0,
+      failed: false,
+    };
+    const pose = { x: 1000, z: 0, heading: 0, velocityX: 0, velocityZ: -15, angularVelocity: 0 };
+    hud.draw(snapshot, false, 2000, { ...combatFrame, carrierBattle }, undefined, false,
+      undefined, false, null, null, carrierBattle.friendly, pose);
+    expect(labels.some((label) => label.text === "RETURN 1.0KM | BRG 090° | HDG 000° | DECK 000°")).toBe(true);
+    expect(labels.some((label) => label.text === "LAND ON AFT DECK | ALIGN WITH SHIP | REL 117 KT (49-175)")).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, carrierBattle }, undefined, false,
+      undefined, false, null, null, carrierBattle.friendly, pose, "missed");
+    expect(labels.some((label) => label.text === "MISSED WIRE | GO AROUND")).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, carrierBattle, missionComplete: true }, undefined, false,
+      undefined, false, null, null, carrierBattle.friendly, pose);
+    expect(labels.some((label) => label.text.startsWith("RETURN "))).toBe(false);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, {
+      ...combatFrame, carrierBattle: { ...carrierBattle, landingPractice: true }, missionComplete: true,
+    }, undefined, false, undefined, false, null, null, carrierBattle.friendly, pose);
+    expect(labels.some((label) => label.text.startsWith("ENEMY CARRIER"))).toBe(false);
+    snapshot[5] = 0;
+    snapshot[6] = 0;
+
     moves.length = 0;
     hud.draw(snapshot, false, 2000, combatFrame, undefined, false, undefined, false, { x: 0.25, y: 0.5 });
     expect(moves[0]).toEqual({ x: 484, y: 100 });

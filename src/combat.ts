@@ -146,6 +146,7 @@ export interface CarrierBattleFrame {
   friendly: { x: number; y: number; z: number; health: number };
   lrasmAmmo: number;
   failed: boolean;
+  landingPractice?: boolean;
 }
 
 export interface CombatFrameBuffer extends Omit<CombatFrame,
@@ -371,6 +372,7 @@ export class CombatSystem {
   private lrasmAmmo = 0;
   private initialLrasmAmmo = 0;
   private carrierBattle: CarrierBattleFrame | undefined;
+  private carrierRecoveryComplete = false;
   private externalMountAircraft: "f22" | "f35c" = "f22";
   private internalMissileBay = false;
   private enemyDetectionRangeM: number | null = null;
@@ -488,7 +490,10 @@ export class CombatSystem {
     this.awaitingWaveResupply = false;
   }
 
-  public setCarrierBattle(enabled: boolean, friendly?: { x: number; y: number; z: number }): void {
+  public setCarrierBattle(
+    enabled: boolean, friendly?: { x: number; y: number; z: number }, landingPractice = false
+  ): void {
+    this.carrierRecoveryComplete = false;
     if (!enabled) {
       this.carrierBattle = undefined;
       return;
@@ -498,15 +503,25 @@ export class CombatSystem {
       friendly: { ...friendly, health: 2 },
       enemy: {
         id: "enemy-carrier", x: friendly.x, y: friendly.y, z: friendly.z - 35_000,
-        vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: 2,
+        vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: landingPractice ? 0 : 2,
       },
       lrasmAmmo: this.lrasmAmmo,
       failed: false,
+      landingPractice,
     };
   }
 
   public updateFriendlyCarrier(position: { x: number; y: number; z: number }): void {
     if (this.carrierBattle) Object.assign(this.carrierBattle.friendly, position);
+  }
+
+  public get carrierRecoveryPending(): boolean {
+    return !!this.carrierBattle && this.carrierBattle.enemy.health <= 0 &&
+      this.carrierBattle.friendly.health > 0 && !this.carrierRecoveryComplete;
+  }
+
+  public completeCarrierRecovery(): void {
+    if (this.carrierRecoveryPending) this.carrierRecoveryComplete = true;
   }
 
   public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
@@ -748,8 +763,9 @@ export class CombatSystem {
         enemy: { ...this.carrierBattle.enemy },
         lrasmAmmo: this.lrasmAmmo,
         failed: this.carrierBattle.friendly.health <= 0,
+        landingPractice: this.carrierBattle.landingPractice,
       };
-      target.missionComplete = this.carrierBattle.enemy.health <= 0 && !target.carrierBattle.failed;
+      target.missionComplete = this.carrierRecoveryComplete && !target.carrierBattle.failed;
     } else {
       target.carrierBattle = undefined;
     }

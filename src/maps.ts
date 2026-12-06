@@ -217,6 +217,19 @@ export class MapEnvironmentController {
       localZ >= this.carrierDeck.min.z && localZ <= this.carrierDeck.max.z;
   }
 
+  public isOnCarrierLandingArea(x: number, z: number): boolean {
+    if (!this.isOnCarrierDeck(x, z) || !this.carrierDeck) return false;
+    const pose = this.carrierPose;
+    const localZ = Math.sin(pose.heading) * (x - pose.x) +
+      Math.cos(pose.heading) * (z - pose.z);
+    return localZ >= (this.carrierDeck.min.z + this.carrierDeck.max.z) / 2;
+  }
+
+  public getCarrierPose(): CarrierPose | undefined {
+    if (this.activeMap !== "carrier" || !this.carrierDeck) return undefined;
+    return this.writeCarrierPose({ x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, angularVelocity: 0 });
+  }
+
   private terrainHeight(x: number, z: number): number | undefined {
     return terrainHeight(this.terrain, x, z);
   }
