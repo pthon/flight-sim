@@ -202,11 +202,11 @@ test("stall warning blinks red only while stalled", () => {
         ...combatFrame.missiles,
         {
           id: "missile-2", team: "player", targetId: "enemy-1",
-          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -700,
+          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -700, guidanceRetentionChance: 0.6,
         },
         {
-          id: "missile-3", team: "player", targetId: "enemy-1",
-          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700,
+          id: "missile-3", team: "player", targetId: "enemy-1", type: "sidewinder",
+          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700, guidanceRetentionChance: 0.8,
         },
       ],
     };
@@ -214,8 +214,8 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 20 });
     expect(labels.find((label) => label.text.startsWith("LOCKED | GUIDANCE 80%"))?.y).toBe(75);
-    expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S")).toBe(true);
-    expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S")).toBe(true);
+    expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S GUIDANCE 60%")).toBe(true);
+    expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S GUIDANCE 80%")).toBe(true);
 
     labels.length = 0;
     const carrier = {

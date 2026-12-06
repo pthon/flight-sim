@@ -57,6 +57,23 @@ test("carrier bracket follows selection and disappears with the target", () => {
   expect(visuals.group.children).not.toContain(marker);
 });
 
+test("LRASM exhaust and trail start only after deployment", () => {
+  const visuals = new CombatVisuals();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = new CombatSystem().getFrame(new Float64Array(18));
+  const missile = {
+    id: "lrasm", team: "player" as const, targetId: "enemy-carrier", type: "lrasm" as const,
+    x: 0, y: 100, z: 0, vx: 0, vy: 0, vz: -30, deploying: true,
+  };
+  visuals.update({ ...frame, missiles: [missile] }, camera, 0);
+  const visual = visuals["missileVisuals"].get(missile.id)!;
+  expect([visual.exhaustCore.visible, visual.exhaustGlow.visible, visual.exhaustPlume.visible]).toEqual([false, false, false]);
+  expect(visual.positions).toHaveLength(0);
+  visuals.update({ ...frame, missiles: [{ ...missile, y: 97, deploying: false }] }, camera, 0);
+  expect([visual.exhaustCore.visible, visual.exhaustGlow.visible, visual.exhaustPlume.visible]).toEqual([true, true, true]);
+  expect(visual.positions).toHaveLength(1);
+});
+
 test("flare smoke follows the moving flare, lingers, and clears on reset", () => {
   const visuals = new CombatVisuals();
   const camera = new THREE.PerspectiveCamera();
@@ -119,7 +136,7 @@ test("enemy explosion lighting can be toggled for active and pooled effects", ()
   expect([...lights, thirdLight].every((light) => !light.visible)).toBe(true);
 });
 
-test("carrier impacts use 5x and fatal hits 50x explosion size without affecting pooled effects", () => {
+test("carrier impacts use 5x and fatal hits 15x explosion size without affecting pooled effects", () => {
   const visuals = new CombatVisuals();
   const camera = new THREE.PerspectiveCamera();
   const frame = new CombatSystem().getFrame(new Float64Array(18));
@@ -130,9 +147,9 @@ test("carrier impacts use 5x and fatal hits 50x explosion size without affecting
   visuals.update(frame, camera, 0);
   visuals.update({ ...frame, enemyExplosions: [{ ...explosion, id: "fatal", kind: "carrier-fatal" }] }, camera, 0.1);
   expect(visuals["enemyExplosionVisuals"].get("fatal")!.effect).toBe(effect);
-  expect(effect["size"]).toBeCloseTo(18.9 * 50);
+  expect(effect["size"]).toBeCloseTo(18.9 * 15);
   visuals.setExplosionStyle("arcade");
-  expect(effect["size"]).toBeCloseTo(18.9 * 50);
+  expect(effect["size"]).toBeCloseTo(18.9 * 15);
   visuals.update(frame, camera, 0);
   visuals.update({ ...frame, enemyExplosions: [explosion] }, camera, 0.1);
   expect(effect["size"]).toBeCloseTo(18.9);

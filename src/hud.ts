@@ -460,7 +460,9 @@ export class FighterHud {
         const tgoLabel = timeToGo === null ? "TGO --" : `TGO~${timeToGo.toFixed(1)}S`;
         ctx.fillStyle = phase === "ACT" ? "#fde047" : "#6ee7b7";
         const chance = missile.type === "lrasm" && missile.hitChance !== undefined
-          ? ` HIT ${Math.floor(missile.hitChance * 100)}%` : "";
+          ? ` HIT ${Math.floor(missile.hitChance * 100)}%`
+          : missile.guidanceRetentionChance !== undefined
+            ? ` GUIDANCE ${Math.round(missile.guidanceRetentionChance * 100)}%` : "";
         ctx.fillText(
           `${missileNumber} ${phase} ${rangeLabel} ${tgoLabel}${chance}`,
           width / 2,

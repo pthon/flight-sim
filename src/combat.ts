@@ -24,6 +24,7 @@ const LRASM_SPEED_MPS = 310;
 const LRASM_TTL_SEC = 90;
 const CARRIER_HIT_RADIUS_M = 100;
 const BAY_DEPLOYMENT_SEC = 0.6;
+const LRASM_DEPLOYMENT_SEC = 0.5;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
 const INITIAL_AMMO = 4;
@@ -70,6 +71,7 @@ export interface CombatMissile {
   type?: "sidewinder" | "lrasm";
   deploying?: boolean;
   hitChance?: number;
+  guidanceRetentionChance?: number;
 }
 
 export interface CombatFlare {
@@ -215,9 +217,11 @@ interface Missile extends CombatMissile {
   assisted: boolean;
   previousTargetVelocity: Vector3 | null;
   deploymentSide?: number;
-  lrasmInitialDistanceM?: number;
-  lrasmPreviousDistanceM?: number;
-  lrasmTrackedDistanceM?: number;
+  lrasmTracking?: {
+    initialDistanceM: number;
+    previousDistanceM: number;
+    trackedDistanceM: number;
+  };
 }
 
 interface Flare {
@@ -677,6 +681,8 @@ export class CombatSystem {
       out.vx = missile.vx; out.vy = missile.vy; out.vz = missile.vz;
       out.type = missile.type; out.deploying = missile.deploying;
       out.hitChance = missile.type === "lrasm" ? missile.hitChance : undefined;
+      out.guidanceRetentionChance = missile.type === "lrasm"
+        ? undefined : missile.assisted ? 1 : missile.guidanceRetentionChance;
     }
     target.missiles.length = this.missiles.length;
     for (let i = 0; i < this.flares.length; i++) {
@@ -898,20 +904,17 @@ export class CombatSystem {
     if (!target || target.health <= 0 || this.lrasmAmmo <= 0 || this.lockProgress < 1 ||
         !this.getLockCandidates(snapshot).some((candidate) => candidate.id === target.id)) return;
     const forward = playerForward(snapshot);
-    const side = this.lrasmAmmo % 2 === 0 ? 1 : -1;
-    const offset = rotateByQuaternion(side * 2.8, -1.1, 0, snapshot);
-    const distance = Math.hypot(
-      target.x - snapshot[0] - offset.x, target.y - snapshot[1] - offset.y,
-      target.z - snapshot[2] - offset.z
-    );
+    const mount = f35cExternalMissileMount((this.lrasmAmmo - 1) % 2);
+    const side = Math.sign(mount.x);
+    const offset = rotateByQuaternion(mount.x, mount.y, mount.z, snapshot);
     this.missiles.push({
       id: `missile-${this.nextMissileId++}`, team: "player", targetId: target.id, type: "lrasm",
       x: snapshot[0] + offset.x, y: snapshot[1] + offset.y, z: snapshot[2] + offset.z,
-      vx: forward.x * LRASM_SPEED_MPS, vy: forward.y * LRASM_SPEED_MPS, vz: forward.z * LRASM_SPEED_MPS,
+      vx: snapshot[3] + forward.x * 30, vy: snapshot[4] + forward.y * 30, vz: snapshot[5] + forward.z * 30,
+      deploying: true, deploymentSide: side,
       age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
       guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
-      hitChance: 0.5, lrasmInitialDistanceM: Math.max(distance - CARRIER_HIT_RADIUS_M, 0.001),
-      lrasmPreviousDistanceM: distance, lrasmTrackedDistanceM: 0,
+      hitChance: 0.5,
     });
     if (!this.crazyMode) this.lrasmAmmo--;
     this.missileLaunchCount++;
@@ -1273,12 +1276,17 @@ export class CombatSystem {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const missile = this.missiles[i];
       if (missile.deploying) {
-        missile.age = Math.min(BAY_DEPLOYMENT_SEC, missile.age + dt);
-        const progress = missile.age / BAY_DEPLOYMENT_SEC;
+        const deploymentDuration = missile.type === "lrasm" ? LRASM_DEPLOYMENT_SEC : BAY_DEPLOYMENT_SEC;
+        missile.age = Math.min(deploymentDuration, missile.age + dt);
+        const progress = missile.type === "lrasm" && missile.age >= deploymentDuration - 1e-9
+          ? 1 : missile.age / deploymentDuration;
         const side = missile.deploymentSide ?? 0;
-        const offset = rotateByQuaternion(
-          side * (1.5 + 2 * progress), -0.5 - (side === 0 ? 3 * progress : 0.5 * progress), 0, snapshot
-        );
+        const mount = missile.type === "lrasm" ? f35cExternalMissileMount(side < 0 ? 0 : 1) : null;
+        const offset = mount
+          ? rotateByQuaternion(mount.x, mount.y - 3 * progress, mount.z, snapshot)
+          : rotateByQuaternion(
+              side * (1.5 + 2 * progress), -0.5 - (side === 0 ? 3 * progress : 0.5 * progress), 0, snapshot
+            );
         missile.x = snapshot[0] + offset.x;
         missile.y = snapshot[1] + offset.y;
         missile.z = snapshot[2] + offset.z;
@@ -1389,21 +1397,19 @@ export class CombatSystem {
         actualTarget.z - missile.z
       );
       if (missile.type === "lrasm") {
-        const previousDistance = missile.lrasmPreviousDistanceM;
-        const initialDistance = missile.lrasmInitialDistanceM;
-        const trackedDistance = missile.lrasmTrackedDistanceM;
-        if (previousDistance === undefined || initialDistance === undefined || trackedDistance === undefined) {
-          throw new Error("LRASM tracking state is missing");
-        }
+        const tracking = missile.lrasmTracking ?? (missile.lrasmTracking = {
+          initialDistanceM: Math.max(distance - CARRIER_HIT_RADIUS_M, 0.001),
+          previousDistanceM: distance,
+          trackedDistanceM: 0,
+        });
         if (this.lockTargetId === missile.targetId && this.lockProgress >= 1) {
-          missile.lrasmTrackedDistanceM = trackedDistance +
-            Math.max(0, Math.max(previousDistance, CARRIER_HIT_RADIUS_M) -
-              Math.max(hitDistance, CARRIER_HIT_RADIUS_M));
-          const progress = missile.lrasmTrackedDistanceM + 1e-6 >= initialDistance
-            ? 1 : missile.lrasmTrackedDistanceM / initialDistance;
+          tracking.trackedDistanceM += Math.max(0, Math.max(tracking.previousDistanceM, CARRIER_HIT_RADIUS_M) -
+            Math.max(hitDistance, CARRIER_HIT_RADIUS_M));
+          const progress = tracking.trackedDistanceM + 1e-6 >= tracking.initialDistanceM
+            ? 1 : tracking.trackedDistanceM / tracking.initialDistanceM;
           missile.hitChance = 0.5 + 0.5 * progress;
         }
-        missile.lrasmPreviousDistanceM = hitDistance;
+        tracking.previousDistanceM = hitDistance;
       }
       const relativeX = actualTarget.x - missile.x;
       const relativeY = actualTarget.y - missile.y;

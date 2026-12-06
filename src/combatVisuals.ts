@@ -446,7 +446,9 @@ export class CombatVisuals {
       visual.exhaustCore.scale.setScalar(exhaustPulse);
       visual.exhaustGlow.scale.setScalar(0.95 + exhaustPulse * 0.2);
       visual.exhaustPlume.scale.set(1, exhaustPulse, 1);
-      visual.positions.push(new THREE.Vector3(missile.x, missile.y, missile.z));
+      if (missile.type !== "lrasm" || !missile.deploying) {
+        visual.positions.push(new THREE.Vector3(missile.x, missile.y, missile.z));
+      }
       if (visual.positions.length > visual.buffer.length / 3) visual.positions.shift();
       const offset = (visual.buffer.length / 3 - visual.positions.length) * 3;
       for (let i = 0; i < visual.positions.length; i++) {
@@ -550,7 +552,7 @@ export class CombatVisuals {
       if (!visual) {
         const effect = this.enemyExplosionPool.pop() ?? new Explosion(this.enemyExplosionLightingEnabled);
         effect.setStyle(this.explosionStyle);
-        const scale = explosion.kind === "carrier-fatal" ? 50 : explosion.kind === "carrier-hit" ? 5 : 1;
+        const scale = explosion.kind === "carrier-fatal" ? 15 : explosion.kind === "carrier-hit" ? 5 : 1;
         effect.start(explosion.x, explosion.y, explosion.z, 18.9 * scale,
           explosion.vx, explosion.vy, explosion.vz);
         visual = { effect };

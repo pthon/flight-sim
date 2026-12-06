@@ -39,6 +39,198 @@ function realisticCombat(random: () => number): CombatSystem {
   return combat;
 }
 
+test("both LRASMs drop from their own mounts for half a second before ignition", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[2] = -30_000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setEnemiesEnabled(false, snapshot);
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+  combat["lockTargetId"] = "enemy-carrier";
+  combat["lockProgress"] = 1;
+  combat["fireLrasm"](snapshot);
+  combat["fireLrasm"](snapshot);
+  expect(combat["missiles"].map((missile) => missile.x)).toEqual([2.8, -2.8]);
+  combat["updateMissiles"](0.49, snapshot);
+  for (const missile of combat["missiles"]) {
+    expect(missile.deploying).toBe(true);
+    expect(missile.y).toBeCloseTo(100 - 1.1 - 3 * 0.98);
+    expect(missile.hitChance).toBe(0.5);
+    expect(missile.lrasmTracking).toBeUndefined();
+  }
+  snapshot[2] -= 100;
+  combat["updateMissiles"](0.01, snapshot);
+  for (const missile of combat["missiles"]) {
+    expect(missile.deploying).toBe(false);
+    expect(missile.y).toBeCloseTo(95.9);
+    expect(missile.z).toBe(snapshot[2]);
+    expect(missile.lrasmTracking).toBeUndefined();
+  }
+  const first = combat["missiles"][0];
+  const distanceAtIgnition = Math.hypot(first.x, first.y - 100, first.z + 35_000);
+  combat["updateMissiles"](0.01, snapshot);
+  expect(first.lrasmTracking?.initialDistanceM).toBeCloseTo(distanceAtIgnition - 100);
+  combat.resupply();
+  combat["lockTargetId"] = "enemy-carrier";
+  combat["lockProgress"] = 1;
+  combat["fireLrasm"](snapshot);
+  const third = combat["missiles"][2];
+  for (let i = 0; i < 9; i++) combat["updateMissiles"](0.05, snapshot);
+  expect(third.deploying).toBe(true);
+  combat["updateMissiles"](0.05, snapshot);
+  expect(third.deploying).toBe(false);
+});
+
+test("air-to-air impacts do not roll and expose their launch-time guidance", () => {
+  for (const type of ["amraam", "sidewinder"] as const) {
+    for (const assist of [false, true]) {
+      let rolls = 0;
+      const combat = new CombatSystem(() => { rolls++; return 0.99; });
+      const snapshot = playerSnapshot();
+      snapshot[1] = 100;
+      combat.reset(snapshot, true, {
+        missileCount: type === "amraam" ? 1 : 0,
+        sidewinderCount: type === "sidewinder" ? 1 : 0, flareCount: 0,
+      });
+      combat.setGuaranteedPlayerMissileHits(assist);
+      combat["enemies"].push({
+        id: "target", x: 0, y: 100, z: -3000, vx: 0, vy: 0, vz: 0,
+        heading: 0, state: "PATROL", health: 1, fireCooldown: 100, trackingTimeSec: 0,
+      });
+      combat["lockTargetId"] = "target";
+      combat["lockProgress"] = 1;
+      combat["lockTrackingTimeSec"] = 3.6;
+      combat["firePlayerMissile"](snapshot);
+      const missile = combat["missiles"][0];
+      expect(missile.type).toBe(type === "sidewinder" ? "sidewinder" : undefined);
+      const buffer = createCombatFrameBuffer();
+      expect(combat.getFrame(snapshot, buffer).missiles[0].hitChance).toBeUndefined();
+      expect(combat.getFrame(snapshot, buffer).missiles[0].guidanceRetentionChance).toBeCloseTo(assist ? 1 : 0.95);
+      combat.setGuidanceChance("player", 0.8);
+      combat.setGuaranteedPlayerMissileHits(!assist);
+      combat["lockProgress"] = 0;
+      expect(combat.getFrame(snapshot, buffer).missiles[0].guidanceRetentionChance).toBeCloseTo(assist ? 1 : 0.95);
+      for (let i = 0; i < 2000 && combat["missiles"].length; i++) {
+        combat["updateMissiles"](0.01, snapshot);
+      }
+      expect(combat["missiles"]).toHaveLength(0);
+      expect(combat.getFrame(snapshot).score).toBe(1);
+      expect(rolls).toBe(0);
+    }
+  }
+});
+
+test("multiple air-to-air missiles retain their own launch-time guidance in reusable frames", () => {
+  const combat = new CombatSystem(() => 0.9);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot, true, { missileCount: 1, sidewinderCount: 1, flareCount: 0 });
+  combat["enemies"].push({
+    id: "target", x: 0, y: 100, z: -5000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL", health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  });
+  combat["lockTargetId"] = "target";
+  combat["lockProgress"] = 1;
+  combat["lockTrackingTimeSec"] = 1.1;
+  combat["firePlayerMissile"](snapshot);
+  combat["lockTrackingTimeSec"] = 3.6;
+  combat["firePlayerMissile"](snapshot);
+  const buffer = createCombatFrameBuffer();
+  const chances = combat.getFrame(snapshot, buffer).missiles.map((missile) => missile.guidanceRetentionChance!);
+  expect(chances[0]).toBeLessThan(chances[1]);
+  expect(chances[1]).toBeCloseTo(0.95);
+  combat["lockProgress"] = 0;
+  for (let i = 0; i < 5; i++) combat["updateMissiles"](0.1, snapshot);
+  expect(combat.getFrame(snapshot, buffer).missiles.map((missile) => missile.guidanceRetentionChance)).toEqual(chances);
+});
+
+test("reused missile telemetry clears guidance and impact chances when weapon types change", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[2] = -30_000;
+  combat.reset(snapshot, true, { missileCount: 2, lrasmCount: 1, externalMountAircraft: "f35c", flareCount: 0 });
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+  combat["enemies"].push({
+    id: "target", x: 0, y: 100, z: -33_000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL", health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  });
+  combat["lockTargetId"] = "target";
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  const buffer = createCombatFrameBuffer();
+  const out = combat.getFrame(snapshot, buffer).missiles[0];
+  expect(out.guidanceRetentionChance).toBeDefined();
+  expect(out.hitChance).toBeUndefined();
+  combat["missiles"].length = 0;
+  combat["lockTargetId"] = "enemy-carrier";
+  combat["fireLrasm"](snapshot);
+  expect(combat.getFrame(snapshot, buffer).missiles[0]).toBe(out);
+  expect(out.hitChance).toBe(0.5);
+  expect(out.guidanceRetentionChance).toBeUndefined();
+  combat["missiles"].length = 0;
+  combat["lockTargetId"] = "target";
+  combat["firePlayerMissile"](snapshot);
+  combat.getFrame(snapshot, buffer);
+  expect(out.hitChance).toBeUndefined();
+  expect(out.guidanceRetentionChance).toBeDefined();
+});
+
+test("flare diversion does not damage the original target", () => {
+  let rolls = 0;
+  const combat = new CombatSystem(() => { rolls++; return 0; });
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  combat["enemies"].push({
+    id: "launcher", x: 0, y: 100, z: 3000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "ENGAGE", health: 1, fireCooldown: 0, trackingTimeSec: 5,
+  });
+  combat["fireEnemyMissiles"](snapshot);
+  const missile = combat["missiles"][0];
+  combat["updateMissiles"](0.1, snapshot);
+  combat["flares"].push({
+    id: "flare-1", x: missile.x, y: missile.y, z: missile.z - 10,
+    vx: 0, vy: 0, vz: 0, age: 0,
+  });
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.decoyed).toBe(true);
+  expect(combat["missiles"]).toHaveLength(0);
+  expect(combat.getFrame(snapshot).playerHealth).toBe(3);
+  expect(rolls).toBe(0);
+});
+
+test("enemy missile impacts do not roll after losing track of player or carrier", () => {
+  for (const target of ["player", "carrier"] as const) {
+    let rolls = 0;
+    const combat = new CombatSystem(() => { rolls++; return 0.99; });
+    const snapshot = playerSnapshot();
+    snapshot[0] = target === "carrier" ? 30_000 : 0;
+    snapshot[1] = 100;
+    combat.reset(snapshot);
+    if (target === "carrier") combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+    const launcher = {
+      id: "launcher", x: 0, y: 100, z: target === "carrier" ? -3000 : 3000,
+      vx: 0, vy: 0, vz: 0, heading: target === "carrier" ? Math.PI : 0,
+      state: "ENGAGE" as const, health: 1, fireCooldown: 0, trackingTimeSec: 5,
+    };
+    combat["enemies"].push(launcher);
+    combat["fireEnemyMissiles"](snapshot);
+    const missile = combat["missiles"][0];
+    expect(missile.targetId).toBe(target === "carrier" ? "friendly-carrier" : "player");
+    launcher.trackingTimeSec = 0;
+    launcher.heading += Math.PI;
+    for (let i = 0; i < 2000 && combat["missiles"].length; i++) {
+      combat["updateMissiles"](0.01, snapshot);
+    }
+    expect(combat["missiles"]).toHaveLength(0);
+    const frame = combat.getFrame(snapshot);
+    expect(target === "player" ? frame.playerHealth : frame.carrierBattle?.friendly.health).toBe(target === "player" ? 2 : 1);
+    expect(rolls).toBe(0);
+  }
+});
+
 test("LRASM acquisition is limited to 10 km and two fully tracked missiles destroy the carrier", () => {
   const combat = new CombatSystem(() => 1 - Number.EPSILON);
   const snapshot = playerSnapshot();
@@ -138,6 +330,7 @@ test("LRASM impacts use the earned chance and can miss or hit without continued 
     combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
     step(combat, snapshot, 0, 150);
     step(combat, snapshot, BTN_MISSILE_FIRE);
+    step(combat, snapshot, 0, 60);
     snapshot[6] = 0;
     snapshot[8] = 1;
     step(combat, snapshot, 0, 2500);
@@ -158,6 +351,7 @@ test("carrier impacts identify ordinary and fatal explosions in reusable combat 
   step(combat, snapshot, BTN_MISSILE_FIRE);
   step(combat, snapshot);
   step(combat, snapshot, BTN_MISSILE_FIRE);
+  step(combat, snapshot, 0, 60);
   for (const missile of combat["missiles"]) {
     missile.x = 0;
     missile.y = 100;
