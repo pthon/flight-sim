@@ -236,6 +236,8 @@ export class FlightRenderer {
   private crashed = false;
   private sceneHour = 12;
   private mapPreset: MapPresetId = "carrier";
+  private mapGeneration = 0;
+  private aircraftGeneration = 0;
   private tmpQuat = new THREE.Quaternion();
   private tmpOrbitQuat = new THREE.Quaternion();
   private tmpInverseQuat = new THREE.Quaternion();
@@ -329,10 +331,12 @@ export class FlightRenderer {
   }
 
   public async setAircraftPreset(preset: AircraftPresetId): Promise<void> {
+    const generation = ++this.aircraftGeneration;
     const pending = this.rig.setPreset(this.configs[preset]);
     let geometry = this.rig.getVaporGeometry();
     this.vapor.configure(geometry.bounds, geometry.left, geometry.right);
     await pending;
+    if (generation !== this.aircraftGeneration) return;
     geometry = this.rig.getVaporGeometry();
     this.vapor.configure(geometry.bounds, geometry.left, geometry.right);
   }
@@ -490,14 +494,20 @@ export class FlightRenderer {
   }
 
   public async setMapPreset(preset: MapPresetId): Promise<void> {
+    const generation = ++this.mapGeneration;
     this.mapPreset = preset;
     if (preset === "moon") this.vapor.reset();
     await this.mapCtrl.setMap(preset, this.sceneHour);
+    if (generation !== this.mapGeneration) return;
     this.sceneCtrl.applyTimeOfDay(this.sceneHour, preset === "moon");
   }
 
   public get startPosition(): MapStartPosition {
     return this.mapCtrl.startPosition;
+  }
+
+  public getStartPosition(out: MapStartPosition): MapStartPosition {
+    return this.mapCtrl.getStartPosition(out);
   }
 
   public get carrierPosition(): { x: number; y: number; z: number } | undefined {

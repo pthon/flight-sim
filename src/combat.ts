@@ -125,6 +125,26 @@ export interface CombatFrame {
   missionComplete: boolean;
 }
 
+export interface CombatFrameBuffer extends Omit<CombatFrame,
+  "enemies" | "missiles" | "flareEffects" | "enemyExplosions" | "gunProjectiles"> {
+  enemies: CombatContact[];
+  missiles: CombatMissile[];
+  flareEffects: CombatFlare[];
+  enemyExplosions: CombatExplosion[];
+  gunProjectiles: CombatProjectile[];
+}
+
+export function createCombatFrameBuffer(): CombatFrameBuffer {
+  return {
+    enemies: [], missiles: [], flareEffects: [], enemyExplosions: [], gunProjectiles: [],
+    wave: 0, gunAmmo: 0, gunCapacity: 0, gunShotCount: 0, lockedTargetId: null,
+    lockProgress: 0, lockGuidanceChance: 0, enemyTrackingPlayer: false, ammo: 0,
+    flares: 0, playerHealth: 0, score: 0, hitConfirmedRemainingSec: 0, missileLaunchCount: 0,
+    flareDropCount: 0, nearMissCount: 0, nearestThreatDistM: null, incomingBearingRad: null,
+    missionComplete: false,
+  };
+}
+
 export interface CombatLoadout {
   missileCount: number;
   sidewinderCount?: number;
@@ -554,7 +574,8 @@ export class CombatSystem {
     this.updateWave(h, snapshot, groundHeight);
   }
 
-  public getFrame(snapshot: Float64Array): CombatFrame {
+  // A supplied buffer is overwritten; use separate buffers when retaining a previous frame.
+  public getFrame(snapshot: Float64Array, target: CombatFrameBuffer = createCombatFrameBuffer()): CombatFrameBuffer {
     let nearestThreatDistM: number | null = null;
     let incomingBearingRad: number | null = null;
     const forward = playerForward(snapshot);
@@ -573,44 +594,80 @@ export class CombatSystem {
       }
     }
 
-    return {
-      enemies: this.enemies
-        .filter((enemy) => enemy.health > 0)
-        .map(({ id, x, y, z, vx, vy, vz, heading, state, health }) =>
-          ({ id, x, y, z, vx, vy, vz, heading, state, health })),
-      wave: this.wave,
-      missiles: this.missiles.map(({ id, team, targetId, x, y, z, vx, vy, vz, type, deploying }) => ({
-        id, team, targetId, x, y, z, vx, vy, vz, type, deploying,
-      })),
-      flareEffects: this.flares.map(({ id, x, y, z, age }) => ({ id, x, y, z, age })),
-      enemyExplosions: this.enemyExplosions.map(({ id, x, y, z, vx, vy, vz, age }) => ({ id, x, y, z, vx, vy, vz, age })),
-      gunProjectiles: this.gunProjectiles.map((projectile) => ({ ...projectile })),
-      gunAmmo: this.gunAmmo,
-      gunCapacity: this.initialGunAmmo,
-      gunShotCount: this.gunShotCount,
-      lockedTargetId: this.lockTargetId,
-      lockProgress: this.lockProgress,
-      lockGuidanceChance: this.lockTargetId
-        ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance)
-        : 0,
-      enemyTrackingPlayer: this.enemies.some((enemy) => enemy.health > 0 && enemy.trackingTimeSec > 0),
-      ammo: this.ammo + this.sidewinderAmmo,
-      sidewinderAmmo: this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined,
-      externalMissileAmmo: this.initialExternalMissileAmmo > 0 ? this.externalMissileAmmo : undefined,
-      externalSidewinderAmmo: this.initialExternalSidewinderAmmo > 0 ? this.externalSidewinderAmmo : undefined,
-      flares: this.flaresRemaining,
-      playerHealth: this.playerHealth,
-      score: this.score,
-      hitConfirmedRemainingSec: this.hitConfirmedRemainingSec,
-      missileLaunchCount: this.missileLaunchCount,
-      flareDropCount: this.flareDropCount,
-      nearMissCount: this.nearMissCount,
-      nearestThreatDistM,
-      incomingBearingRad,
-      missionComplete: this.enemiesEnabled && !this.crazyMode &&
-        this.wave >= this.mission.waves.enemyCounts.length &&
-        this.enemies.length === 0,
-    };
+    let count = 0;
+    let tracking = false;
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0) continue;
+      tracking ||= enemy.trackingTimeSec > 0;
+      const out = target.enemies[count] ?? (target.enemies[count] = {
+        id: "", x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: 0,
+      });
+      out.id = enemy.id; out.x = enemy.x; out.y = enemy.y; out.z = enemy.z;
+      out.vx = enemy.vx; out.vy = enemy.vy; out.vz = enemy.vz;
+      out.heading = enemy.heading; out.state = enemy.state; out.health = enemy.health;
+      count++;
+    }
+    target.enemies.length = count;
+    for (let i = 0; i < this.missiles.length; i++) {
+      const missile = this.missiles[i];
+      const out = target.missiles[i] ?? (target.missiles[i] = {
+        id: "", team: "player", targetId: "", x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+      });
+      out.id = missile.id; out.team = missile.team; out.targetId = missile.targetId;
+      out.x = missile.x; out.y = missile.y; out.z = missile.z;
+      out.vx = missile.vx; out.vy = missile.vy; out.vz = missile.vz;
+      out.type = missile.type; out.deploying = missile.deploying;
+    }
+    target.missiles.length = this.missiles.length;
+    for (let i = 0; i < this.flares.length; i++) {
+      const flare = this.flares[i];
+      const out = target.flareEffects[i] ?? (target.flareEffects[i] = { id: "", x: 0, y: 0, z: 0, age: 0 });
+      out.id = flare.id; out.x = flare.x; out.y = flare.y; out.z = flare.z; out.age = flare.age;
+    }
+    target.flareEffects.length = this.flares.length;
+    for (let i = 0; i < this.enemyExplosions.length; i++) {
+      const explosion = this.enemyExplosions[i];
+      const out = target.enemyExplosions[i] ?? (target.enemyExplosions[i] = {
+        id: "", x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0,
+      });
+      out.id = explosion.id; out.x = explosion.x; out.y = explosion.y; out.z = explosion.z;
+      out.vx = explosion.vx; out.vy = explosion.vy; out.vz = explosion.vz; out.age = explosion.age;
+    }
+    target.enemyExplosions.length = this.enemyExplosions.length;
+    for (let i = 0; i < this.gunProjectiles.length; i++) {
+      const projectile = this.gunProjectiles[i];
+      const out = target.gunProjectiles[i] ?? (target.gunProjectiles[i] = {
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0,
+      });
+      out.x = projectile.x; out.y = projectile.y; out.z = projectile.z;
+      out.vx = projectile.vx; out.vy = projectile.vy; out.vz = projectile.vz; out.age = projectile.age;
+    }
+    target.gunProjectiles.length = this.gunProjectiles.length;
+    target.wave = this.wave;
+    target.gunAmmo = this.gunAmmo;
+    target.gunCapacity = this.initialGunAmmo;
+    target.gunShotCount = this.gunShotCount;
+    target.lockedTargetId = this.lockTargetId;
+    target.lockProgress = this.lockProgress;
+    target.lockGuidanceChance = this.lockTargetId
+      ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance) : 0;
+    target.enemyTrackingPlayer = tracking;
+    target.ammo = this.ammo + this.sidewinderAmmo;
+    target.sidewinderAmmo = this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined;
+    target.externalMissileAmmo = this.initialExternalMissileAmmo > 0 ? this.externalMissileAmmo : undefined;
+    target.externalSidewinderAmmo = this.initialExternalSidewinderAmmo > 0 ? this.externalSidewinderAmmo : undefined;
+    target.flares = this.flaresRemaining;
+    target.playerHealth = this.playerHealth;
+    target.score = this.score;
+    target.hitConfirmedRemainingSec = this.hitConfirmedRemainingSec;
+    target.missileLaunchCount = this.missileLaunchCount;
+    target.flareDropCount = this.flareDropCount;
+    target.nearMissCount = this.nearMissCount;
+    target.nearestThreatDistM = nearestThreatDistM;
+    target.incomingBearingRad = incomingBearingRad;
+    target.missionComplete = this.enemiesEnabled && !this.crazyMode &&
+      this.wave >= this.mission.waves.enemyCounts.length && this.enemies.length === 0;
+    return target;
   }
 
   public get isPlayerDestroyed(): boolean {

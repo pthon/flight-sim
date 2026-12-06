@@ -1,14 +1,36 @@
 import { expect, test } from "bun:test";
 import {
   createMousePointerLock, getPitchInput, getYawInput, isBrowserShortcut, KeyboardStick,
+  PendingStepInput, type ControlFrame,
 } from "../src/input";
 import {
   BTN_FLARE_DROP,
+  BTN_GUN_FIRE,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
   BTN_THROTTLE_UP,
 } from "../src/sim";
 import { normalizeFlightControls } from "../src/flightControls";
+
+test("pending fixed-step input preserves simultaneous taps and cancels touch gun separately", () => {
+  const input = new PendingStepInput();
+  const frame: ControlFrame = {
+    pitch: 0, roll: 0, yaw: 0, buttons: 0, throttle: undefined, mouseControlEnabled: false,
+    mouseFireRequested: true, mouseGunHeld: false, mouseGunRequested: true,
+    mouseFlareRequested: true, touchFireRequested: false, touchFlareRequested: false, touchGunHeld: false,
+    touchGunRequested: true, rearView: false, freeView: { active: false, yaw: 0, pitch: 0 },
+  };
+  input.add(frame);
+  input.cancelTouchGun();
+  expect(input.consume(frame)).toBe(BTN_MISSILE_FIRE | BTN_GUN_FIRE | BTN_FLARE_DROP);
+  expect(input.consume(frame)).toBe(0);
+  input.add({ ...frame, mouseFireRequested: false, mouseGunRequested: false, mouseFlareRequested: false });
+  input.cancelTouchGun();
+  expect(input.consume(frame)).toBe(0);
+  input.add({ ...frame, mouseFireRequested: false, mouseGunRequested: false,
+    mouseFlareRequested: false, touchGunRequested: false, touchFlareRequested: true });
+  expect(input.consume(frame)).toBe(BTN_FLARE_DROP);
+});
 
 test("pitch keys use inverted-Y directions", () => {
   const pitchUpKeys = new Set(["KeyW", "ArrowUp"]);

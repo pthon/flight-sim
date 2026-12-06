@@ -25,6 +25,21 @@ function fakeOcean(): Water {
   }) as unknown as Water;
 }
 
+test("stale carrier requests cannot reveal an older same-preset load", async () => {
+  const maps = new MapEnvironmentController(fakeOcean());
+  const resolvers: (() => void)[] = [];
+  maps["loadCarrier"] = () => new Promise((resolve) => resolvers.push(resolve));
+  const first = maps.setMap("carrier", 12);
+  await maps.setMap("ocean", 12);
+  const latest = maps.setMap("carrier", 12);
+  resolvers[0]();
+  await first;
+  expect(maps["carrierGroup"].visible).toBe(false);
+  resolvers[1]();
+  await latest;
+  expect(maps["carrierGroup"].visible).toBe(true);
+});
+
 test("water reflections can be disabled without stopping water animation", () => {
   const ocean = new Water(new THREE.PlaneGeometry(), {});
   const camera = new THREE.PerspectiveCamera();

@@ -137,6 +137,7 @@ export class AircraftRig {
   private animatedAfterburner = false;
   private f35Afterburner = false;
   private activePreset: AircraftPresetId | null = null;
+  private presetGeneration = 0;
   private targetMaxDimensionMeters = 18.9;
   private vaporBounds = new THREE.Box3(
     new THREE.Vector3(-6, -1.4, -7),
@@ -484,6 +485,7 @@ export class AircraftRig {
   }
 
   public async setPreset(config: AircraftConfig): Promise<void> {
+    const generation = ++this.presetGeneration;
     this.activePreset = config.id;
     this.targetMaxDimensionMeters = config.targetMaxDimensionMeters;
     this.placeholder.scale.setScalar(config.targetMaxDimensionMeters / 14);
@@ -506,17 +508,23 @@ export class AircraftRig {
     try {
       model = await pending;
     } catch (error) {
-      if (this.activePreset !== config.id) return;
+      if (generation !== this.presetGeneration) return;
       if (this.cache.get(config.id) === pending) this.cache.delete(config.id);
       throw new Error(`Could not load ${config.displayName} from ${config.modelUrl}`, {
         cause: error,
       });
     }
 
-    if (this.activePreset !== config.id) return;
+    if (generation !== this.presetGeneration) return;
 
-    const missileRack = await this.buildMissileRack(config);
-    if (this.activePreset !== config.id) return;
+    let missileRack: THREE.Group | null;
+    try {
+      missileRack = await this.buildMissileRack(config);
+    } catch (error) {
+      if (generation !== this.presetGeneration) return;
+      throw error;
+    }
+    if (generation !== this.presetGeneration) return;
     this.loadedGroup = model;
     this.missileRack = missileRack;
     this.bindControlSurfaces(model);

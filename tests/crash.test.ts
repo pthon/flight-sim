@@ -57,6 +57,31 @@ test("water and excessive pitch or bank cause crashes; rising terrain can be lan
   }
 });
 
+test("plain quaternion touchdown checks match YXZ pitch and bank at arbitrary attitudes", () => {
+  const detector = new CrashDetector();
+  const world: CollisionWorld = {
+    groundHeight: () => 0, hitsBuilding: () => false, isWater: () => false,
+  };
+  let seed = 41;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let i = 0; i < 500; i++) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      (random() - 0.5) * Math.PI, (random() - 0.5) * 2 * Math.PI,
+      (random() - 0.5) * 2 * Math.PI, "YXZ"
+    ));
+    const angles = new THREE.Euler().setFromQuaternion(q, "YXZ");
+    const touchdown = snapshot(0, 2);
+    touchdown.set([q.w, q.x, q.y, q.z], 6);
+    detector.reset(snapshot(0, 5));
+    const expected = Math.abs(angles.x) > 20 * Math.PI / 180 ||
+      Math.abs(angles.z) > 15 * Math.PI / 180 ? "crash" : "landed";
+    expect(detector.check(snapshot(0, 5), touchdown, world, 5, -2)).toBe(expected);
+  }
+});
+
 test("negative terrain does not get clamped to sea level", async () => {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   const sim = new FlightSim(config.physics, "ground");

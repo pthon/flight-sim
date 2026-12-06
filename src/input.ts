@@ -1,12 +1,14 @@
 import {
   BTN_FLARE_DROP,
+  BTN_GUN_FIRE,
   BTN_LOCK_CYCLE,
   BTN_MISSILE_FIRE,
   BTN_THROTTLE_DN,
   BTN_THROTTLE_UP,
 } from "./sim";
-import { normalizeFlightControls } from "./flightControls";
+import { normalizeFlightControl } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
+import { parseBoundedNumber } from "./flightSettings";
 
 export interface ControlFrame extends NormalizedFlightControls {
   buttons: number;
@@ -17,6 +19,7 @@ export interface ControlFrame extends NormalizedFlightControls {
   mouseGunRequested: boolean;
   mouseFlareRequested: boolean;
   touchFireRequested: boolean;
+  touchFlareRequested: boolean;
   touchGunHeld: boolean;
   touchGunRequested: boolean;
   rearView: boolean;
@@ -30,6 +33,41 @@ export interface ControlFrame extends NormalizedFlightControls {
 export interface TouchControls {
   stick: HTMLElement;
   throttle: HTMLInputElement;
+}
+
+const PENDING_MISSILE = 1;
+const PENDING_MOUSE_GUN = 2;
+const PENDING_TOUCH_GUN = 4;
+const PENDING_FLARE = 8;
+
+export class PendingStepInput {
+  private actions = 0;
+
+  add(frame: ControlFrame): void {
+    if (frame.mouseFireRequested || frame.touchFireRequested) this.actions |= PENDING_MISSILE;
+    if (frame.mouseGunRequested) this.actions |= PENDING_MOUSE_GUN;
+    if (frame.touchGunRequested) this.actions |= PENDING_TOUCH_GUN;
+    if (frame.mouseFlareRequested || frame.touchFlareRequested) this.actions |= PENDING_FLARE;
+  }
+
+  cancelTouchGun(): void {
+    this.actions &= ~PENDING_TOUCH_GUN;
+  }
+
+  clear(): void {
+    this.actions = 0;
+  }
+
+  consume(frame: ControlFrame): number {
+    let buttons = frame.buttons;
+    if (this.actions & PENDING_MISSILE) buttons |= BTN_MISSILE_FIRE;
+    if (this.actions & PENDING_FLARE) buttons |= BTN_FLARE_DROP;
+    if (frame.mouseGunHeld || frame.touchGunHeld || (this.actions & (PENDING_MOUSE_GUN | PENDING_TOUCH_GUN))) {
+      buttons |= BTN_GUN_FIRE;
+    }
+    this.clear();
+    return buttons;
+  }
 }
 
 const MOUSE_FULL_DEFLECTION_PIXELS_PER_SECOND = 500;
@@ -47,6 +85,30 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement &&
     (target.isContentEditable || target instanceof HTMLInputElement ||
       target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement);
+}
+
+export function installFlightShortcuts(handlers: {
+  isCrashed: () => boolean;
+  restart: () => void;
+  pause: () => void;
+  help: () => void;
+  blur: () => void;
+}): void {
+  window.addEventListener("keydown", (event) => {
+    const target = event.target;
+    if (event.repeat || (event.ctrlKey && (handlers.isCrashed() || !isFlightControlShortcut(event))) ||
+        event.altKey || event.metaKey || isEditableTarget(target)) return;
+    if (event.key === "Enter" && handlers.isCrashed() && !event.shiftKey &&
+        !(target instanceof HTMLButtonElement) && !(target instanceof HTMLAnchorElement)) {
+      event.preventDefault();
+      handlers.restart();
+    } else if (event.code === "KeyP" && !handlers.isCrashed()) {
+      handlers.pause();
+    } else if (event.code === "KeyH") {
+      handlers.help();
+    }
+  });
+  window.addEventListener("blur", handlers.blur);
 }
 
 export function isBrowserShortcut(
@@ -160,7 +222,8 @@ export class KeyboardStick {
     onMouseControlChange: (enabled: boolean) => void = () => {},
     touchControls?: TouchControls,
     shouldInterceptBrowserShortcuts: () => boolean = () => true,
-    hasMouseGun: () => boolean = () => false
+    hasMouseGun: () => boolean = () => false,
+    onError: (error: unknown) => void = console.error
   ) {
     this.onMouseControlChange = onMouseControlChange;
     window.addEventListener("keydown", (e) => {
@@ -194,6 +257,10 @@ export class KeyboardStick {
 
     mouseTarget.addEventListener("mousemove", (event) => {
       const e = event as MouseEvent;
+      if (!Number.isFinite(e.movementX) || !Number.isFinite(e.movementY)) {
+        onError(new RangeError("Mouse movement must be finite"));
+        return;
+      }
       if (this.freeViewActive) {
         this.freeViewYaw += e.movementX * 0.004;
         this.freeViewPitch -= e.movementY * 0.004;
@@ -249,6 +316,12 @@ export class KeyboardStick {
       };
       const updateStick = (event: PointerEvent) => {
         const bounds = touchControls.stick.getBoundingClientRect();
+        if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) ||
+            !Number.isFinite(bounds.left) || !Number.isFinite(bounds.top) ||
+            !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height)) {
+          onError(new RangeError("Touch position must be finite"));
+          return;
+        }
         const dx = event.clientX - (bounds.left + bounds.width / 2);
         const dy = event.clientY - (bounds.top + bounds.height / 2);
         const distance = Math.hypot(dx, dy);
@@ -276,16 +349,20 @@ export class KeyboardStick {
       touchControls.stick.addEventListener("pointercancel", releaseStick);
       touchControls.stick.addEventListener("lostpointercapture", releaseStick);
 
-      touchControls.throttle.addEventListener("input", () => {
-        this.touchThrottle = Number(touchControls.throttle.value) / 100;
-      });
-      touchControls.throttle.addEventListener("change", () => {
-        this.touchThrottle = Number(touchControls.throttle.value) / 100;
-      });
+      const updateThrottle = () => {
+        try {
+          this.touchThrottle = parseBoundedNumber(touchControls.throttle.value, "Touch throttle", -100, 100) / 100;
+        } catch (error) {
+          onError(error);
+        }
+      };
+      touchControls.throttle.addEventListener("input", updateThrottle);
+      touchControls.throttle.addEventListener("change", updateThrottle);
     }
   }
 
   public setTouchThrottle(value: number): void {
+    if (!Number.isFinite(value)) throw new RangeError("Touch throttle must be finite");
     this.touchThrottle = Math.max(-1, Math.min(1, value));
   }
 
@@ -373,14 +450,9 @@ export class KeyboardStick {
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
     }
-    const normalized = normalizeFlightControls({
-      pitch: getPitchInput(this.keys) + this.touchPitch + (freeView ? 0 : mousePitch),
-      roll: (rollR ? 1 : 0) - (rollL ? 1 : 0) + this.touchRoll + (freeView ? 0 : mouseRoll),
-      yaw: getYawInput(this.keys),
-    });
-    const targetPitch = normalized.pitch;
-    const targetRoll = normalized.roll;
-    const targetYaw = normalized.yaw;
+    const targetPitch = normalizeFlightControl(getPitchInput(this.keys) + this.touchPitch + (freeView ? 0 : mousePitch));
+    const targetRoll = normalizeFlightControl((rollR ? 1 : 0) - (rollL ? 1 : 0) + this.touchRoll + (freeView ? 0 : mouseRoll));
+    const targetYaw = normalizeFlightControl(getYawInput(this.keys));
     const alpha = 1 - Math.exp(-6.5 * dt);
     this.pitch += (targetPitch - this.pitch) * alpha;
     this.roll += (targetRoll - this.roll) * alpha;
@@ -402,10 +474,13 @@ export class KeyboardStick {
       mouseGunRequested,
       mouseFlareRequested,
       touchFireRequested,
+      touchFlareRequested,
       touchGunHeld: this.touchGunHeld,
       touchGunRequested,
       rearView: this.keys.has("KeyR"),
-      ...normalizeFlightControls({ pitch: this.pitch, roll: this.roll, yaw: this.yaw }),
+      pitch: normalizeFlightControl(this.pitch),
+      roll: normalizeFlightControl(this.roll),
+      yaw: normalizeFlightControl(this.yaw),
       freeView: {
         active: freeView,
         yaw: this.freeViewYaw,

@@ -1,6 +1,6 @@
 import type { AircraftConfig, LaunchSiteId } from "./aircraftConfig";
 import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
-import type { MapPresetId } from "./maps";
+import type { MapPresetId } from "./world";
 import type { StartMode } from "./sim";
 
 function launchSiteForMap(map: MapPresetId): LaunchSiteId {

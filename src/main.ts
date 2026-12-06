@@ -1,20 +1,22 @@
-import {
-  AIRCRAFT_PRESET_IDS, F22_EXTERNAL_MISSILES, F35C_EXTERNAL_MISSILES,
-  F35C_EXTERNAL_SIDEWINDERS, loadAircraftConfigs,
-} from "./aircraftConfig";
-import type { AircraftConfig, AircraftPresetId } from "./aircraftConfig";
+import { AIRCRAFT_PRESET_IDS, loadAircraftConfigs } from "./aircraftConfig";
+import type { AircraftPresetId } from "./aircraftConfig";
 import { getStartCompatibilityError } from "./aircraftCompatibility";
 import { AircraftAudio } from "./aircraftAudio";
 import { AudioManager } from "./audio/AudioManager";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
-import { CombatSystem, getExternalStoresDragAreaM2, getStoresMassKg } from "./combat";
+import { CombatSystem, createCombatFrameBuffer, getExternalStoresDragAreaM2, getStoresMassKg } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import { FrameRateCounter } from "./frameRate";
 import type { MissionHudMessage, ResupplyHudData } from "./hud";
 import { setFlightUnloadGuard } from "./flightUnloadGuard";
-import { createMousePointerLock, isFlightControlShortcut, KeyboardStick } from "./input";
+import { FlightSession, type FlightWorld } from "./flightSession";
+import {
+  getCombatLoadout, parseAircraftPreset, parseBoundedNumber, parseLoadoutMode,
+  parseMapPreset, parseStartMode, type FlightSelection, type LoadoutMode,
+} from "./flightSettings";
+import { createMousePointerLock, installFlightShortcuts, KeyboardStick, PendingStepInput } from "./input";
 import type { MapPresetId } from "./maps";
 import { FlightRenderer } from "./renderer";
 import {
@@ -22,11 +24,10 @@ import {
   randomSceneHour,
   SCENE_TIME_SAMPLING_RATE,
 } from "./scenes";
-import type { CombatLoadout } from "./combat";
-import { BTN_FLARE_DROP, BTN_GUN_FIRE, BTN_MISSILE_FIRE, FlightSim, type StartMode } from "./sim";
+import { FlightSim } from "./sim";
 import { ResupplyPassDetector } from "./resupply";
 import { DEFAULT_MISSION } from "./mission";
-import { SIMULATION_FEATURES, type SimulationFeatures } from "./features";
+import { SIMULATION_FEATURES } from "./features";
 import { SoundtrackAudio } from "./soundtrackAudio";
 import { StallAudio } from "./stallAudio";
 import { MissionAudio } from "./missionAudio";
@@ -41,6 +42,16 @@ interface FullscreenDocument extends Document {
 interface FullscreenElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
+
+type LanState =
+  | { kind: "disconnected" }
+  | { kind: "signaling"; link: LanFlightLink; role: "host" | "joiner" }
+  | { kind: "waiting-answer"; link: LanFlightLink }
+  | { kind: "accepting-answer"; link: LanFlightLink }
+  | { kind: "waiting-connection"; link: LanFlightLink }
+  | { kind: "connected"; link: LanFlightLink };
+
+type FlightState = { kind: "flying" } | { kind: "paused"; since: number } | { kind: "crashed" };
 
 const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35c";
 
@@ -116,47 +127,17 @@ const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElemen
 let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
-  document.addEventListener("contextmenu", (event) => {
-    if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
-  });
-  document.addEventListener("dragstart", (event) => event.preventDefault());
-  document.addEventListener("selectstart", (event) => {
-    if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
-  });
-  document.addEventListener("wheel", (event) => {
-    if (!(event.target instanceof Node &&
-      (multiplayerPanel.contains(event.target) || graphicsPanel.contains(event.target) ||
-        helpPanel.contains(event.target)))) event.preventDefault();
-  }, { passive: false });
-}
-
-function currentPreset(): AircraftPresetId {
-  return AIRCRAFT_PRESET_IDS.find((id) => id === selectEl.value) ?? DEFAULT_AIRCRAFT_PRESET;
-}
-
-function currentStartMode(): StartMode {
-  if (startModeEl.value === "fl350" || startModeEl.value === "fl100") {
-    return startModeEl.value;
-  }
-  return "ground";
+  sceneCanvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  sceneCanvas.addEventListener("dragstart", (event) => event.preventDefault());
+  sceneCanvas.addEventListener("selectstart", (event) => event.preventDefault());
 }
 
 function currentTimeOfDay(): number {
-  const rawValue = timeOfDayInput.value.trim();
-  const hour = Number(rawValue);
-  if (rawValue.length === 0 || !Number.isFinite(hour) || hour < 0 || hour > 23) {
-    throw new RangeError("Time of day must be between 0 and 23");
-  }
-  return hour;
+  return parseBoundedNumber(timeOfDayInput.value, "Time of day", 0, 23);
 }
 
 function currentTimerate(): number {
-  const rawValue = timerateInput.value.trim();
-  const value = Number(rawValue);
-  if (rawValue.length === 0 || !Number.isFinite(value) || value < 0) {
-    throw new RangeError("Timerate must be a non-negative number of hours per minute");
-  }
-  return value;
+  return parseBoundedNumber(timerateInput.value, "Timerate", 0, Number.MAX_SAFE_INTEGER);
 }
 
 function formatClock(hour: number): string {
@@ -164,13 +145,6 @@ function formatClock(hour: number): string {
   const hours = Math.floor(minuteOfDay / 60);
   const minutes = minuteOfDay % 60;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
-function currentMap(): MapPresetId {
-  const value = mapSelectEl.value;
-  if (value === "ocean" || value === "island" || value === "manhattan" || value === "moon" ||
-    value === "carrier") return value;
-  throw new Error(`Unknown map: ${value}`);
 }
 
 function setStatus(message: string, isError = false): void {
@@ -183,28 +157,6 @@ function showError(error: unknown): void {
   console.error(error);
   const message = error instanceof Error ? error.message : String(error);
   setStatus(message, true);
-}
-
-function getCombatLoadout(config: AircraftConfig): CombatLoadout {
-  const beast = loadoutEl.value === "beast";
-  const externalMissileCount = beast
-    ? config.id === "f22" ? F22_EXTERNAL_MISSILES : config.id === "f35c" ? F35C_EXTERNAL_MISSILES : 0
-    : 0;
-  const externalSidewinderCount = beast && config.id === "f35c" ? F35C_EXTERNAL_SIDEWINDERS : 0;
-  return {
-    missileCount: (config.missiles?.count ?? 0) + externalMissileCount,
-    externalMissileCount,
-    externalSidewinderCount,
-    externalMountAircraft: config.id === "f35c" ? "f35c" : "f22",
-    sidewinderCount: config.id === "f35c" ? externalSidewinderCount : config.sidewinders?.count ?? 0,
-    flareCount: config.flares?.count ?? 0,
-    gunRounds: config.gun?.rounds ?? (config.id === "f35c" ? 181 : 0),
-    gunRoundsPerMinute: config.gun?.roundsPerMinute,
-    internalMissileBay: config.id === "f22" || config.id === "f35c",
-    enemyRadarProfile: config.id === "f22" || config.id === "f35c"
-      ? beast ? "beast" : "stealth"
-      : undefined,
-  };
 }
 
 function updateAudioButton(enabled: boolean): void {
@@ -250,7 +202,8 @@ function setHelpOpen(open: boolean): void {
 async function start(): Promise<void> {
   setStatus("Loading aircraft configuration...");
   const configs = await loadAircraftConfigs();
-  const features: SimulationFeatures = { ...SIMULATION_FEATURES };
+  let enemiesEnabled = SIMULATION_FEATURES.enableEnemies;
+  let guaranteedMissileHits = SIMULATION_FEATURES.guaranteePlayerMissileHits;
 
   selectEl.replaceChildren(
     ...AIRCRAFT_PRESET_IDS.map((id) => {
@@ -262,48 +215,56 @@ async function start(): Promise<void> {
   );
   selectEl.value = DEFAULT_AIRCRAFT_PRESET;
 
-  let lastValidAircraft = currentPreset();
-  let lastValidStartMode = currentStartMode();
-  let lastValidMap = currentMap();
+  let selection: FlightSelection = {
+    aircraft: parseAircraftPreset(selectEl.value),
+    startMode: parseStartMode(startModeEl.value),
+    map: parseMapPreset(mapSelectEl.value),
+  };
+  let loadoutMode = parseLoadoutMode(loadoutEl.value);
+  const currentPreset = () => selection.aircraft;
+  const currentStartMode = () => selection.startMode;
+  const currentMap = () => selection.map;
+  const currentLoadout = () => getCombatLoadout(configs[selection.aircraft], loadoutMode);
 
   function validateSelection(): boolean {
-    const error = getStartCompatibilityError(
-      configs[currentPreset()],
-      currentMap(),
-      currentStartMode(),
-      SIMULATION_FEATURES
-    );
-    if (!error) return true;
-
-    selectEl.value = lastValidAircraft;
-    startModeEl.value = lastValidStartMode;
-    mapSelectEl.value = lastValidMap;
-    setStatus(error, true);
-    return false;
-  }
-
-  function rememberSelection(): void {
-    lastValidAircraft = currentPreset();
-    lastValidStartMode = currentStartMode();
-    lastValidMap = currentMap();
+    try {
+      const candidate: FlightSelection = {
+        aircraft: parseAircraftPreset(selectEl.value),
+        startMode: parseStartMode(startModeEl.value),
+        map: parseMapPreset(mapSelectEl.value),
+      };
+      const error = getStartCompatibilityError(
+        configs[candidate.aircraft], candidate.map, candidate.startMode, SIMULATION_FEATURES
+      );
+      if (error) throw new Error(error);
+      selection = candidate;
+      return true;
+    } catch (error) {
+      selectEl.value = selection.aircraft;
+      startModeEl.value = selection.startMode;
+      mapSelectEl.value = selection.map;
+      showError(error);
+      return false;
+    }
   }
 
   const initialAircraft = configs[currentPreset()];
-  const initialLoadout = getCombatLoadout(initialAircraft);
+  const initialLoadout = currentLoadout();
   const sim = new FlightSim(initialAircraft.physics, currentStartMode());
   const mission = DEFAULT_MISSION;
   const combat = new CombatSystem(Math.random, mission);
   const gunRadiusByAircraft = new Map<AircraftPresetId, number>();
-  const loadoutByAircraft = new Map<AircraftPresetId, string>();
+  const loadoutByAircraft = new Map<AircraftPresetId, LoadoutMode>();
   function updateAircraftOptions(): void {
     const aircraft = configs[currentPreset()];
     loadoutLabel.hidden = aircraft.id !== "f22" && aircraft.id !== "f35c";
-    loadoutEl.value = loadoutByAircraft.get(aircraft.id) ?? "stealth";
+    loadoutMode = loadoutByAircraft.get(aircraft.id) ?? "stealth";
+    loadoutEl.value = loadoutMode;
     const radius = gunRadiusByAircraft.get(aircraft.id) ?? aircraft.gun?.hitRadiusM ?? mission.gun.hitRadiusM;
     gunHitRadiusEl.value = String(radius);
     combat.setGunHitRadius(radius);
   }
-  combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
+  combat.setGuaranteedPlayerMissileHits(guaranteedMissileHits);
   playerGuidanceEl.value = String(mission.missiles.playerGuidance);
   enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
@@ -311,7 +272,6 @@ async function start(): Promise<void> {
   const fpsCounter = new FrameRateCounter();
   let showFps = false;
   const world = renderer.collisionWorld;
-  const groundHeightAt = (x: number, z: number): number => world.groundHeight(x, z);
   sceneCanvas.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.deltaY === 0) return;
     event.preventDefault();
@@ -368,14 +328,15 @@ async function start(): Promise<void> {
   soundtrackAudio.onChange = updateMusicPlayer;
   let audioEnabled = true;
   let radioEnabled = true;
-  let crashed = false;
-  let pausedAt: number | undefined;
+  let flightState: FlightState = { kind: "flying" };
+  const isCrashed = () => flightState.kind === "crashed";
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
 
   function showMissionMessage(message: MissionHudMessage, durationMs = 0): void {
     missionMessage = message;
-    missionMessageExpiresAt = durationMs > 0 ? (pausedAt ?? performance.now()) + durationMs : 0;
+    missionMessageExpiresAt = durationMs > 0
+      ? (flightState.kind === "paused" ? flightState.since : performance.now()) + durationMs : 0;
   }
 
   function startMissionBriefing(): void {
@@ -391,36 +352,43 @@ async function start(): Promise<void> {
     initialLoadout.missileCount > 0 || initialLoadout.flareCount > 0,
     initialLoadout
   );
-  combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
+  combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+  let combatFrameBuffer = createCombatFrameBuffer();
+  let spareCombatFrameBuffer = createCombatFrameBuffer();
   startMissionBriefing();
   const crashDetector = new CrashDetector();
   const resupplyDetector = new ResupplyPassDetector(mission.resupply);
-  const previous = new Float64Array(sim.snapshot.length);
-  let lanLink: LanFlightLink | null = null;
+  const flightWorld: FlightWorld = {
+    groundHeight: (x, z) => world.groundHeight(x, z),
+    hitsBuilding: (start, end, radius) => world.hitsBuilding(start, end, radius),
+    isWater: (x, z) => world.isWater(x, z),
+    getStartPosition: (out) => renderer.getStartPosition(out),
+    isOnCarrierDeck: (x, z) => renderer.isOnCarrierDeck(x, z),
+    advanceCarrier: (dt) => renderer.advanceCarrier(dt),
+  };
+  const flight = new FlightSession(sim, combat, crashDetector, resupplyDetector, flightWorld);
+  const previous = flight.previous;
+  const pendingInput = new PendingStepInput();
+  let lanState: LanState = { kind: "disconnected" };
   let remoteState: NetAircraftState | null = null;
   let remoteReceivedAt = 0;
   let remoteAircraft: AircraftPresetId | null = null;
   let lastLanSend = 0;
   let lanGeneration = 0;
-  let lanRole: "host" | "joiner" | null = null;
-  let lanBusy = false;
-  let lanConnected = false;
+  const isLanConnected = () => lanState.kind === "connected";
 
   function updateLanButtons(): void {
-    lanHostBtn.disabled = lanBusy || lanLink !== null;
-    lanJoinBtn.disabled = lanBusy || lanLink !== null;
-    lanAcceptBtn.disabled = lanBusy || lanRole !== "host" || lanConnected;
-    lanDisconnectBtn.disabled = lanLink === null;
+    lanHostBtn.disabled = lanState.kind !== "disconnected";
+    lanJoinBtn.disabled = lanState.kind !== "disconnected";
+    lanAcceptBtn.disabled = lanState.kind !== "waiting-answer";
+    lanDisconnectBtn.disabled = lanState.kind === "disconnected";
   }
 
   function disconnectLan(message = "Not connected."): void {
     lanGeneration++;
-    lanLink?.close();
-    lanLink = null;
-    lanRole = null;
-    lanBusy = false;
-    lanConnected = false;
+    if (lanState.kind !== "disconnected") lanState.link.close();
+    lanState = { kind: "disconnected" };
     remoteState = null;
     remoteAircraft = null;
     renderer.hideRemoteAircraft();
@@ -428,46 +396,50 @@ async function start(): Promise<void> {
     updateLanButtons();
   }
 
-  function makeLanLink(): LanFlightLink {
+  function makeLanLink(generation: number): LanFlightLink {
     return new LanFlightLink({
       onState: (state) => {
+        if (generation !== lanGeneration) return;
         remoteState = state;
         remoteReceivedAt = performance.now();
         if (remoteAircraft !== state.aircraft) {
           remoteAircraft = state.aircraft;
           void renderer.setRemoteAircraftPreset(state.aircraft).catch((error: unknown) => {
+            if (generation !== lanGeneration || remoteAircraft !== state.aircraft) return;
             showError(error);
             lanStatus.textContent = `Remote aircraft could not be loaded: ${String(error)}`;
           });
         }
       },
       onOpen: () => {
-        lanConnected = true;
+        if (generation !== lanGeneration || lanState.kind === "disconnected") return;
+        lanState = { kind: "connected", link: lanState.link };
         lanStatus.textContent = "Connected. Waiting for the other aircraft.";
         updateLanButtons();
       },
-      onClose: (reason) => disconnectLan(reason),
+      onClose: (reason) => { if (generation === lanGeneration) disconnectLan(reason); },
     });
   }
 
   async function beginLan(role: "host" | "joiner"): Promise<void> {
     const generation = ++lanGeneration;
-    lanRole = role;
-    lanBusy = true;
     lanOutput.value = "";
     try {
-      lanLink = makeLanLink();
+      const link = makeLanLink(generation);
+      lanState = { kind: "signaling", link, role };
       updateLanButtons();
       lanStatus.textContent = "Gathering local network candidates...";
       const output = role === "host"
-        ? await lanLink.createOfferJson()
-        : await lanLink.acceptOfferAndCreateAnswerJson(lanInput.value);
+        ? await link.createOfferJson()
+        : await link.acceptOfferAndCreateAnswerJson(lanInput.value);
       if (generation !== lanGeneration) return;
       lanOutput.value = output;
-      lanStatus.textContent = role === "host"
-        ? "Send the offer to the joiner, then paste and accept their answer."
-        : "Send the answer to the host. Waiting for connection...";
-      lanBusy = false;
+      if (!isLanConnected()) {
+        lanState = role === "host" ? { kind: "waiting-answer", link } : { kind: "waiting-connection", link };
+        lanStatus.textContent = role === "host"
+          ? "Send the offer to the joiner, then paste and accept their answer."
+          : "Send the answer to the host. Waiting for connection...";
+      }
       updateLanButtons();
     } catch (error) {
       if (generation !== lanGeneration) return;
@@ -479,21 +451,25 @@ async function start(): Promise<void> {
   lanHostBtn.addEventListener("click", () => { void beginLan("host"); });
   lanJoinBtn.addEventListener("click", () => { void beginLan("joiner"); });
   lanAcceptBtn.addEventListener("click", () => {
-    if (!lanLink || lanBusy) return;
+    if (lanState.kind !== "waiting-answer") return;
+    const link = lanState.link;
     const generation = lanGeneration;
-    lanBusy = true;
+    lanState = { kind: "accepting-answer", link };
     updateLanButtons();
-    void lanLink.acceptAnswerJson(lanInput.value).then(() => {
+    void link.acceptAnswerJson(lanInput.value).then(() => {
       if (generation !== lanGeneration) return;
-      lanBusy = false;
-      lanRole = null;
-      if (!lanConnected) lanStatus.textContent = "Answer accepted. Waiting for connection...";
+      if (lanState.kind !== "connected") {
+        lanState = { kind: "waiting-connection", link };
+        lanStatus.textContent = "Answer accepted. Waiting for connection...";
+      }
       updateLanButtons();
     }).catch((error: unknown) => {
       if (generation !== lanGeneration) return;
       console.error(error);
-      lanBusy = false;
-      lanStatus.textContent = `Could not accept answer: ${String(error)}`;
+      if (lanState.kind !== "connected") {
+        lanState = { kind: "waiting-answer", link };
+        lanStatus.textContent = `Could not accept answer: ${String(error)}`;
+      }
       updateLanButtons();
     });
   });
@@ -501,16 +477,16 @@ async function start(): Promise<void> {
   updateLanButtons();
 
   function updateLan(now: number, deltaSeconds: number): void {
-    if (lanLink && loadedMap && now - lastLanSend >= 1000 / 30) {
+    if (lanState.kind !== "disconnected" && loadedMap && now - lastLanSend >= 1000 / 30) {
       lastLanSend = now;
       const s = sim.snapshot;
-      lanLink.sendState({
+      lanState.link.sendState({
         x: s[0], y: s[1], z: s[2], vx: s[3], vy: s[4], vz: s[5],
         qx: s[7], qy: s[8], qz: s[9], qw: s[6], throttle: s[15],
         map: loadedMap, aircraft: currentPreset(),
       });
     }
-    if (!lanConnected || !remoteState) return;
+    if (lanState.kind !== "connected" || !remoteState) return;
     let message: string;
     if (now - remoteReceivedAt > 3000) {
       renderer.hideRemoteAircraft();
@@ -525,8 +501,6 @@ async function start(): Promise<void> {
     if (lanStatus.textContent !== message) lanStatus.textContent = message;
   }
 
-  crashDetector.reset(sim.snapshot);
-  previous.set(sim.snapshot);
   const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
   let syncTouchThrottle = (_value: number): void => { };
   let touchGunPointerId: number | undefined;
@@ -535,19 +509,18 @@ async function start(): Promise<void> {
     const pointerId = touchGunPointerId;
     touchGunPointerId = undefined;
     stick.cancelTouchGun();
-    pendingTouchGunFire = false;
+    pendingInput.cancelTouchGun();
     if (pointerId !== undefined && mobileGunBtn.hasPointerCapture(pointerId)) {
       mobileGunBtn.releasePointerCapture(pointerId);
     }
   }
 
   function resetFlight(): void {
-    if (!validateSelection()) return;
     cancelTouchGun();
-    pendingGunFire = false;
+    pendingInput.clear();
     explosionAudio.stop();
     const aircraft = configs[currentPreset()];
-    const loadout = getCombatLoadout(aircraft);
+    const loadout = currentLoadout();
     mobileGunBtn.hidden = (loadout.gunRounds ?? 0) <= 0;
     sim.setAircraft(
       aircraft.physics,
@@ -565,15 +538,13 @@ async function start(): Promise<void> {
       loadout
     );
     stick.resetTargetCycles();
-    combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
+    combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     startMissionBriefing();
-    resupplyDetector.reset();
     combatAudio.setIncoming(false);
     combatAudio.setGunFiring(false);
-    previous.set(sim.snapshot);
-    crashDetector.reset(sim.snapshot);
-    crashed = false;
+    flight.reset();
+    if (flightState.kind === "crashed") flightState = { kind: "flying" };
     setFlightUnloadGuard(true);
     renderer.resetCrash();
     crashOverlay.classList.remove("active");
@@ -588,8 +559,8 @@ async function start(): Promise<void> {
   }
 
   function triggerCrash(): void {
-    if (crashed) return;
-    crashed = true;
+    if (isCrashed()) return;
+    flightState = { kind: "crashed" };
     cancelTouchGun();
     setFlightUnloadGuard(false);
     renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
@@ -614,8 +585,9 @@ async function start(): Promise<void> {
       stick: touchStickEl,
       throttle: touchThrottleEl,
     },
-    () => !crashed,
-    () => (getCombatLoadout(configs[currentPreset()]).gunRounds ?? 0) > 0
+    () => !isCrashed(),
+    () => (currentLoadout().gunRounds ?? 0) > 0,
+    showError
   );
   const setMousePointerLock = createMousePointerLock(
     sceneCanvas,
@@ -625,7 +597,7 @@ async function start(): Promise<void> {
   syncTouchThrottle = (value) => stick.setTouchThrottle(value);
   mobileGunBtn.hidden = (initialLoadout.gunRounds ?? 0) <= 0;
   mobileGunBtn.addEventListener("pointerdown", (event) => {
-    if (touchGunPointerId !== undefined || crashed || pausedAt !== undefined || mobileGunBtn.hidden) return;
+    if (touchGunPointerId !== undefined || flightState.kind !== "flying" || mobileGunBtn.hidden) return;
     event.preventDefault();
     mobileGunBtn.setPointerCapture(event.pointerId);
     touchGunPointerId = event.pointerId;
@@ -642,7 +614,6 @@ async function start(): Promise<void> {
       if (event.pointerId === touchGunPointerId) cancelTouchGun();
     });
   }
-  window.addEventListener("blur", cancelTouchGun);
   if (isTouchDevice) {
     touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
     stick.setTouchThrottle(sim.snapshot[14]);
@@ -677,7 +648,11 @@ async function start(): Promise<void> {
     }
   });
   renderResolutionEl.addEventListener("change", () => {
-    renderer.setResolutionScale(Number(renderResolutionEl.value));
+    try {
+      renderer.setResolutionScale(parseBoundedNumber(renderResolutionEl.value, "Resolution", 0.5, 1));
+    } catch (error) {
+      showError(error);
+    }
   });
   let antialias = true;
   antialiasBtn.addEventListener("click", async () => {
@@ -759,13 +734,13 @@ async function start(): Promise<void> {
   });
 
   function updateEnemiesButton(): void {
-    enemiesBtn.textContent = `Enemies: ${features.enableEnemies ? "On" : "Off"}`;
-    enemiesBtn.setAttribute("aria-pressed", String(features.enableEnemies));
+    enemiesBtn.textContent = `Enemies: ${enemiesEnabled ? "On" : "Off"}`;
+    enemiesBtn.setAttribute("aria-pressed", String(enemiesEnabled));
   }
   updateEnemiesButton();
   enemiesBtn.addEventListener("click", () => {
-    features.enableEnemies = !features.enableEnemies;
-    combat.setEnemiesEnabled(features.enableEnemies, sim.snapshot);
+    enemiesEnabled = !enemiesEnabled;
+    combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
     updateEnemiesButton();
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
     combatAudio.setIncoming(false);
@@ -784,26 +759,38 @@ async function start(): Promise<void> {
   });
 
   playerGuidanceEl.addEventListener("change", () => {
-    combat.setGuidanceChance("player", Number(playerGuidanceEl.value));
+    try {
+      combat.setGuidanceChance("player", parseBoundedNumber(playerGuidanceEl.value, "Guidance", 0, 1));
+    } catch (error) {
+      showError(error);
+    }
   });
   enemyGuidanceEl.addEventListener("change", () => {
-    combat.setGuidanceChance("enemy", Number(enemyGuidanceEl.value));
+    try {
+      combat.setGuidanceChance("enemy", parseBoundedNumber(enemyGuidanceEl.value, "Guidance", 0, 1));
+    } catch (error) {
+      showError(error);
+    }
   });
   gunHitRadiusEl.addEventListener("change", () => {
-    const radius = Number(gunHitRadiusEl.value);
-    combat.setGunHitRadius(radius);
-    gunRadiusByAircraft.set(currentPreset(), radius);
+    try {
+      const radius = parseBoundedNumber(gunHitRadiusEl.value, "Gun hit radius", 7, 250);
+      combat.setGunHitRadius(radius);
+      gunRadiusByAircraft.set(currentPreset(), radius);
+    } catch (error) {
+      showError(error);
+    }
   });
 
   function updateMissileAssistButton(): void {
     missileAssistBtn.textContent =
-      `Always Hit Cheat: ${features.guaranteePlayerMissileHits ? "On" : "Off"}`;
-    missileAssistBtn.setAttribute("aria-pressed", String(features.guaranteePlayerMissileHits));
+      `Always Hit Cheat: ${guaranteedMissileHits ? "On" : "Off"}`;
+    missileAssistBtn.setAttribute("aria-pressed", String(guaranteedMissileHits));
   }
   updateMissileAssistButton();
   missileAssistBtn.addEventListener("click", () => {
-    features.guaranteePlayerMissileHits = !features.guaranteePlayerMissileHits;
-    combat.setGuaranteedPlayerMissileHits(features.guaranteePlayerMissileHits);
+    guaranteedMissileHits = !guaranteedMissileHits;
+    combat.setGuaranteedPlayerMissileHits(guaranteedMissileHits);
     updateMissileAssistButton();
   });
 
@@ -851,58 +838,42 @@ async function start(): Promise<void> {
     }
   });
 
-  window.addEventListener("keydown", (event) => {
-    const target = event.target;
-    if (
-      !event.repeat &&
-      (!event.ctrlKey || (!crashed && isFlightControlShortcut(event))) &&
-      !event.altKey &&
-      !event.metaKey &&
-      !(target instanceof HTMLInputElement) &&
-      !(target instanceof HTMLSelectElement) &&
-      !(target instanceof HTMLTextAreaElement) &&
-      !(target instanceof HTMLElement && target.isContentEditable)
-    ) {
-      if (
-        event.key === "Enter" && crashed && !event.shiftKey &&
-        !(target instanceof HTMLButtonElement) && !(target instanceof HTMLAnchorElement)
-      ) {
-        event.preventDefault();
-        resetFlight();
-      } else if (event.code === "KeyP" && !crashed) {
-        if (pausedAt === undefined) {
-          pausedAt = performance.now();
+  installFlightShortcuts({
+    isCrashed,
+    restart: resetFlight,
+    pause: () => {
+        if (flightState.kind !== "paused") {
+          flightState = { kind: "paused", since: performance.now() };
           pauseIndicator.hidden = false;
           fpsCounter.reset();
           if (showFps) fpsIndicator.value = "FPS --";
         } else {
           const now = performance.now();
-          if (missionMessageExpiresAt > 0) missionMessageExpiresAt += now - pausedAt;
-          pausedAt = undefined;
+          if (missionMessageExpiresAt > 0) missionMessageExpiresAt += now - flightState.since;
+          flightState = { kind: "flying" };
           pauseIndicator.hidden = true;
           lastTime = now;
         }
         stick.sample(0.001);
         cancelTouchGun();
         stick.resetTargetCycles();
-        pendingMissileFire = false;
-        pendingGunFire = false;
-        pendingMouseFlare = false;
+        pendingInput.clear();
         combatAudio.setGunFiring(false);
-      } else if (event.code === "KeyH") {
+    },
+    help: () => {
         if (helpPanel.classList.contains("collapsed")) showHelpTemporarily();
         else {
           setHelpOpen(false);
           if (helpTimeout !== undefined) window.clearTimeout(helpTimeout);
           helpTimeout = undefined;
         }
-      }
-    }
+    },
+    blur: cancelTouchGun,
   });
 
   showHelpTemporarily();
 
-  const initialMix = Number(audioMixEl.value);
+  const initialMix = parseBoundedNumber(audioMixEl.value, "Audio mix", 0, 10);
   audioManager.setMix(initialMix);
   audioManager.setBusEnabled("effects", audioEnabled);
   audioManager.setBusEnabled("radio", audioEnabled && radioEnabled);
@@ -915,6 +886,8 @@ async function start(): Promise<void> {
   radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
 
   const initialPreset = currentPreset();
+  let aircraftGeneration = 0;
+  let mapGeneration = 0;
   void aircraftAudio
     .setAircraft(initialPreset)
     .catch(showError);
@@ -922,14 +895,14 @@ async function start(): Promise<void> {
   void renderer
     .setAircraftPreset(initialPreset)
     .then(() => {
-      if (currentPreset() === initialPreset) setStatus("");
+      if (aircraftGeneration === 0) setStatus("");
     })
-    .catch(showError);
+    .catch((error: unknown) => { if (aircraftGeneration === 0) showError(error); });
 
   selectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
-    rememberSelection();
     const preset = currentPreset();
+    const generation = ++aircraftGeneration;
     updateAircraftOptions();
     resetFlight();
     void aircraftAudio
@@ -939,19 +912,24 @@ async function start(): Promise<void> {
     void renderer
       .setAircraftPreset(preset)
       .then(() => {
-        if (currentPreset() === preset) setStatus("");
+        if (generation === aircraftGeneration) setStatus("");
       })
-      .catch(showError);
+      .catch((error: unknown) => { if (generation === aircraftGeneration) showError(error); });
   });
 
   loadoutEl.addEventListener("change", () => {
-    loadoutByAircraft.set(currentPreset(), loadoutEl.value);
-    resetFlight();
+    try {
+      loadoutMode = parseLoadoutMode(loadoutEl.value);
+      loadoutByAircraft.set(currentPreset(), loadoutMode);
+      resetFlight();
+    } catch (error) {
+      loadoutEl.value = loadoutMode;
+      showError(error);
+    }
   });
 
   startModeEl.addEventListener("change", () => {
     if (!validateSelection()) return;
-    rememberSelection();
     setStatus("");
   });
 
@@ -975,14 +953,14 @@ async function start(): Promise<void> {
     }
   });
   sceneUpdateIntervalInput.addEventListener("change", () => {
-    const rawValue = sceneUpdateIntervalInput.value.trim();
-    const value = Number(rawValue);
-    if (rawValue.length === 0 || !Number.isFinite(value) || value < 0.01) {
-      showError(new RangeError("Scene update interval must be at least 0.01 seconds"));
-      return;
+    try {
+      sceneUpdateInterval = parseBoundedNumber(
+        sceneUpdateIntervalInput.value, "Scene update interval", 0.01, Number.MAX_SAFE_INTEGER
+      );
+      setStatus("");
+    } catch (error) {
+      showError(error);
     }
-    sceneUpdateInterval = value;
-    setStatus("");
   });
   let vaporEffectsEnabled = true;
   vaporEffectsBtn.addEventListener("click", () => {
@@ -993,26 +971,26 @@ async function start(): Promise<void> {
   });
   mapSelectEl.addEventListener("change", () => {
     if (!validateSelection()) return;
-    rememberSelection();
     const preset = currentMap();
+    const generation = ++mapGeneration;
     loadedMap = null;
     renderer.hideRemoteAircraft();
     if (preset === "carrier") setStatus("Loading aircraft carrier...");
     void renderer
       .setMapPreset(preset)
       .then(() => {
-        if (currentMap() !== preset) return;
+        if (generation !== mapGeneration) return;
         loadedMap = preset;
         resetFlight();
         setStatus("");
       })
-      .catch(showError);
+      .catch((error: unknown) => { if (generation === mapGeneration) showError(error); });
   });
 
   resetBtn.addEventListener("click", resetFlight);
   crashOverlay.addEventListener("click", (event) => {
     if (event.target instanceof HTMLAnchorElement) return;
-    if (crashed) resetFlight();
+    if (isCrashed()) resetFlight();
   });
 
   viewBtn.addEventListener("click", () => {
@@ -1033,7 +1011,7 @@ async function start(): Promise<void> {
     missionAudio.setEnabled(audioEnabled && radioEnabled);
     radioChatterAudio.setEnabled(audioEnabled && radioEnabled);
     void aircraftAudio
-      .setEnabled(audioEnabled && !crashed)
+      .setEnabled(audioEnabled && !isCrashed())
       .catch(showError);
     void soundtrackAudio.setEnabled(audioEnabled).catch(showError);
   }
@@ -1050,34 +1028,30 @@ async function start(): Promise<void> {
   mobileFireBtn.addEventListener("click", () => stick.requestMissileFire());
   mobileFlareBtn.addEventListener("click", () => stick.requestFlareDrop());
   mobileTargetBtn.addEventListener("click", () => {
-    if (!crashed) stick.requestTargetCycle();
+    if (!isCrashed()) stick.requestTargetCycle();
   });
 
   audioMixEl.addEventListener("input", () => {
-    const mix = Number(audioMixEl.value);
-    audioManager.setMix(mix);
-    audioMixValueEl.value = String(mix);
+    try {
+      const mix = parseBoundedNumber(audioMixEl.value, "Audio mix", 0, 10);
+      audioManager.setMix(mix);
+      audioMixValueEl.value = String(mix);
+    } catch (error) {
+      showError(error);
+    }
   });
 
   const fixedDt = 1 / 120;
   let accumulator = 0;
   let lastTime = performance.now();
-  let pendingMissileFire = false;
-  let pendingGunFire = false;
-  let pendingTouchGunFire = false;
-  let pendingMouseFlare = false;
-
   function frame(now: number): void {
     const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
     lastTime = now;
     updateLan(now, rawDt);
-    if (pausedAt !== undefined) {
+    if (flightState.kind === "paused") {
       stick.sample(rawDt);
       stick.resetTargetCycles();
-      pendingMissileFire = false;
-      pendingGunFire = false;
-      pendingTouchGunFire = false;
-      pendingMouseFlare = false;
+      pendingInput.clear();
       combatAudio.setGunFiring(false);
       requestAnimationFrame(frame);
       return;
@@ -1085,77 +1059,31 @@ async function start(): Promise<void> {
     accumulator += rawDt;
 
     const ctrl = stick.sample(rawDt);
-    pendingMissileFire ||= ctrl.mouseFireRequested || ctrl.touchFireRequested;
-    pendingGunFire ||= ctrl.mouseGunRequested;
-    pendingTouchGunFire ||= ctrl.touchGunRequested;
-    pendingMouseFlare ||= ctrl.mouseFlareRequested;
+    pendingInput.add(ctrl);
     while (accumulator >= fixedDt) {
-      if (!crashed) {
-        previous.set(sim.snapshot);
-        const groundHeight = world.groundHeight(previous[0], previous[2]);
-        const onCarrier = renderer.isOnCarrierDeck(previous[0], previous[2]) &&
-          previous[1] <= groundHeight + 2.05;
-        const carrierMotion = renderer.advanceCarrier(fixedDt);
-        const previousThrottle = sim.snapshot[14];
-        sim.step(fixedDt, ctrl.buttons, ctrl, groundHeight, ctrl.throttle,
-          onCarrier ? carrierMotion : undefined);
-        aircraftAudio.updateThrottle(previousThrottle, sim.snapshot[14]);
-        const combatButtons = stick.consumeTargetCycle(
-          ctrl.buttons | (pendingMissileFire ? BTN_MISSILE_FIRE : 0) |
-          (pendingMouseFlare ? BTN_FLARE_DROP : 0) |
-          ((ctrl.mouseGunHeld || ctrl.touchGunHeld || pendingGunFire || pendingTouchGunFire) ? BTN_GUN_FIRE : 0)
-        );
-        combat.step(
-          fixedDt, sim.snapshot, combatButtons, groundHeightAt,
-          sim.remainingFuelKg / sim.fuelCapacityKg
-        );
+      if (!isCrashed()) {
+        const combatButtons = stick.consumeTargetCycle(pendingInput.consume(ctrl));
         const aircraft = configs[currentPreset()];
-        sim.setPayloadMassKg(combat.getPayloadMassKg(aircraft));
-        sim.setPayloadDragAreaM2(combat.getPayloadDragAreaM2());
-        if (resupplyDetector.check(
-          sim.snapshot,
-          renderer.startPosition,
-          groundHeightAt,
-          sim.currentStallSpeedMps
-        )) {
-          sim.refuel();
-          combat.resupply();
+        flight.step(fixedDt, ctrl, ctrl.buttons, combatButtons, ctrl.throttle, aircraft);
+        aircraftAudio.updateThrottle(flight.previousThrottle, sim.snapshot[14]);
+        if (flight.resupplied) {
           showMissionMessage({
             text: "reloaded",
             type: "update",
           }, mission.waves.reloadedMessageDurationSec * 1_000);
-          sim.setPayloadMassKg(combat.getPayloadMassKg(aircraft));
-          sim.setPayloadDragAreaM2(combat.getPayloadDragAreaM2());
         }
-        pendingMissileFire = false;
-        pendingGunFire = false;
-        pendingTouchGunFire = false;
-        pendingMouseFlare = false;
-        const aircraftSize = configs[currentPreset()].targetMaxDimensionMeters;
-        const contact = crashDetector.check(
-          previous, sim.snapshot, world, aircraftSize * 0.35, sim.verticalSpeedBeforeContact
-        );
-        if (contact === "landed") {
-          sim.settleOnGround(world.groundHeight(sim.snapshot[0], sim.snapshot[2]));
-        } else if (contact === "crash") {
-          triggerCrash();
-        } else if (combat.isPlayerDestroyed) {
-          triggerCrash();
-        }
+        if (flight.crashed) triggerCrash();
       }
       accumulator -= fixedDt;
     }
-    if (crashed) {
-      pendingMissileFire = false;
-      pendingGunFire = false;
-      pendingTouchGunFire = false;
-      pendingMouseFlare = false;
+    if (isCrashed()) {
+      pendingInput.clear();
       stick.resetTargetCycles();
     }
 
-    const combatFrame = combat.getFrame(sim.snapshot);
+    const combatFrame = combat.getFrame(sim.snapshot, combatFrameBuffer);
     combatAudio.setGunFiring(
-      !crashed && combatFrame.gunCapacity > 0 &&
+      !isCrashed() && combatFrame.gunCapacity > 0 &&
       (((ctrl.mouseGunHeld || ctrl.touchGunHeld) && combatFrame.gunAmmo > 0) ||
         combatFrame.gunShotCount > previousCombatAudioFrame.gunShotCount)
     );
@@ -1168,7 +1096,7 @@ async function start(): Promise<void> {
     if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {
       showMissionMessage({ text: "mission accomplished", type: "complete" });
     }
-    if (!crashed) {
+    if (!isCrashed()) {
       combatAudio.updateEnemyFlybys(combatFrame.enemies, sim.snapshot);
       if (
         combatFrame.lockProgress >= 1 &&
@@ -1191,8 +1119,10 @@ async function start(): Promise<void> {
       }
     }
     previousCombatAudioFrame = combatFrame;
-    combatAudio.setIncoming(!crashed && combatFrame.nearestThreatDistM !== null);
-    if (!crashed) renderer.advanceSceneClock(rawDt, timerate);
+    combatFrameBuffer = spareCombatFrameBuffer;
+    spareCombatFrameBuffer = combatFrame;
+    combatAudio.setIncoming(!isCrashed() && combatFrame.nearestThreatDistM !== null);
+    if (!isCrashed()) renderer.advanceSceneClock(rawDt, timerate);
     sceneRefreshAccumulator += rawDt;
     if (sceneRefreshAccumulator >= sceneUpdateInterval) {
       sceneRefreshAccumulator %= sceneUpdateInterval;
@@ -1205,8 +1135,8 @@ async function start(): Promise<void> {
       ctrl.yaw,
       rawDt,
       ctrl.freeView,
-      crashed ? sim.snapshot : previous,
-      crashed ? 1 : accumulator / fixedDt,
+      isCrashed() ? sim.snapshot : previous,
+      isCrashed() ? 1 : accumulator / fixedDt,
       combatFrame,
       ctrl.rearView
     );
@@ -1214,7 +1144,7 @@ async function start(): Promise<void> {
       const fps = fpsCounter.recordFrame(now);
       if (fps !== undefined) fpsIndicator.value = `FPS ${fps}`;
     }
-    if (!crashed) {
+    if (!isCrashed()) {
       stallAudio.setStalled(sim.stalled);
       const aircraft = configs[currentPreset()];
       const fuelPercent = (sim.remainingFuelKg / sim.fuelCapacityKg) * 100;

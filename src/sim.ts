@@ -2,7 +2,7 @@ import type { AircraftPhysics } from "./aircraftConfig";
 import { normalizeFlightControls } from "./flightControls";
 import type { NormalizedFlightControls } from "./flightControls";
 import { SIMULATION_FEATURES } from "./features";
-import type { CarrierMotion } from "./maps";
+import type { CarrierMotion } from "./world";
 
 export const SNAPSHOT_LEN = 17;
 
@@ -125,6 +125,7 @@ export class FlightSim {
   private tmpQ1 = new Float64Array(4);
   private tmpQ2 = new Float64Array(4);
   private atmosphere = new Float64Array(2);
+  private readonly normalizedControls: NormalizedFlightControls = { pitch: 0, roll: 0, yaw: 0 };
 
   private throttleCmd = 0.72;
   private throttleEff = 0.72;
@@ -316,7 +317,7 @@ export class FlightSim {
       quatNormalize(this.s0, 6);
     }
 
-    const normalized = normalizeFlightControls(controls);
+    const normalized = normalizeFlightControls(controls, this.normalizedControls);
     const pIn = normalized.pitch;
     const rIn = normalized.roll;
     const yIn = normalized.yaw;

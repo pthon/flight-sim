@@ -2,29 +2,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Water } from "three/addons/objects/Water.js";
 import { nightLightingFactor } from "./scenes";
+import type { Point3 } from "./crash";
+import { intersectsBuilding, terrainHeight, type BuildingBounds, type TerrainGrid } from "./worldCollision";
+import type { CarrierMotion, CarrierPose, MapPresetId, MapStartPosition } from "./world";
 
-export type MapPresetId = "ocean" | "island" | "manhattan" | "moon" | "carrier";
-
-export interface MapStartPosition {
-  x: number;
-  z: number;
-  groundHeight: number;
-  headingRad?: number;
-}
-
-export interface CarrierPose {
-  x: number;
-  z: number;
-  heading: number;
-  velocityX: number;
-  velocityZ: number;
-  angularVelocity: number;
-}
-
-export interface CarrierMotion {
-  previous: CarrierPose;
-  current: CarrierPose;
-}
+export type { CarrierMotion, CarrierPose, MapPresetId, MapStartPosition } from "./world";
 
 const CARRIER_LENGTH_METERS = 300;
 const CARRIER_DRAFT_METERS = 10;
@@ -105,20 +87,23 @@ export class MapEnvironmentController {
   private readonly carrierGroup = new THREE.Group();
   private readonly carrierLoader = new GLTFLoader();
   private activeMap: MapPresetId = "ocean";
+  private mapGeneration = 0;
   private runway: THREE.Mesh;
   private markings: THREE.InstancedMesh;
   private carrierLoad?: Promise<void>;
   private carrierDeck?: THREE.Box3;
   private carrierHeading = 0;
+  private readonly carrierMotion: CarrierMotion = {
+    previous: { x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, angularVelocity: 0 },
+    current: { x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, angularVelocity: 0 },
+  };
+  private readonly carrierPoseScratch: CarrierPose = {
+    x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, angularVelocity: 0,
+  };
   private windows?: THREE.MeshStandardMaterial;
   private windowLights?: THREE.DataTexture;
-  private terrain?: THREE.BufferGeometry;
-  private terrainSize = 0;
-  private terrainSegments = 0;
-  private readonly buildings: THREE.Box3[] = [];
-  private readonly collisionBox = new THREE.Box3();
-  private readonly collisionRay = new THREE.Ray();
-  private readonly collisionPoint = new THREE.Vector3();
+  private terrain?: TerrainGrid;
+  private readonly buildings: BuildingBounds[] = [];
   private readonly dayWindowColor = new THREE.Color(0x8290a3);
   private readonly nightWindowColor = new THREE.Color(0xffc777);
   private readonly runwayMarkings = new THREE.MeshStandardMaterial({
@@ -148,6 +133,7 @@ export class MapEnvironmentController {
   }
 
   public async setMap(preset: MapPresetId, hour: number): Promise<void> {
+    const generation = ++this.mapGeneration;
     this.clearMap();
     this.activeMap = preset;
     this.ocean.visible = preset !== "moon";
@@ -159,8 +145,13 @@ export class MapEnvironmentController {
     if (preset === "moon") this.buildMoon();
     this.onTimeOfDay(hour);
     if (preset === "carrier") {
-      await this.loadCarrier();
-      if (this.activeMap === "carrier") this.carrierGroup.visible = true;
+      try {
+        await this.loadCarrier();
+      } catch (error) {
+        if (generation !== this.mapGeneration) return;
+        throw error;
+      }
+      if (generation === this.mapGeneration) this.carrierGroup.visible = true;
     }
   }
 
@@ -182,63 +173,46 @@ export class MapEnvironmentController {
   }
 
   private get carrierPose(): CarrierPose {
-    const heading = this.carrierHeading;
-    return {
-      x: CARRIER_TURN_RADIUS_METERS * (1 - Math.cos(heading)),
-      z: CARRIER_TURN_RADIUS_METERS * Math.sin(heading),
-      heading,
-      velocityX: -CARRIER_SPEED_MPS * Math.sin(heading),
-      velocityZ: -CARRIER_SPEED_MPS * Math.cos(heading),
-      angularVelocity: CARRIER_ANGULAR_VELOCITY,
-    };
+    return this.writeCarrierPose(this.carrierPoseScratch);
   }
 
+  private writeCarrierPose(pose: CarrierPose): CarrierPose {
+    const heading = this.carrierHeading;
+    pose.x = CARRIER_TURN_RADIUS_METERS * (1 - Math.cos(heading));
+    pose.z = CARRIER_TURN_RADIUS_METERS * Math.sin(heading);
+    pose.heading = heading;
+    pose.velocityX = -CARRIER_SPEED_MPS * Math.sin(heading);
+    pose.velocityZ = -CARRIER_SPEED_MPS * Math.cos(heading);
+    pose.angularVelocity = CARRIER_ANGULAR_VELOCITY;
+    return pose;
+  }
+
+  // The returned motion is reused by the next call.
   public advanceCarrier(deltaSeconds: number): CarrierMotion | undefined {
     if (this.activeMap !== "carrier" || !this.carrierDeck) return undefined;
-    const previous = this.carrierPose;
+    this.writeCarrierPose(this.carrierMotion.previous);
     this.carrierHeading += CARRIER_ANGULAR_VELOCITY * deltaSeconds;
-    const current = this.carrierPose;
+    const current = this.writeCarrierPose(this.carrierMotion.current);
     this.carrierGroup.position.set(current.x, 0, current.z);
     this.carrierGroup.rotation.y = current.heading;
-    return { previous, current };
+    return this.carrierMotion;
   }
 
-  private carrierLocalPoint(x: number, z: number): { x: number; z: number } {
+  public isOnCarrierDeck(x: number, z: number): boolean {
+    if (this.activeMap !== "carrier" || !this.carrierDeck) return false;
     const pose = this.carrierPose;
     const dx = x - pose.x;
     const dz = z - pose.z;
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
-    return { x: cos * dx - sin * dz, z: sin * dx + cos * dz };
-  }
-
-  public isOnCarrierDeck(x: number, z: number): boolean {
-    if (this.activeMap !== "carrier" || !this.carrierDeck) return false;
-    const local = this.carrierLocalPoint(x, z);
-    return local.x >= this.carrierDeck.min.x && local.x <= this.carrierDeck.max.x &&
-      local.z >= this.carrierDeck.min.z && local.z <= this.carrierDeck.max.z;
+    const localX = cos * dx - sin * dz;
+    const localZ = sin * dx + cos * dz;
+    return localX >= this.carrierDeck.min.x && localX <= this.carrierDeck.max.x &&
+      localZ >= this.carrierDeck.min.z && localZ <= this.carrierDeck.max.z;
   }
 
   private terrainHeight(x: number, z: number): number | undefined {
-    if (this.terrain && Math.abs(x) <= this.terrainSize / 2 && Math.abs(z) <= this.terrainSize / 2) {
-      const step = this.terrainSize / this.terrainSegments;
-      const gx = (x + this.terrainSize / 2) / step;
-      const gz = (z + this.terrainSize / 2) / step;
-      const col = Math.min(Math.floor(gx), this.terrainSegments - 1);
-      const row = Math.min(Math.floor(gz), this.terrainSegments - 1);
-      const fx = gx - col;
-      const fz = gz - row;
-      const pos = this.terrain.getAttribute("position");
-      const stride = this.terrainSegments + 1;
-      const a = pos.getY(row * stride + col);
-      const b = pos.getY((row + 1) * stride + col);
-      const d = pos.getY(row * stride + col + 1);
-      const c = pos.getY((row + 1) * stride + col + 1);
-      return fx + fz <= 1
-        ? a + (d - a) * fx + (b - a) * fz
-        : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
-    }
-    return undefined;
+    return terrainHeight(this.terrain, x, z);
   }
 
   public groundHeight(x: number, z: number): number {
@@ -250,6 +224,10 @@ export class MapEnvironmentController {
   }
 
   public get startPosition(): MapStartPosition {
+    return this.getStartPosition({ x: 0, z: 0, groundHeight: 0 });
+  }
+
+  public getStartPosition(out: MapStartPosition): MapStartPosition {
     if (this.activeMap === "carrier" && this.carrierDeck) {
       const deckWidth = this.carrierDeck.max.x - this.carrierDeck.min.x;
       const deckLength = this.carrierDeck.max.z - this.carrierDeck.min.z;
@@ -260,14 +238,17 @@ export class MapEnvironmentController {
       const pose = this.carrierPose;
       const cos = Math.cos(pose.heading);
       const sin = Math.sin(pose.heading);
-      return {
-        x: pose.x + cos * localX + sin * localZ,
-        z: pose.z - sin * localX + cos * localZ,
-        groundHeight: this.carrierDeck.max.y,
-        headingRad: CARRIER_START_HEADING_RAD + pose.heading,
-      };
+      out.x = pose.x + cos * localX + sin * localZ;
+      out.z = pose.z - sin * localX + cos * localZ;
+      out.groundHeight = this.carrierDeck.max.y;
+      out.headingRad = CARRIER_START_HEADING_RAD + pose.heading;
+      return out;
     }
-    return { x: 0, z: 0, groundHeight: this.groundHeight(0, 0) };
+    out.x = 0;
+    out.z = 0;
+    out.groundHeight = this.groundHeight(0, 0);
+    out.headingRad = undefined;
+    return out;
   }
 
   public get carrierPosition(): { x: number; y: number; z: number } | undefined {
@@ -292,18 +273,8 @@ export class MapEnvironmentController {
     return (this.terrainHeight(x, z) ?? -1) <= 0;
   }
 
-  public hitsBuilding(start: THREE.Vector3, end: THREE.Vector3, radius: number): boolean {
-    this.collisionRay.origin.copy(start);
-    this.collisionRay.direction.subVectors(end, start);
-    const distance = this.collisionRay.direction.length();
-    if (distance > 0) this.collisionRay.direction.multiplyScalar(1 / distance);
-    for (const building of this.buildings) {
-      this.collisionBox.copy(building).expandByScalar(radius);
-      if (this.collisionBox.containsPoint(start)) return true;
-      if (distance > 0 && this.collisionRay.intersectBox(this.collisionBox, this.collisionPoint) &&
-        this.collisionPoint.distanceToSquared(start) <= distance * distance) return true;
-    }
-    return false;
+  public hitsBuilding(start: Point3, end: Point3, radius: number): boolean {
+    return intersectsBuilding(this.buildings, start, end, radius);
   }
 
   private clearMap(): void {
@@ -430,9 +401,7 @@ export class MapEnvironmentController {
     }
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
-    this.terrain = geometry;
-    this.terrainSize = 48_000;
-    this.terrainSegments = 240;
+    this.terrain = this.captureTerrain(positions, 48_000, 240);
     this.content.add(new THREE.Mesh(
       geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
     ));
@@ -507,9 +476,10 @@ export class MapEnvironmentController {
         const height = 45 + variation * 260 + Math.max(0, 1 - Math.hypot(x, z) / 3500) * 240;
         object.position.set(x, height / 2 + 0.1, z);
         object.scale.set(55 + widthVariation * 65, height, 55 + variation * 65);
-        this.buildings.push(new THREE.Box3().setFromCenterAndSize(
-          object.position, new THREE.Vector3(object.scale.x, height, object.scale.z)
-        ));
+        this.buildings.push({
+          min: { x: x - object.scale.x / 2, y: 0.1, z: z - object.scale.z / 2 },
+          max: { x: x + object.scale.x / 2, y: height + 0.1, z: z + object.scale.z / 2 },
+        });
         object.updateMatrix();
         towers.setMatrixAt(count, object.matrix);
         color.setHSL(0.58, 0.14, 0.5 + widthVariation * 0.3);
@@ -546,11 +516,15 @@ export class MapEnvironmentController {
       positions.setY(i, THREE.MathUtils.lerp(0.1, height, outsideRunway));
     }
     geometry.computeVertexNormals();
-    this.terrain = geometry;
-    this.terrainSize = 100_000;
-    this.terrainSegments = 250;
+    this.terrain = this.captureTerrain(positions, 100_000, 250);
     this.content.add(new THREE.Mesh(
       geometry, new THREE.MeshStandardMaterial({ color: 0x7c8087, roughness: 0.96 })
     ));
+  }
+
+  private captureTerrain(positions: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number, segments: number): TerrainGrid {
+    const heights = new Float32Array(positions.count);
+    for (let i = 0; i < heights.length; i++) heights[i] = positions.getY(i);
+    return { size, segments, heights };
   }
 }

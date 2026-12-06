@@ -1,4 +1,4 @@
-import type { MapStartPosition } from "./maps";
+import type { MapStartPosition } from "./world";
 import { DEFAULT_MISSION } from "./mission";
 import type { MissionConfig } from "./mission";
 

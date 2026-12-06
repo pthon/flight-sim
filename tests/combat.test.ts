@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CombatSystem, GUN_PROJECTILE_MASS_KG, getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
+import { CombatSystem, createCombatFrameBuffer, GUN_PROJECTILE_MASS_KG, getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
 import {
   BTN_FLARE_DROP,
   BTN_GUN_FIRE,
@@ -37,6 +37,27 @@ function realisticCombat(random: () => number): CombatSystem {
   combat.setGuaranteedPlayerMissileHits(false);
   return combat;
 }
+
+test("reusable combat frames preserve prior snapshots and match ordinary frames", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 10000;
+  combat.reset(snapshot);
+  combat["spawnWave"](1, snapshot, () => 0);
+  const firstBuffer = createCombatFrameBuffer();
+  const secondBuffer = createCombatFrameBuffer();
+  const first = combat.getFrame(snapshot, firstBuffer);
+  const enemy = first.enemies[0];
+  const originalX = enemy.x;
+  combat["enemies"][0].x += 50;
+  const second = combat.getFrame(snapshot, secondBuffer);
+  expect(second).toEqual(combat.getFrame(snapshot));
+  expect(first.enemies[0].x).toBe(originalX);
+  expect(second.enemies[0].x).toBe(originalX + 50);
+  combat.getFrame(snapshot, firstBuffer);
+  expect(first.enemies[0]).toBe(enemy);
+  expect(first.enemies[0].x).toBe(originalX + 50);
+});
 
 test("fighter radar profiles gate pursuit and tracking at their detection ranges", () => {
   for (const [profile, range] of [["stealth", 8000], ["beast", 12000]] as const) {

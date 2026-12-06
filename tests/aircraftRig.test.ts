@@ -2,6 +2,30 @@ import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { AircraftRig } from "../src/aircraftRig";
 
+test("an older load cannot replace a newer request for the same aircraft", async () => {
+  const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
+  delete config.missiles;
+  delete config.sidewinders;
+  const rig = new AircraftRig();
+  const resolvers: ((model: THREE.Group) => void)[] = [];
+  rig["loadModel"] = () => new Promise((resolve) => resolvers.push(resolve));
+  const first = rig.setPreset(config);
+  const second = rig.setPreset({ ...config, id: "b2" });
+  const third = rig.setPreset(config);
+  const model = () => {
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)));
+    return group;
+  };
+  const newest = model();
+  resolvers[2](newest);
+  await third;
+  resolvers[0](model());
+  resolvers[1](model());
+  await Promise.all([first, second]);
+  expect(rig["loadedGroup"]).toBe(newest);
+});
+
 test("vapor anchors use model-local bounds or named wingtips after moving the aircraft", async () => {
   const config = await Bun.file(new URL("../public/models/f22.json", import.meta.url)).json();
   delete config.missiles;
