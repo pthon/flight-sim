@@ -85,6 +85,7 @@ export class MapEnvironmentController {
   public readonly group = new THREE.Group();
   private readonly content = new THREE.Group();
   private readonly carrierGroup = new THREE.Group();
+  private enemyCarrierGroup?: THREE.Group;
   private readonly carrierLoader = new GLTFLoader();
   private activeMap: MapPresetId = "ocean";
   private mapGeneration = 0;
@@ -261,6 +262,21 @@ export class MapEnvironmentController {
       y: this.carrierDeck.max.y,
       z: pose.z - Math.sin(pose.heading) * localX + Math.cos(pose.heading) * localZ,
     };
+  }
+
+  public updateEnemyCarrier(position?: { x: number; y: number; z: number; health: number }): void {
+    if (!position || this.activeMap !== "carrier") {
+      if (this.enemyCarrierGroup) this.enemyCarrierGroup.visible = false;
+      return;
+    }
+    if (!this.enemyCarrierGroup) {
+      if (!this.carrierDeck) throw new Error("Cannot display enemy carrier before the carrier map loads");
+      this.enemyCarrierGroup = this.carrierGroup.clone(true);
+      this.group.add(this.enemyCarrierGroup);
+    }
+    this.enemyCarrierGroup.visible = position.health > 0;
+    this.enemyCarrierGroup.position.set(position.x, 0, position.z);
+    this.enemyCarrierGroup.rotation.y = Math.PI;
   }
 
   public isWater(x: number, z: number): boolean {

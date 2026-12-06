@@ -34,4 +34,11 @@ test("loadout calculation depends on the parsed mode rather than the DOM", async
   expect(stealth.externalMissileCount).toBe(0);
   expect(beast.missileCount - stealth.missileCount).toBe(4);
   expect(beast.sidewinderCount - stealth.sidewinderCount).toBe(2);
+  const antiShip = getCombatLoadout(config, "anti-ship");
+  expect(antiShip.missileCount).toBe(6);
+  expect(antiShip.sidewinderCount).toBe(2);
+  expect(antiShip.externalMissileCount).toBe(0);
+  expect(antiShip.externalSidewinderCount).toBe(2);
+  expect(antiShip.lrasmCount).toBe(2);
+  expect(() => getCombatLoadout(getAircraftConfig("f22", new URL("http://localhost/")), "anti-ship")).toThrow();
 });

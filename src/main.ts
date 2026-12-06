@@ -56,6 +56,7 @@ type FlightState = { kind: "flying" } | { kind: "paused"; since: number } | { ki
 const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35c";
 
 const selectEl = document.getElementById("aircraft-select") as HTMLSelectElement;
+const missionSelectEl = document.getElementById("mission-select") as HTMLSelectElement;
 const loadoutEl = document.getElementById("loadout-select") as HTMLSelectElement;
 const loadoutLabel = document.getElementById("loadout-label") as HTMLLabelElement;
 const startModeEl = document.getElementById("start-mode") as HTMLSelectElement;
@@ -220,7 +221,8 @@ async function start(): Promise<void> {
     startMode: parseStartMode(startModeEl.value),
     map: parseMapPreset(mapSelectEl.value),
   };
-  let loadoutMode = parseLoadoutMode(loadoutEl.value);
+  let carrierBattle = true;
+  let loadoutMode: LoadoutMode = "anti-ship";
   const currentPreset = () => selection.aircraft;
   const currentStartMode = () => selection.startMode;
   const currentMap = () => selection.map;
@@ -258,8 +260,13 @@ async function start(): Promise<void> {
   function updateAircraftOptions(): void {
     const aircraft = configs[currentPreset()];
     loadoutLabel.hidden = aircraft.id !== "f22" && aircraft.id !== "f35c";
-    loadoutMode = loadoutByAircraft.get(aircraft.id) ?? "stealth";
+    const antiShipOption = loadoutEl.querySelector<HTMLOptionElement>('option[value="anti-ship"]');
+    if (antiShipOption) antiShipOption.disabled = aircraft.id !== "f35c";
+    loadoutMode = carrierBattle ? "anti-ship" : loadoutByAircraft.get(aircraft.id) ?? "stealth";
     loadoutEl.value = loadoutMode;
+    selectEl.disabled = carrierBattle;
+    mapSelectEl.disabled = carrierBattle;
+    loadoutEl.disabled = carrierBattle;
     const radius = gunRadiusByAircraft.get(aircraft.id) ?? aircraft.gun?.hitRadiusM ?? mission.gun.hitRadiusM;
     gunHitRadiusEl.value = String(radius);
     combat.setGunHitRadius(radius);
@@ -298,7 +305,7 @@ async function start(): Promise<void> {
     getStoresMassKg(initialAircraft, initialLoadout)
   );
   const initialExternalCount = (initialLoadout.externalMissileCount ?? 0) +
-    (initialLoadout.externalSidewinderCount ?? 0);
+    (initialLoadout.externalSidewinderCount ?? 0) + (initialLoadout.lrasmCount ?? 0);
   sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(initialExternalCount, initialExternalCount));
   sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
   const hud = new FighterHud(hudCanvas);
@@ -334,15 +341,19 @@ async function start(): Promise<void> {
   let missionMessageExpiresAt = 0;
 
   function showMissionMessage(message: MissionHudMessage, durationMs = 0): void {
+    if (missionMessage?.type === "complete" && message.type === "update") return;
     missionMessage = message;
     missionMessageExpiresAt = durationMs > 0
       ? (flightState.kind === "paused" ? flightState.since : performance.now()) + durationMs : 0;
   }
 
   function startMissionBriefing(): void {
-    missionAudio.playBriefing();
+    if (carrierBattle) radioChatterAudio.startAfterStartup();
+    else missionAudio.playBriefing();
     showMissionMessage({
-      text: "mission briefing: seek and destroy inbound enemy aircraft",
+      text: carrierBattle
+        ? "mission briefing: destroy the enemy carrier and defend your own"
+        : "mission briefing: seek and destroy inbound enemy aircraft",
       type: "briefing",
     }, 8_000);
   }
@@ -352,6 +363,7 @@ async function start(): Promise<void> {
     initialLoadout.missileCount > 0 || initialLoadout.flareCount > 0,
     initialLoadout
   );
+  combat.setCarrierBattle(carrierBattle, renderer.carrierPosition);
   combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
   let previousCombatAudioFrame = combat.getFrame(sim.snapshot);
   let combatFrameBuffer = createCombatFrameBuffer();
@@ -366,6 +378,7 @@ async function start(): Promise<void> {
     getStartPosition: (out) => renderer.getStartPosition(out),
     isOnCarrierDeck: (x, z) => renderer.isOnCarrierDeck(x, z),
     advanceCarrier: (dt) => renderer.advanceCarrier(dt),
+    getCarrierPosition: () => renderer.carrierPosition,
   };
   const flight = new FlightSession(sim, combat, crashDetector, resupplyDetector, flightWorld);
   const previous = flight.previous;
@@ -528,7 +541,8 @@ async function start(): Promise<void> {
       renderer.startPosition,
       getStoresMassKg(aircraft, loadout)
     );
-    const externalCount = (loadout.externalMissileCount ?? 0) + (loadout.externalSidewinderCount ?? 0);
+    const externalCount = (loadout.externalMissileCount ?? 0) + (loadout.externalSidewinderCount ?? 0) +
+      (loadout.lrasmCount ?? 0);
     sim.setPayloadDragAreaM2(getExternalStoresDragAreaM2(externalCount, externalCount));
     aircraftAudio.resetEngine(sim.snapshot[14]);
     sim.configureCarrierCatapult(currentMap() === "carrier" && currentStartMode() === "ground");
@@ -537,6 +551,7 @@ async function start(): Promise<void> {
       loadout.missileCount > 0 || loadout.flareCount > 0,
       loadout
     );
+    combat.setCarrierBattle(carrierBattle, renderer.carrierPosition);
     stick.resetTargetCycles();
     combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
@@ -929,6 +944,41 @@ async function start(): Promise<void> {
     }
   });
 
+  missionSelectEl.addEventListener("change", () => {
+    const selected = missionSelectEl.value;
+    if (selected !== "carrier-defense" && selected !== "carrier-vs-carrier") {
+      missionSelectEl.value = carrierBattle ? "carrier-vs-carrier" : "carrier-defense";
+      showError(new RangeError(`Unknown mission: ${selected}`));
+      return;
+    }
+    carrierBattle = selected === "carrier-vs-carrier";
+    if (!carrierBattle) {
+      updateAircraftOptions();
+      resetFlight();
+      return;
+    }
+    selection = { ...selection, aircraft: "f35c", map: "carrier" };
+    selectEl.value = "f35c";
+    mapSelectEl.value = "carrier";
+    updateAircraftOptions();
+    const mapRequest = ++mapGeneration;
+    const aircraftRequest = ++aircraftGeneration;
+    loadedMap = null;
+    renderer.hideRemoteAircraft();
+    missionSelectEl.disabled = true;
+    setStatus("Loading carrier battle...");
+    void Promise.all([
+      renderer.setMapPreset("carrier"),
+      renderer.setAircraftPreset("f35c"),
+      aircraftAudio.setAircraft("f35c"),
+    ]).then(() => {
+      if (mapRequest !== mapGeneration || aircraftRequest !== aircraftGeneration || !carrierBattle) return;
+      loadedMap = "carrier";
+      resetFlight();
+      setStatus("");
+    }).catch(showError).finally(() => { missionSelectEl.disabled = false; });
+  });
+
   startModeEl.addEventListener("change", () => {
     if (!validateSelection()) return;
     setStatus("");
@@ -1097,6 +1147,9 @@ async function start(): Promise<void> {
     if (!previousCombatAudioFrame.missionComplete && combatFrame.missionComplete) {
       showMissionMessage({ text: "mission accomplished", type: "complete" });
     }
+    if (!previousCombatAudioFrame.carrierBattle?.failed && combatFrame.carrierBattle?.failed) {
+      showMissionMessage({ text: "mission failed: carrier lost", type: "complete" });
+    }
     if (!isCrashed()) {
       combatAudio.updateEnemyFlybys(combatFrame.enemies, sim.snapshot);
       if (
@@ -1116,6 +1169,11 @@ async function start(): Promise<void> {
         combatAudio.playFlare();
       }
       if (combatFrame.score > previousCombatAudioFrame.score) {
+        explosionAudio.playEnemyHit();
+      }
+      if (combatFrame.carrierBattle && previousCombatAudioFrame.carrierBattle &&
+          (combatFrame.carrierBattle.enemy.health < previousCombatAudioFrame.carrierBattle.enemy.health ||
+           combatFrame.carrierBattle.friendly.health < previousCombatAudioFrame.carrierBattle.friendly.health)) {
         explosionAudio.playEnemyHit();
       }
     }

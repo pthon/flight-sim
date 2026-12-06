@@ -121,8 +121,18 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
   expect(rack!.children.slice(0, 6).every((mount) => !mount.visible)).toBe(true);
   const amraams = rack!.getObjectByName("external-amraams")!;
   const sidewinders = rack!.getObjectByName("f35c-external-sidewinders")!;
+  const lrasms = rack!.getObjectByName("lrasm-rack")!;
   expect(amraams.visible).toBe(false);
   expect(sidewinders.visible).toBe(false);
+  expect(lrasms.visible).toBe(false);
+  rig["activePreset"] = "f35c";
+  rig["missileRack"] = rack;
+  rig.setMissilesRemaining(8, 0, 2, 2);
+  expect(lrasms.children.every((mount) => mount.visible)).toBe(true);
+  rig.setMissilesRemaining(8, 0, 2, 1);
+  expect(lrasms.children.filter((mount) => mount.visible)).toHaveLength(1);
+  rig.setMissilesRemaining(8, 0, 2, 0);
+  expect(lrasms.visible).toBe(false);
   expect(amraams.children.map((mount) => mount.position.toArray())).toEqual([
     [-2.8, -1.1, 0], [2.8, -1.1, 0], [-4.3, -1.1, 1.8], [4.3, -1.1, 1.8],
   ]);

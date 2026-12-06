@@ -10,7 +10,7 @@ import type { CombatLoadout } from "./combat";
 import type { MapPresetId } from "./world";
 import type { StartMode } from "./sim";
 
-export type LoadoutMode = "stealth" | "beast";
+export type LoadoutMode = "stealth" | "beast" | "anti-ship";
 
 export interface FlightSelection {
   aircraft: AircraftPresetId;
@@ -36,7 +36,7 @@ export function parseMapPreset(value: string): MapPresetId {
 }
 
 export function parseLoadoutMode(value: string): LoadoutMode {
-  if (value === "stealth" || value === "beast") return value;
+  if (value === "stealth" || value === "beast" || value === "anti-ship") return value;
   throw new RangeError(`Unknown loadout: ${value}`);
 }
 
@@ -50,15 +50,20 @@ export function parseBoundedNumber(value: string, label: string, min: number, ma
 }
 
 export function getCombatLoadout(config: AircraftConfig, mode: LoadoutMode): CombatLoadout {
+  if (mode === "anti-ship" && config.id !== "f35c") {
+    throw new RangeError("Anti-ship loadout requires the F-35C");
+  }
   const beast = mode === "beast";
+  const antiShip = mode === "anti-ship";
   const externalMissileCount = beast
     ? config.id === "f22" ? F22_EXTERNAL_MISSILES : config.id === "f35c" ? F35C_EXTERNAL_MISSILES : 0
     : 0;
-  const externalSidewinderCount = beast && config.id === "f35c" ? F35C_EXTERNAL_SIDEWINDERS : 0;
+  const externalSidewinderCount = (beast || antiShip) && config.id === "f35c" ? F35C_EXTERNAL_SIDEWINDERS : 0;
   return {
     missileCount: (config.missiles?.count ?? 0) + externalMissileCount,
     externalMissileCount,
     externalSidewinderCount,
+    lrasmCount: antiShip ? 2 : 0,
     externalMountAircraft: config.id === "f35c" ? "f35c" : "f22",
     sidewinderCount: config.id === "f35c" ? externalSidewinderCount : config.sidewinders?.count ?? 0,
     flareCount: config.flares?.count ?? 0,
@@ -66,7 +71,7 @@ export function getCombatLoadout(config: AircraftConfig, mode: LoadoutMode): Com
     gunRoundsPerMinute: config.gun?.roundsPerMinute,
     internalMissileBay: config.id === "f22" || config.id === "f35c",
     enemyRadarProfile: config.id === "f22" || config.id === "f35c"
-      ? beast ? "beast" : "stealth"
+      ? beast || antiShip ? "beast" : "stealth"
       : undefined,
   };
 }

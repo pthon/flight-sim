@@ -657,6 +657,12 @@
             Mission
           </button>
           <div id="mission-panel" class="menu-panel" hidden>
+            <label for="mission-select">Mission:
+              <select id="mission-select">
+                <option value="carrier-vs-carrier" selected>Carrier vs Carrier</option>
+                <option value="carrier-defense">Wave Defense</option>
+              </select>
+            </label>
             <label for="aircraft-select">Aircraft:
               <select id="aircraft-select">
                 <option value="f22">F-22 Raptor (FBW / Mach 2.25)</option>
@@ -669,6 +675,7 @@
               <select id="loadout-select">
                 <option value="stealth" selected>Stealth air-to-air</option>
                 <option value="beast">Beast mode</option>
+                <option value="anti-ship">Anti-ship</option>
               </select>
             </label>
             <label for="start-mode">Start:

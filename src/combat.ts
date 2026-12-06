@@ -18,6 +18,10 @@ const SIDEWINDER_SELECTION_RANGE_M = 8_000;
 const SIDEWINDER_MAX_SPEED_MPS = 850;
 const SIDEWINDER_ACCELERATION_MPS2 = 170;
 const SIDEWINDER_TTL_SEC = 35;
+export const LRASM_MASS_KG = 1250;
+export const LRASM_LAUNCH_RANGE_M = 15_000;
+const LRASM_SPEED_MPS = 310;
+const LRASM_TTL_SEC = 90;
 const BAY_DEPLOYMENT_SEC = 0.6;
 const MISSILE_NEAR_MISS_RANGE_M = 250;
 const MISSILE_NEAR_MISS_WARNING_SEC = 1;
@@ -62,7 +66,7 @@ export interface CombatMissile {
   vx: number;
   vy: number;
   vz: number;
-  type?: "sidewinder";
+  type?: "sidewinder" | "lrasm";
   deploying?: boolean;
 }
 
@@ -113,6 +117,7 @@ export interface CombatFrame {
   sidewinderAmmo?: number;
   externalMissileAmmo?: number;
   externalSidewinderAmmo?: number;
+  lrasmAmmo?: number;
   flares: number;
   playerHealth: number;
   score: number;
@@ -123,6 +128,14 @@ export interface CombatFrame {
   nearestThreatDistM: number | null;
   incomingBearingRad: number | null;
   missionComplete: boolean;
+  carrierBattle?: CarrierBattleFrame;
+}
+
+export interface CarrierBattleFrame {
+  enemy: CombatContact;
+  friendly: { x: number; y: number; z: number; health: number };
+  lrasmAmmo: number;
+  failed: boolean;
 }
 
 export interface CombatFrameBuffer extends Omit<CombatFrame,
@@ -150,6 +163,7 @@ export interface CombatLoadout {
   sidewinderCount?: number;
   externalMissileCount?: number;
   externalSidewinderCount?: number;
+  lrasmCount?: number;
   externalMountAircraft?: "f22" | "f35c";
   flareCount: number;
   gunRounds?: number;
@@ -162,7 +176,7 @@ export function getStoresMassKg(config: AircraftConfig, loadout: CombatLoadout):
   return storesMassKg(
     config, loadout.missileCount, loadout.sidewinderCount ?? 0,
     loadout.flareCount, loadout.gunRounds ?? 0
-  );
+  ) + (loadout.lrasmCount ?? 0) * LRASM_MASS_KG;
 }
 
 function storesMassKg(
@@ -327,6 +341,9 @@ export class CombatSystem {
   private initialExternalMissileAmmo = 0;
   private externalSidewinderAmmo = 0;
   private initialExternalSidewinderAmmo = 0;
+  private lrasmAmmo = 0;
+  private initialLrasmAmmo = 0;
+  private carrierBattle: CarrierBattleFrame | undefined;
   private externalMountAircraft: "f22" | "f35c" = "f22";
   private internalMissileBay = false;
   private enemyDetectionRangeM: number | null = null;
@@ -377,6 +394,9 @@ export class CombatSystem {
       (loadout.externalSidewinderCount ?? 0) < 0 ||
       (loadout.externalSidewinderCount ?? 0) > (loadout.sidewinderCount ?? 0) ||
       ((loadout.externalSidewinderCount ?? 0) > 0 && loadout.externalMountAircraft !== "f35c") ||
+      !Number.isInteger(loadout.lrasmCount ?? 0) ||
+      (loadout.lrasmCount ?? 0) < 0 ||
+      ((loadout.lrasmCount ?? 0) > 0 && loadout.externalMountAircraft !== "f35c") ||
       (loadout.enemyRadarProfile !== undefined &&
         loadout.enemyRadarProfile !== "stealth" && loadout.enemyRadarProfile !== "beast") ||
       !Number.isInteger(loadout.sidewinderCount ?? 0) ||
@@ -416,6 +436,8 @@ export class CombatSystem {
     this.externalMountAircraft = loadout.externalMountAircraft ?? "f22";
     this.initialSidewinderAmmo = isArmed ? (loadout.sidewinderCount ?? 0) : 0;
     this.sidewinderAmmo = this.initialSidewinderAmmo;
+    this.initialLrasmAmmo = isArmed ? (loadout.lrasmCount ?? 0) : 0;
+    this.lrasmAmmo = this.initialLrasmAmmo;
     this.internalMissileBay = loadout.internalMissileBay ?? false;
     this.enemyDetectionRangeM = loadout.enemyRadarProfile === "stealth"
       ? this.mission.enemyRadar.stealthRangeM
@@ -441,6 +463,27 @@ export class CombatSystem {
       ? this.mission.waves.initialAirborneSpawnDelaySec
       : null;
     this.awaitingWaveResupply = false;
+  }
+
+  public setCarrierBattle(enabled: boolean, friendly?: { x: number; y: number; z: number }): void {
+    if (!enabled) {
+      this.carrierBattle = undefined;
+      return;
+    }
+    if (!friendly) throw new Error("Carrier battle requires a friendly carrier position");
+    this.carrierBattle = {
+      friendly: { ...friendly, health: 2 },
+      enemy: {
+        id: "enemy-carrier", x: friendly.x, y: friendly.y, z: friendly.z - 25_000,
+        vx: 0, vy: 0, vz: 0, heading: 0, state: "PATROL", health: 2,
+      },
+      lrasmAmmo: this.lrasmAmmo,
+      failed: false,
+    };
+  }
+
+  public updateFriendlyCarrier(position: { x: number; y: number; z: number }): void {
+    if (this.carrierBattle) Object.assign(this.carrierBattle.friendly, position);
   }
 
   public setEnemiesEnabled(enabled: boolean, snapshot: Float64Array): void {
@@ -497,22 +540,24 @@ export class CombatSystem {
     this.gunHitRadiusM = radiusM;
   }
 
-  public hasLowConsumable(fuelFraction: number): boolean {
+  public hasLowConsumable(fuelFraction: number, includeLrasm = true): boolean {
     const missileCapacity = this.initialAmmo + this.initialSidewinderAmmo;
     return fuelFraction <= 0.25 ||
       (missileCapacity > 0 && (this.ammo + this.sidewinderAmmo) / missileCapacity <= 0.25) ||
+      (includeLrasm && this.initialLrasmAmmo > 0 && this.lrasmAmmo === 0) ||
       (this.initialFlares > 0 && this.flaresRemaining / this.initialFlares <= 0.25) ||
       (this.initialGunAmmo > 0 && this.gunAmmo / this.initialGunAmmo <= 0.25);
   }
 
   public getPayloadMassKg(config: AircraftConfig): number {
-    return storesMassKg(config, this.ammo, this.sidewinderAmmo, this.flaresRemaining, this.gunAmmo);
+    return storesMassKg(config, this.ammo, this.sidewinderAmmo, this.flaresRemaining, this.gunAmmo) +
+      this.lrasmAmmo * LRASM_MASS_KG;
   }
 
   public getPayloadDragAreaM2(): number {
     return getExternalStoresDragAreaM2(
-      this.initialExternalMissileAmmo + this.initialExternalSidewinderAmmo,
-      this.externalMissileAmmo + this.externalSidewinderAmmo
+      this.initialExternalMissileAmmo + this.initialExternalSidewinderAmmo + this.initialLrasmAmmo,
+      this.externalMissileAmmo + this.externalSidewinderAmmo + this.lrasmAmmo
     );
   }
 
@@ -521,6 +566,7 @@ export class CombatSystem {
     this.externalMissileAmmo = this.initialExternalMissileAmmo;
     this.externalSidewinderAmmo = this.initialExternalSidewinderAmmo;
     this.sidewinderAmmo = this.initialSidewinderAmmo;
+    this.lrasmAmmo = this.initialLrasmAmmo;
     this.flaresRemaining = this.initialFlares;
     this.gunAmmo = this.initialGunAmmo;
     this.lockIndex = 0;
@@ -546,6 +592,13 @@ export class CombatSystem {
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
+    if (this.carrierBattle &&
+        (this.carrierBattle.enemy.health <= 0 || this.carrierBattle.friendly.health <= 0)) {
+      this.enemies.length = 0;
+      this.missiles.length = 0;
+      this.updateEnemyExplosions(h);
+      return;
+    }
     this.hitConfirmedRemainingSec = Math.max(0, this.hitConfirmedRemainingSec - h);
     this.updateFlareSequence(h, snapshot);
 
@@ -567,7 +620,7 @@ export class CombatSystem {
     this.updateEnemyExplosions(h);
     this.updateMissiles(h, snapshot);
     this.removeDestroyedEnemies();
-    if (!this.crazyMode && this.hasLowConsumable(fuelFraction)) {
+    if (!this.crazyMode && this.hasLowConsumable(fuelFraction, !this.carrierBattle)) {
       this.awaitingWaveResupply = true;
       this.waveSpawnTimer = null;
     }
@@ -656,6 +709,7 @@ export class CombatSystem {
     target.sidewinderAmmo = this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined;
     target.externalMissileAmmo = this.initialExternalMissileAmmo > 0 ? this.externalMissileAmmo : undefined;
     target.externalSidewinderAmmo = this.initialExternalSidewinderAmmo > 0 ? this.externalSidewinderAmmo : undefined;
+    target.lrasmAmmo = this.initialLrasmAmmo > 0 ? this.lrasmAmmo : undefined;
     target.flares = this.flaresRemaining;
     target.playerHealth = this.playerHealth;
     target.score = this.score;
@@ -667,6 +721,17 @@ export class CombatSystem {
     target.incomingBearingRad = incomingBearingRad;
     target.missionComplete = this.enemiesEnabled && !this.crazyMode &&
       this.wave >= this.mission.waves.enemyCounts.length && this.enemies.length === 0;
+    if (this.carrierBattle) {
+      target.carrierBattle = {
+        friendly: { ...this.carrierBattle.friendly },
+        enemy: { ...this.carrierBattle.enemy },
+        lrasmAmmo: this.lrasmAmmo,
+        failed: this.carrierBattle.friendly.health <= 0,
+      };
+      target.missionComplete = this.carrierBattle.enemy.health <= 0 && !target.carrierBattle.failed;
+    } else {
+      target.carrierBattle = undefined;
+    }
     return target;
   }
 
@@ -692,16 +757,19 @@ export class CombatSystem {
     this.lockTrackingTimeSec = 0;
   }
 
-  private getLockCandidates(snapshot: Float64Array): Enemy[] {
+  private getLockCandidates(snapshot: Float64Array): CombatContact[] {
     const forward = playerForward(snapshot);
-    return this.enemies
+    const candidates: CombatContact[] = [...this.enemies];
+    if (this.carrierBattle && this.lrasmAmmo > 0) candidates.push(this.carrierBattle.enemy);
+    return candidates
       .filter((enemy) => {
         if (enemy.health <= 0) return false;
         const dx = enemy.x - snapshot[0];
         const dy = enemy.y - snapshot[1];
         const dz = enemy.z - snapshot[2];
         const distance = Math.hypot(dx, dy, dz);
-        return distance <= this.mission.lock.rangeM &&
+        const range = enemy.id === "enemy-carrier" ? LRASM_LAUNCH_RANGE_M : this.mission.lock.rangeM;
+        return distance <= range &&
           (forward.x * dx + forward.y * dy + forward.z * dz) / distance >=
             Math.cos((this.mission.lock.halfAngleDeg * Math.PI) / 180);
       })
@@ -748,6 +816,10 @@ export class CombatSystem {
   }
 
   private firePlayerMissile(snapshot: Float64Array): void {
+    if (this.lockTargetId === "enemy-carrier") {
+      this.fireLrasm(snapshot);
+      return;
+    }
     if (!this.isArmed || this.ammo + this.sidewinderAmmo <= 0 || !this.lockTargetId || this.lockProgress < 1) return;
     const target = this.enemies.find(
       (enemy) => enemy.id === this.lockTargetId && enemy.health > 0
@@ -801,11 +873,30 @@ export class CombatSystem {
         this.sidewinderAmmo--;
         if (external) this.externalSidewinderAmmo--;
       }
+
       else {
         this.ammo--;
         if (external) this.externalMissileAmmo--;
       }
     }
+    this.missileLaunchCount++;
+  }
+
+  private fireLrasm(snapshot: Float64Array): void {
+    const target = this.carrierBattle?.enemy;
+    if (!target || target.health <= 0 || this.lrasmAmmo <= 0 || this.lockProgress < 1 ||
+        Math.hypot(target.x - snapshot[0], target.y - snapshot[1], target.z - snapshot[2]) > LRASM_LAUNCH_RANGE_M) return;
+    const forward = playerForward(snapshot);
+    const side = this.lrasmAmmo % 2 === 0 ? 1 : -1;
+    const offset = rotateByQuaternion(side * 2.8, -1.1, 0, snapshot);
+    this.missiles.push({
+      id: `missile-${this.nextMissileId++}`, team: "player", targetId: target.id, type: "lrasm",
+      x: snapshot[0] + offset.x, y: snapshot[1] + offset.y, z: snapshot[2] + offset.z,
+      vx: forward.x * LRASM_SPEED_MPS, vy: forward.y * LRASM_SPEED_MPS, vz: forward.z * LRASM_SPEED_MPS,
+      age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
+      guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
+    });
+    if (!this.crazyMode) this.lrasmAmmo--;
     this.missileLaunchCount++;
   }
 
@@ -958,10 +1049,13 @@ export class CombatSystem {
         ? distance < 18_000 : distance <= this.enemyDetectionRangeM;
       enemy.state = enemyMissileNearby ? "EVADE" : detected ? "ENGAGE" : "PATROL";
 
-      if (this.enemyDetectionRangeM === null || detected || enemyMissileNearby) {
+      const carrier = this.carrierBattle?.friendly;
+      if (this.enemyDetectionRangeM === null || detected || enemyMissileNearby || carrier) {
         const evadeWithoutDetection = this.enemyDetectionRangeM !== null && !detected && enemyMissileNearby;
         const desiredHeading = evadeWithoutDetection
           ? headingOf(enemyMissileNearby.x - enemy.x, enemyMissileNearby.z - enemy.z) + Math.PI / 2
+          : carrier && !detected
+          ? headingOf(carrier.x - enemy.x, carrier.z - enemy.z)
           : headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
         const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
         enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
@@ -1077,6 +1171,29 @@ export class CombatSystem {
   private fireEnemyMissiles(snapshot: Float64Array): void {
     if (!this.enemiesEnabled) return;
     for (const enemy of this.enemies) {
+      const battle = this.carrierBattle;
+      const carrier = battle?.friendly;
+      if (carrier && carrier.health > 0 && battle.enemy.health > 0 &&
+          enemy.health > 0 && enemy.fireCooldown <= 0) {
+        const dx = carrier.x - enemy.x;
+        const dy = carrier.y - enemy.y;
+        const dz = carrier.z - enemy.z;
+        const distance = Math.hypot(dx, dy, dz);
+        const forward = { x: -Math.sin(enemy.heading), y: 0, z: -Math.cos(enemy.heading) };
+        if (distance <= 6_000 && (forward.x * dx + forward.z * dz) / distance >= Math.cos(Math.PI / 6)) {
+          const direction = normalized(dx, dy, dz);
+          this.missiles.push({
+            id: `missile-${this.nextMissileId++}`, team: "enemy", targetId: "friendly-carrier",
+            x: enemy.x, y: enemy.y, z: enemy.z,
+            vx: direction.x * 740, vy: direction.y * 740, vz: direction.z * 740,
+            age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
+            guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
+          });
+          enemy.fireCooldown = 12;
+          this.missileLaunchCount++;
+          continue;
+        }
+      }
       if (enemy.health <= 0 || enemy.state !== "ENGAGE" || enemy.fireCooldown > 0 ||
           enemy.trackingTimeSec < this.mission.lock.acquisitionTimeSec) continue;
       const dx = snapshot[0] - enemy.x;
@@ -1160,10 +1277,14 @@ export class CombatSystem {
       }
       const target = missile.targetId === "player"
         ? { x: snapshot[0], y: snapshot[1], z: snapshot[2], vx: snapshot[3], vy: snapshot[4], vz: snapshot[5] }
+        : missile.targetId === "enemy-carrier" && this.carrierBattle?.enemy.health
+          ? this.carrierBattle.enemy
+        : missile.targetId === "friendly-carrier" && this.carrierBattle?.friendly.health
+          ? { ...this.carrierBattle.friendly, vx: 0, vy: 0, vz: 0 }
         : missile.targetId.startsWith("flare-")
           ? this.flares.find((candidate) => candidate.id === missile.targetId)
           : this.enemies.find((enemy) => enemy.id === missile.targetId && enemy.health > 0);
-      const flare = missile.team === "enemy" && !missile.decoyed
+      const flare = missile.team === "enemy" && missile.targetId === "player" && !missile.decoyed
         ? this.flares.find((candidate) =>
             Math.hypot(candidate.x - missile.x, candidate.y - missile.y, candidate.z - missile.z) < 2_500
           )
@@ -1215,7 +1336,7 @@ export class CombatSystem {
         dz + actualTarget.vz * leadTime
       );
       const speed = Math.min(
-        missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
+        missile.type === "lrasm" ? LRASM_SPEED_MPS : missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
         Math.hypot(missile.vx, missile.vy, missile.vz) +
           (missile.type === "sidewinder" ? SIDEWINDER_ACCELERATION_MPS2 : 180) * dt
       );
@@ -1279,16 +1400,33 @@ export class CombatSystem {
         missile.nearMissWarned = true;
         this.nearMissCount++;
       }
-      const ttl = missile.type === "sidewinder" ? SIDEWINDER_TTL_SEC : MISSILE_TTL_SEC;
-      const maxRange = missile.type === "sidewinder" ? SIDEWINDER_MAX_RANGE_M : MISSILE_MAX_RANGE_M;
+      const ttl = missile.type === "lrasm" ? LRASM_TTL_SEC :
+        missile.type === "sidewinder" ? SIDEWINDER_TTL_SEC : MISSILE_TTL_SEC;
+      const maxRange = missile.type === "lrasm" ? LRASM_SPEED_MPS * LRASM_TTL_SEC :
+        missile.type === "sidewinder" ? SIDEWINDER_MAX_RANGE_M : MISSILE_MAX_RANGE_M;
       const guaranteedPlayerHit = assistedPlayerMissile &&
         (missile.age >= ttl || missile.distanceTravelled >= maxRange);
-      if (hitDistance <= MISSILE_HIT_RADIUS_M || guaranteedPlayerHit) {
+      const hitRadius = missile.targetId.endsWith("carrier") ? 100 : MISSILE_HIT_RADIUS_M;
+      if (hitDistance <= hitRadius || guaranteedPlayerHit) {
         if (missile.team === "player") {
           const enemy = this.enemies.find((candidate) => candidate.id === missile.targetId);
           if (enemy && enemy.health > 0) {
             this.destroyEnemy(enemy);
+          } else if (missile.targetId === "enemy-carrier" && this.carrierBattle) {
+            this.carrierBattle.enemy.health = Math.max(0, this.carrierBattle.enemy.health - 1);
+            this.hitConfirmedRemainingSec = 2.5;
+            this.enemyExplosions.push({
+              id: `enemy-explosion-${this.nextExplosionId++}`,
+              x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0,
+            });
           }
+        } else if (missile.targetId === "friendly-carrier" && this.carrierBattle &&
+            this.carrierBattle.enemy.health > 0 && !this.crazyMode) {
+          this.carrierBattle.friendly.health = Math.max(0, this.carrierBattle.friendly.health - 1);
+          this.enemyExplosions.push({
+            id: `enemy-explosion-${this.nextExplosionId++}`,
+            x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0,
+          });
         } else if (missile.targetId === "player" && !this.crazyMode) {
           this.playerHealth = Math.max(0, this.playerHealth - 1);
         }

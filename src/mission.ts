@@ -42,7 +42,7 @@ export interface MissionConfig {
 
 export const CARRIER_DEFENSE_MISSION: MissionConfig = {
   id: "carrier-defense",
-  name: "Carrier Defense",
+  name: "Wave Defense",
   lock: {
     rangeM: 18_000,
     halfAngleDeg: 30,
@@ -82,8 +82,15 @@ export const CARRIER_DEFENSE_MISSION: MissionConfig = {
   },
 };
 
-export const MISSIONS: Readonly<Record<string, MissionConfig>> = {
-  [CARRIER_DEFENSE_MISSION.id]: CARRIER_DEFENSE_MISSION,
+export const CARRIER_VS_CARRIER_MISSION: MissionConfig = {
+  ...CARRIER_DEFENSE_MISSION,
+  id: "carrier-vs-carrier",
+  name: "Carrier vs Carrier",
 };
 
-export const DEFAULT_MISSION = CARRIER_DEFENSE_MISSION;
+export const MISSIONS: Readonly<Record<string, MissionConfig>> = {
+  [CARRIER_DEFENSE_MISSION.id]: CARRIER_DEFENSE_MISSION,
+  [CARRIER_VS_CARRIER_MISSION.id]: CARRIER_VS_CARRIER_MISSION,
+};
+
+export const DEFAULT_MISSION = CARRIER_VS_CARRIER_MISSION;

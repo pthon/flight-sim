@@ -112,6 +112,7 @@ export class CombatVisuals {
   );
   private enemyModelTemplate: THREE.Group | null = null;
   private sidewinderModelTemplate: THREE.Group | null = null;
+  private lrasmModelTemplate: THREE.Group | null = null;
   private readonly lockMarkerMaterial = new THREE.LineBasicMaterial({
     color: 0x34d399,
     transparent: true,
@@ -181,6 +182,10 @@ export class CombatVisuals {
 
   public setSidewinderModel(model: THREE.Group): void {
     this.sidewinderModelTemplate = model;
+  }
+
+  public setLrasmModel(model: THREE.Group): void {
+    this.lrasmModelTemplate = model;
   }
 
   constructor() {
@@ -394,6 +399,8 @@ export class CombatVisuals {
         exhaustPlume.position.z = 2.15;
         if (missile.type === "sidewinder" && this.sidewinderModelTemplate) {
           group.add(this.sidewinderModelTemplate.clone(true));
+        } else if (missile.type === "lrasm" && this.lrasmModelTemplate) {
+          group.add(this.lrasmModelTemplate.clone(true));
         } else {
           group.add(body, nose);
         }

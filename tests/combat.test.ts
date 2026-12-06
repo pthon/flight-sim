@@ -39,6 +39,71 @@ function realisticCombat(random: () => number): CombatSystem {
   return combat;
 }
 
+test("LRASM acquisition is limited to 15 km and two hits destroy the enemy carrier", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
+  const loadout = {
+    missileCount: 6, sidewinderCount: 2, externalSidewinderCount: 2,
+    externalMountAircraft: "f35c" as const, lrasmCount: 2, flareCount: 6,
+  };
+  combat.reset(snapshot, true, loadout);
+  combat.setEnemiesEnabled(false, snapshot);
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+  const fullMass = getStoresMassKg(config, loadout);
+  snapshot[2] = -9_999;
+  step(combat, snapshot, 0, 150);
+  expect(combat.getFrame(snapshot).lockedTargetId).toBeNull();
+  snapshot[2] = -10_000;
+  step(combat, snapshot, 0, 150);
+  expect(combat.getFrame(snapshot).lockedTargetId).toBe("enemy-carrier");
+  expect(combat.getFrame(snapshot).lockProgress).toBe(1);
+  snapshot[2] = -9_999;
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  expect(combat.getFrame(snapshot).lrasmAmmo).toBe(2);
+  snapshot[2] = -10_000;
+  step(combat, snapshot, 0, 5);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  expect(combat.getFrame(snapshot).lrasmAmmo).toBe(1);
+  expect(combat.getPayloadMassKg(config)).toBe(fullMass - 1250);
+  step(combat, snapshot);
+  step(combat, snapshot, BTN_MISSILE_FIRE);
+  expect(combat.getFrame(snapshot).lrasmAmmo).toBe(0);
+  expect(combat.hasLowConsumable(1)).toBe(true);
+  expect(combat.hasLowConsumable(1, false)).toBe(false);
+  step(combat, snapshot, 0, 6500);
+  const result = combat.getFrame(snapshot);
+  expect(result.carrierBattle?.enemy.health).toBe(0);
+  expect(result.missionComplete).toBe(true);
+  combat.resupply();
+  expect(combat.getFrame(snapshot).lrasmAmmo).toBe(2);
+  expect(combat.getPayloadMassKg(config)).toBe(fullMass);
+});
+
+test("enemy fighters can attack the friendly carrier and its loss fails the mission", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[0] = 30_000;
+  snapshot[1] = 100;
+  combat.reset(snapshot, true, {
+    missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c",
+    enemyRadarProfile: "beast",
+  });
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+  combat["enemies"].push({
+    id: "attacker", x: 0, y: 100, z: -3000, vx: 0, vy: 0, vz: 0,
+    heading: Math.PI, state: "PATROL", health: 1, fireCooldown: 0, trackingTimeSec: 0,
+  });
+  step(combat, snapshot);
+  expect(combat.getFrame(snapshot).missiles[0]?.targetId).toBe("friendly-carrier");
+  step(combat, snapshot, 0, 8000);
+  const result = combat.getFrame(snapshot);
+  expect(result.carrierBattle?.friendly.health).toBe(0);
+  expect(result.carrierBattle?.failed).toBe(true);
+  expect(result.missionComplete).toBe(false);
+});
+
 test("reusable combat frames preserve prior snapshots and match ordinary frames", () => {
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();

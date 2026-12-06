@@ -10,6 +10,7 @@ export interface FlightWorld extends CollisionWorld {
   getStartPosition(out: MapStartPosition): MapStartPosition;
   isOnCarrierDeck(x: number, z: number): boolean;
   advanceCarrier(dt: number): CarrierMotion | undefined;
+  getCarrierPosition?(): { x: number; y: number; z: number } | undefined;
 }
 
 export class FlightSession {
@@ -53,6 +54,8 @@ export class FlightSession {
     const onCarrier = world.isOnCarrierDeck(this.previous[0], this.previous[2]) &&
       this.previous[1] <= groundHeight + 2.05;
     const carrierMotion = world.advanceCarrier(dt);
+    const carrierPosition = world.getCarrierPosition?.();
+    if (carrierPosition) combat.updateFriendlyCarrier(carrierPosition);
     this.previousThrottle = sim.snapshot[14];
     sim.step(dt, flightButtons, controls, groundHeight, throttle, onCarrier ? carrierMotion : undefined);
     combat.step(dt, sim.snapshot, combatButtons, this.groundHeightAt, sim.remainingFuelKg / sim.fuelCapacityKg);

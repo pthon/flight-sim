@@ -420,8 +420,40 @@ export class AircraftRig {
       for (const mount of rack.children) mount.visible = false;
       rack.add(externalRack);
       if (config.id === "f35c") rack.add(externalSidewinders);
+      if (config.id === "f35c") {
+        const lrasmRack = new THREE.Group();
+        lrasmRack.name = "lrasm-rack";
+        const lrasm = await this.cloneLrasmModel(config);
+        for (let i = 0; i < 2; i++) {
+          const mount = new THREE.Group();
+          const position = f35cExternalMissileMount(i);
+          mount.position.set(position.x, position.y, position.z);
+          mount.add(lrasm.clone(true));
+          lrasmRack.add(mount);
+        }
+        lrasmRack.visible = false;
+        rack.add(lrasmRack);
+      }
     }
     return rack;
+  }
+
+  public async cloneLrasmModel(config: AircraftConfig): Promise<THREE.Group> {
+    const url = new URL("../agm-158_-_wings_extended.glb", config.modelUrl);
+    const body = (await this.loadMissileModel(url.href)).clone(true);
+    const size = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3());
+    const longestAxis = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(longestAxis) || longestAxis <= 0) {
+      throw new Error("LRASM model has no measurable geometry");
+    }
+    if (size.x >= size.y && size.x >= size.z) body.rotation.y = Math.PI / 2;
+    else if (size.y >= size.z) body.rotation.x = -Math.PI / 2;
+    body.scale.setScalar(4.26 / longestAxis);
+    body.position.sub(new THREE.Box3().setFromObject(body).getCenter(new THREE.Vector3()));
+    const model = new THREE.Group();
+    model.rotation.x = Math.PI;
+    model.add(body);
+    return model;
   }
 
   public async cloneSidewinderModel(config: AircraftConfig): Promise<THREE.Group> {
@@ -442,7 +474,7 @@ export class AircraftRig {
     return model;
   }
 
-  public setMissilesRemaining(count: number, externalCount = 0, externalSidewinderCount = 0): void {
+  public setMissilesRemaining(count: number, externalCount = 0, externalSidewinderCount = 0, lrasmCount = 0): void {
     const rack = this.missileRack;
     if (!rack) return;
     if (this.activePreset === "f22" || this.activePreset === "f35c") {
@@ -457,6 +489,11 @@ export class AircraftRig {
           sidewinders.visible = externalSidewinderCount > 0;
           for (let i = 0; i < sidewinders.children.length; i++) {
             sidewinders.children[i].visible = i < externalSidewinderCount;
+          }
+          const lrasm = rack.getObjectByName("lrasm-rack");
+          if (lrasm) {
+            lrasm.visible = lrasmCount > 0;
+            for (let i = 0; i < lrasm.children.length; i++) lrasm.children[i].visible = i < lrasmCount;
           }
         }
       }

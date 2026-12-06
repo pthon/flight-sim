@@ -340,6 +340,33 @@ export class FighterHud {
       ctx.fill();
     }
 
+    if (combat.carrierBattle) {
+      const enemy = combat.carrierBattle.enemy;
+      const dx = enemy.x - snap[0];
+      const dy = enemy.y - snap[1];
+      const dz = enemy.z - snap[2];
+      const offsetX = (dx * rightX + dz * rightZ) / rangeM * radius;
+      const offsetY = -(dx * forwardX + dy * forwardY + dz * forwardZ) / rangeM * radius;
+      const distance = Math.hypot(offsetX, offsetY);
+      const scale = distance > radius - 5 ? (radius - 5) / distance : 1;
+      ctx.fillStyle = "#fb5b55";
+      if (enemy.health > 0) ctx.fillRect(cx + offsetX * scale - 4, cy + offsetY * scale - 4, 8, 8);
+      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        `ENEMY CARRIER ${(Math.hypot(dx, dy, dz) / 1000).toFixed(1)}KM | LRASM ${combat.carrierBattle.lrasmAmmo}`,
+        width / 2, height - 76
+      );
+      ctx.fillText(
+        `CARRIERS: FRIENDLY ${combat.carrierBattle.friendly.health}/2 | ENEMY ${enemy.health}/2`,
+        width / 2, height - 62
+      );
+      if (combat.missiles.some((missile) => missile.targetId === "friendly-carrier")) {
+        ctx.fillText("FRIENDLY CARRIER UNDER ATTACK", width / 2, height - 90);
+      }
+      ctx.textAlign = "start";
+    }
+
     for (const enemy of combat.enemies) {
       const dx = enemy.x - snap[0];
       const dy = enemy.y - snap[1];
@@ -404,7 +431,8 @@ export class FighterHud {
       ctx.fillText("MISSILE STATUS", width / 2, panelY + 12);
       ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
       for (const [index, missile] of friendlyMissiles.entries()) {
-        const target = combat.enemies.find((enemy) => enemy.id === missile.targetId);
+        const target = combat.enemies.find((enemy) => enemy.id === missile.targetId) ??
+          (missile.targetId === "enemy-carrier" ? combat.carrierBattle?.enemy : undefined);
         if (!target) continue;
         const dx = target.x - missile.x;
         const dy = target.y - missile.y;
@@ -440,7 +468,9 @@ export class FighterHud {
       ctx.textAlign = "center";
       ctx.fillText(
         locked
-          ? `LOCKED | GUIDANCE ${Math.round(combat.lockGuidanceChance * 100)}% | PRESS F`
+          ? combat.lockedTargetId === "enemy-carrier"
+            ? "ENEMY CARRIER LOCKED | PRESS F FOR LRASM"
+            : `LOCKED | GUIDANCE ${Math.round(combat.lockGuidanceChance * 100)}% | PRESS F`
           : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,
         width / 2,
         lockStatusY

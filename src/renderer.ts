@@ -460,6 +460,7 @@ export class FlightRenderer {
   public async loadCombatAircraft(): Promise<void> {
     this.combatVisuals.setEnemyModel(await this.rig.cloneModel(this.configs.f35c));
     this.combatVisuals.setSidewinderModel(await this.rig.cloneSidewinderModel(this.configs.f22));
+    this.combatVisuals.setLrasmModel(await this.rig.cloneLrasmModel(this.configs.f35c));
   }
 
   public async prewarmCrashEffects(): Promise<void> {
@@ -621,8 +622,10 @@ export class FlightRenderer {
         this.mapPreset !== "moon", this.renderer.domElement.height);
     }
     if (combat) {
+      this.mapCtrl.updateEnemyCarrier(combat.carrierBattle?.enemy);
       this.combatVisuals.update(combat, this.camera, frameDelta, this.renderer.domElement.height);
-      this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo, combat.externalSidewinderAmmo);
+      this.rig.setMissilesRemaining(combat.ammo, combat.externalMissileAmmo, combat.externalSidewinderAmmo,
+        combat.lrasmAmmo);
     }
 
     this.explosion.update(frameDelta);
