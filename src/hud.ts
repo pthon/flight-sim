@@ -1,3 +1,4 @@
+import { RADAR_GIMBAL_HALF_ANGLE_DEG } from "./combat";
 import type { CombatFrame } from "./combat";
 import { CARRIER_CATAPULT_THROTTLE, THROTTLE_MIL_DETENT } from "./sim";
 
@@ -317,6 +318,13 @@ export class FighterHud {
     ctx.moveTo(cx - radius, cy);
     ctx.lineTo(cx + radius, cy);
     ctx.stroke();
+    const gimbal = RADAR_GIMBAL_HALF_ANGLE_DEG * Math.PI / 180;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx - radius * Math.sin(gimbal), cy - radius * Math.cos(gimbal));
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + radius * Math.sin(gimbal), cy - radius * Math.cos(gimbal));
+    ctx.stroke();
 
     ctx.fillStyle = "#6ee7b7";
     ctx.beginPath();
@@ -416,12 +424,14 @@ export class FighterHud {
 
       ctx.fillStyle = "rgba(56, 10, 8, 0.94)";
       ctx.strokeStyle = "#fb5b35";
-      ctx.fillRect(width / 2 - 112, 16, 224, 31);
-      ctx.strokeRect(width / 2 - 112, 16, 224, 31);
+      ctx.fillRect(width / 2 - 130, 16, 260, 31);
+      ctx.strokeRect(width / 2 - 130, 16, 260, 31);
       ctx.fillStyle = "#ff735e";
-      ctx.font = "bold 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = "bold 13px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`MISSILE INCOMING  ${combat.nearestThreatDistM.toFixed(0)}m`, width / 2, 37);
+      const type = combat.incomingMissileType === "infrared" ? "IR " :
+        combat.incomingMissileType === "radar" ? "RADAR " : "";
+      ctx.fillText(`MISSILE INCOMING ${type}${combat.nearestThreatDistM.toFixed(0)}m`, width / 2, 37);
       ctx.textAlign = "start";
     }
 
@@ -453,16 +463,20 @@ export class FighterHud {
           : 0;
         const timeToGo = closingSpeed > 0 ? rangeM / closingSpeed : null;
         const missileNumber = missile.id.replace(/^missile-/, "M");
-        const phase = rangeM <= 3_000 ? "ACT" : "MIDCOURSE";
+        const phase = missile.deploying ? "DEPLOY"
+          : missile.guidancePhase === "supported" ? "LINK"
+          : missile.guidancePhase === "coast" ? "COAST"
+          : missile.guidancePhase === "search" ? "PITBULL SEARCH"
+          : missile.guidancePhase === "active" ? "PITBULL"
+          : missile.guidancePhase === "infrared" ? "IR"
+          : rangeM <= 3_000 ? "ACT" : "MIDCOURSE";
         const rangeLabel = rangeM >= 1_000
           ? `${(rangeM / 1_000).toFixed(1)}KM`
           : `${rangeM.toFixed(0)}M`;
         const tgoLabel = timeToGo === null ? "TGO --" : `TGO~${timeToGo.toFixed(1)}S`;
-        ctx.fillStyle = phase === "ACT" ? "#fde047" : "#6ee7b7";
+        ctx.fillStyle = phase === "ACT" || phase.startsWith("PITBULL") ? "#fde047" : "#6ee7b7";
         const chance = missile.type === "lrasm" && missile.hitChance !== undefined
-          ? ` HIT ${Math.floor(missile.hitChance * 100)}%`
-          : missile.guidanceRetentionChance !== undefined
-            ? ` GUIDANCE ${Math.round(missile.guidanceRetentionChance * 100)}%` : "";
+          ? ` HIT ${Math.floor(missile.hitChance * 100)}%` : "";
         ctx.fillText(
           `${missileNumber} ${phase} ${rangeLabel} ${tgoLabel}${chance}`,
           width / 2,
@@ -486,7 +500,7 @@ export class FighterHud {
             ? combat.carrierBattle?.lrasmAmmo
               ? "ENEMY CARRIER LOCKED | PRESS F FOR LRASM"
               : "ENEMY CARRIER LOCKED | MAINTAIN LOCK"
-            : `LOCKED | GUIDANCE ${Math.round(combat.lockGuidanceChance * 100)}% | PRESS F`
+            : `LOCKED | TRACK ${Math.round(combat.lockTrackQuality * 100)}% | PRESS F`
           : combat.lockedTargetId === "enemy-carrier"
             ? `ENEMY CARRIER | ACQUIRING ${Math.round(combat.lockProgress * 100)}%`
             : `ACQUIRING LOCK ${Math.round(combat.lockProgress * 100)}%`,

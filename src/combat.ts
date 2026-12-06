@@ -10,6 +10,10 @@ import type { AircraftConfig } from "./aircraftConfig";
 import { f22ExternalMissileMount, f35cExternalMissileMount } from "./aircraftConfig";
 
 const MISSILE_SEEKER_HALF_ANGLE_COS = Math.cos((65 * Math.PI) / 180);
+export const RADAR_GIMBAL_HALF_ANGLE_DEG = 55;
+const RADAR_GIMBAL_COS = Math.cos((RADAR_GIMBAL_HALF_ANGLE_DEG * Math.PI) / 180);
+const RADAR_SEEKER_RANGE_M = 8_000;
+const RADAR_SEARCH_COS = Math.cos((12 * Math.PI) / 180);
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 16;
 const MISSILE_MAX_RANGE_M = 20_000;
@@ -71,7 +75,7 @@ export interface CombatMissile {
   type?: "sidewinder" | "lrasm";
   deploying?: boolean;
   hitChance?: number;
-  guidanceRetentionChance?: number;
+  guidancePhase?: "supported" | "coast" | "search" | "active" | "infrared";
 }
 
 export interface CombatFlare {
@@ -116,7 +120,7 @@ export interface CombatFrame {
   gunShotCount: number;
   lockedTargetId: string | null;
   lockProgress: number;
-  lockGuidanceChance: number;
+  lockTrackQuality: number;
   enemyTrackingPlayer: boolean;
   ammo: number;
   sidewinderAmmo?: number;
@@ -132,6 +136,7 @@ export interface CombatFrame {
   nearMissCount: number;
   nearestThreatDistM: number | null;
   incomingBearingRad: number | null;
+  incomingMissileType?: "radar" | "infrared";
   missionComplete: boolean;
   carrierBattle?: CarrierBattleFrame;
 }
@@ -156,7 +161,7 @@ export function createCombatFrameBuffer(): CombatFrameBuffer {
   return {
     enemies: [], missiles: [], flareEffects: [], enemyExplosions: [], gunProjectiles: [],
     wave: 0, gunAmmo: 0, gunCapacity: 0, gunShotCount: 0, lockedTargetId: null,
-    lockProgress: 0, lockGuidanceChance: 0, enemyTrackingPlayer: false, ammo: 0,
+    lockProgress: 0, lockTrackQuality: 0, enemyTrackingPlayer: false, ammo: 0,
     flares: 0, playerHealth: 0, score: 0, hitConfirmedRemainingSec: 0, missileLaunchCount: 0,
     flareDropCount: 0, nearMissCount: 0, nearestThreatDistM: null, incomingBearingRad: null,
     missionComplete: false,
@@ -211,11 +216,17 @@ interface Missile extends CombatMissile {
   distanceTravelled: number;
   decoyed: boolean;
   nearMissWarned: boolean;
-  evasionChecked: boolean;
-  guidanceLost: boolean;
-  guidanceRetentionChance: number;
   assisted: boolean;
-  previousTargetVelocity: Vector3 | null;
+  radar?: {
+    x: number; y: number; z: number;
+    vx: number; vy: number; vz: number;
+    velocityAccuracy: number;
+    sourceEnemyId?: string;
+    terminal: boolean;
+    active: boolean;
+    supported: boolean;
+    phase: "supported" | "coast" | "search" | "active";
+  };
   deploymentSide?: number;
   lrasmTracking?: {
     initialDistanceM: number;
@@ -239,6 +250,12 @@ interface Vector3 {
   x: number;
   y: number;
   z: number;
+}
+
+interface KinematicTarget extends Vector3 {
+  vx: number;
+  vy: number;
+  vz: number;
 }
 
 function normalized(x: number, y: number, z: number): Vector3 {
@@ -371,8 +388,6 @@ export class CombatSystem {
   private nearMissCount = 0;
   private isArmed = true;
   private guaranteePlayerMissileHits = false;
-  private playerGuidance: number;
-  private enemyGuidance: number;
   private gunHitRadiusM: number;
   private enemiesEnabled = true;
   private crazyMode = false;
@@ -384,8 +399,6 @@ export class CombatSystem {
   constructor(random: () => number = Math.random, mission: MissionConfig = DEFAULT_MISSION) {
     this.random = random;
     this.mission = mission;
-    this.playerGuidance = mission.missiles.playerGuidance;
-    this.enemyGuidance = mission.missiles.enemyGuidance;
     this.gunHitRadiusM = mission.gun.hitRadiusM;
   }
 
@@ -535,14 +548,6 @@ export class CombatSystem {
     this.guaranteePlayerMissileHits = enabled;
   }
 
-  public setGuidanceChance(team: "player" | "enemy", chance: number): void {
-    if (!Number.isFinite(chance) || chance < 0 || chance > 1) {
-      throw new RangeError("Guidance chance must be between 0 and 1");
-    }
-    if (team === "player") this.playerGuidance = chance;
-    else this.enemyGuidance = chance;
-  }
-
   public setGunHitRadius(radiusM: number): void {
     if (!Number.isFinite(radiusM) || radiusM < 7 || radiusM > 250) {
       throw new RangeError("Gun hit radius must be between 7 and 250 meters");
@@ -641,6 +646,7 @@ export class CombatSystem {
   public getFrame(snapshot: Float64Array, target: CombatFrameBuffer = createCombatFrameBuffer()): CombatFrameBuffer {
     let nearestThreatDistM: number | null = null;
     let incomingBearingRad: number | null = null;
+    let incomingMissileType: "radar" | "infrared" | undefined;
     const forward = playerForward(snapshot);
     const right = rotateByQuaternion(1, 0, 0, snapshot);
     for (const missile of this.missiles) {
@@ -651,6 +657,7 @@ export class CombatSystem {
       const distance = Math.hypot(dx, dy, dz);
       if (nearestThreatDistM === null || distance < nearestThreatDistM) {
         nearestThreatDistM = distance;
+        incomingMissileType = missile.type === "sidewinder" ? "infrared" : "radar";
         const horizontalRight = dx * right.x + dz * right.z;
         const forwardComponent = dx * forward.x + dy * forward.y + dz * forward.z;
         incomingBearingRad = Math.atan2(horizontalRight, forwardComponent);
@@ -681,8 +688,8 @@ export class CombatSystem {
       out.vx = missile.vx; out.vy = missile.vy; out.vz = missile.vz;
       out.type = missile.type; out.deploying = missile.deploying;
       out.hitChance = missile.type === "lrasm" ? missile.hitChance : undefined;
-      out.guidanceRetentionChance = missile.type === "lrasm"
-        ? undefined : missile.assisted ? 1 : missile.guidanceRetentionChance;
+      out.guidancePhase = missile.radar?.phase ??
+        (missile.type === "sidewinder" ? "infrared" : undefined);
     }
     target.missiles.length = this.missiles.length;
     for (let i = 0; i < this.flares.length; i++) {
@@ -716,8 +723,7 @@ export class CombatSystem {
     target.gunShotCount = this.gunShotCount;
     target.lockedTargetId = this.lockTargetId;
     target.lockProgress = this.lockProgress;
-    target.lockGuidanceChance = this.lockTargetId
-      ? this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance) : 0;
+    target.lockTrackQuality = this.lockTargetId ? this.getTrackQuality(this.lockTrackingTimeSec) : 0;
     target.enemyTrackingPlayer = tracking;
     target.ammo = this.ammo + this.sidewinderAmmo;
     target.sidewinderAmmo = this.initialSidewinderAmmo > 0 ? this.sidewinderAmmo : undefined;
@@ -733,6 +739,7 @@ export class CombatSystem {
     target.nearMissCount = this.nearMissCount;
     target.nearestThreatDistM = nearestThreatDistM;
     target.incomingBearingRad = incomingBearingRad;
+    target.incomingMissileType = incomingMissileType;
     target.missionComplete = this.enemiesEnabled && !this.crazyMode &&
       this.wave >= this.mission.waves.enemyCounts.length && this.enemies.length === 0;
     if (this.carrierBattle) {
@@ -786,9 +793,11 @@ export class CombatSystem {
         const dz = enemy.z - snapshot[2];
         const distance = Math.hypot(dx, dy, dz);
         const range = enemy.id === "enemy-carrier" ? LRASM_LAUNCH_RANGE_M : this.mission.lock.rangeM;
+        const halfAngle = enemy.id !== "enemy-carrier" && enemy.id === this.lockTargetId &&
+          this.lockProgress >= 1 ? RADAR_GIMBAL_HALF_ANGLE_DEG : this.mission.lock.halfAngleDeg;
         return distance <= range &&
           (forward.x * dx + forward.y * dy + forward.z * dz) / distance >=
-            Math.cos((this.mission.lock.halfAngleDeg * Math.PI) / 180);
+            Math.cos((halfAngle * Math.PI) / 180);
       })
       .sort((a, b) => {
         const da = Math.hypot(a.x - snapshot[0], a.y - snapshot[1], a.z - snapshot[2]);
@@ -816,20 +825,74 @@ export class CombatSystem {
     }
   }
 
-  private getGuidanceChance(trackingTimeSec: number, maximum: number): number {
-    const additionalLockTime = Math.max(
-      0,
-      trackingTimeSec - this.mission.lock.acquisitionTimeSec
-    );
-    const timeToMaximumChance = Math.max(
-      0,
-      this.mission.lock.maximumHitChanceLockDurationSec - this.mission.lock.acquisitionTimeSec
-    );
-    const trackingProgress = timeToMaximumChance > 0
-      ? Math.min(1, additionalLockTime / timeToMaximumChance)
-      : 1;
-    const baseline = maximum * this.mission.lock.baselineGuidanceRatio;
-    return baseline + (maximum - baseline) * trackingProgress;
+  private getTrackQuality(trackingTimeSec: number): number {
+    const duration = this.mission.lock.fullTrackQualityTimeSec - this.mission.lock.acquisitionTimeSec;
+    return duration > 0 ? Math.max(0, Math.min(1,
+      (trackingTimeSec - this.mission.lock.acquisitionTimeSec) / duration)) : 1;
+  }
+
+  private createRadarTrack(target: KinematicTarget, trackingTimeSec: number, sourceEnemyId?: string): NonNullable<Missile["radar"]> {
+    const velocityAccuracy = 0.85 + 0.15 * this.getTrackQuality(trackingTimeSec);
+    return {
+      x: target.x, y: target.y, z: target.z,
+      vx: target.vx * velocityAccuracy, vy: target.vy * velocityAccuracy, vz: target.vz * velocityAccuracy,
+      velocityAccuracy, sourceEnemyId, terminal: false, active: false, supported: true, phase: "supported",
+    };
+  }
+
+  private updateRadarTrack(missile: Missile, snapshot: Float64Array, dt: number): void {
+    const radar = missile.radar;
+    if (!radar) return;
+    const target: KinematicTarget | undefined = missile.targetId === "player"
+      ? { x: snapshot[0], y: snapshot[1], z: snapshot[2], vx: snapshot[3], vy: snapshot[4], vz: snapshot[5] }
+      : this.enemies.find((enemy) => enemy.id === missile.targetId && enemy.health > 0);
+    if (!target) return;
+
+    const source = missile.team === "enemy"
+      ? this.enemies.find((enemy) => enemy.id === radar.sourceEnemyId && enemy.health > 0) : undefined;
+    const sourcePosition = source ?? { x: snapshot[0], y: snapshot[1], z: snapshot[2] };
+    const sourceForward = source
+      ? { x: -Math.sin(source.heading), y: 0, z: -Math.cos(source.heading) } : playerForward(snapshot);
+    const sx = target.x - sourcePosition.x;
+    const sy = target.y - sourcePosition.y;
+    const sz = target.z - sourcePosition.z;
+    const sourceDistance = Math.hypot(sx, sy, sz);
+    const support = !radar.active && sourceDistance > 0 &&
+      sourceDistance <= (missile.team === "player" ? this.mission.lock.rangeM : this.enemyDetectionRangeM ?? 12_000) &&
+      sourceForward.x * sx + sourceForward.y * sy + sourceForward.z * sz >= sourceDistance * RADAR_GIMBAL_COS &&
+      (missile.team === "player" ? this.lockTargetId === missile.targetId && this.lockProgress >= 1 : !!source);
+    radar.supported = support;
+
+    if (support) {
+      radar.x = target.x; radar.y = target.y; radar.z = target.z;
+      radar.vx = target.vx * radar.velocityAccuracy;
+      radar.vy = target.vy * radar.velocityAccuracy;
+      radar.vz = target.vz * radar.velocityAccuracy;
+    } else {
+      radar.x += radar.vx * dt; radar.y += radar.vy * dt; radar.z += radar.vz * dt;
+    }
+
+    const dx = target.x - missile.x;
+    const dy = target.y - missile.y;
+    const dz = target.z - missile.z;
+    const distance = Math.hypot(dx, dy, dz);
+    const current = normalized(missile.vx, missile.vy, missile.vz);
+    const prediction = normalized(radar.x - missile.x, radar.y - missile.y, radar.z - missile.z);
+    const inView = distance > 0 && current.x * dx + current.y * dy + current.z * dz >=
+      distance * MISSILE_SEEKER_HALF_ANGLE_COS;
+    const inSearch = radar.phase === "active" ||
+      prediction.x * dx + prediction.y * dy + prediction.z * dz >= distance * RADAR_SEARCH_COS;
+    if (!missile.deploying && Math.hypot(radar.x - missile.x, radar.y - missile.y, radar.z - missile.z)
+        <= RADAR_SEEKER_RANGE_M) radar.terminal = true;
+    const acquired = radar.terminal && distance <= RADAR_SEEKER_RANGE_M && inView && inSearch;
+    if (acquired) {
+      radar.active = true;
+      radar.phase = "active";
+      radar.x = target.x; radar.y = target.y; radar.z = target.z;
+      radar.vx = target.vx; radar.vy = target.vy; radar.vz = target.vz;
+    } else {
+      radar.phase = radar.terminal ? "search" : support ? "supported" : "coast";
+    }
   }
 
   private firePlayerMissile(snapshot: Float64Array): void {
@@ -879,11 +942,8 @@ export class CombatSystem {
       distanceTravelled: 0,
       decoyed: false,
       nearMissWarned: false,
-      evasionChecked: false,
-      guidanceLost: false,
-      guidanceRetentionChance: this.getGuidanceChance(this.lockTrackingTimeSec, this.playerGuidance),
       assisted: this.guaranteePlayerMissileHits,
-      previousTargetVelocity: null,
+      radar: useSidewinder ? undefined : this.createRadarTrack(target, this.lockTrackingTimeSec),
     });
     if (!this.crazyMode) {
       if (useSidewinder) {
@@ -912,8 +972,7 @@ export class CombatSystem {
       x: snapshot[0] + offset.x, y: snapshot[1] + offset.y, z: snapshot[2] + offset.z,
       vx: snapshot[3] + forward.x * 30, vy: snapshot[4] + forward.y * 30, vz: snapshot[5] + forward.z * 30,
       deploying: true, deploymentSide: side,
-      age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
-      guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
+      age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, assisted: false,
       hitChance: 0.5,
     });
     if (!this.crazyMode) this.lrasmAmmo--;
@@ -1204,10 +1263,10 @@ export class CombatSystem {
           const direction = normalized(dx, dy, dz);
           this.missiles.push({
             id: `missile-${this.nextMissileId++}`, team: "enemy", targetId: "friendly-carrier",
+            type: "sidewinder",
             x: enemy.x, y: enemy.y, z: enemy.z,
             vx: direction.x * 740, vy: direction.y * 740, vz: direction.z * 740,
-            age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, evasionChecked: false,
-            guidanceLost: false, guidanceRetentionChance: 1, assisted: false, previousTargetVelocity: null,
+            age: 0, distanceTravelled: 0, decoyed: false, nearMissWarned: false, assisted: false,
           });
           enemy.fireCooldown = 12;
           this.missileLaunchCount++;
@@ -1237,15 +1296,12 @@ export class CombatSystem {
         vx: forward.x * speed,
         vy: targetDirection.y * speed * 0.15,
         vz: forward.z * speed,
+        type: "sidewinder",
         age: 0,
         distanceTravelled: 0,
         decoyed: false,
         nearMissWarned: false,
-        evasionChecked: false,
-        guidanceLost: false,
-        guidanceRetentionChance: this.getGuidanceChance(enemy.trackingTimeSec, this.enemyGuidance),
         assisted: false,
-        previousTargetVelocity: null,
       });
       this.missileLaunchCount++;
       enemy.fireCooldown = 7;
@@ -1275,6 +1331,7 @@ export class CombatSystem {
   private updateMissiles(dt: number, snapshot: Float64Array): void {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const missile = this.missiles[i];
+      this.updateRadarTrack(missile, snapshot, dt);
       if (missile.deploying) {
         const deploymentDuration = missile.type === "lrasm" ? LRASM_DEPLOYMENT_SEC : BAY_DEPLOYMENT_SEC;
         missile.age = Math.min(deploymentDuration, missile.age + dt);
@@ -1309,7 +1366,8 @@ export class CombatSystem {
         : missile.targetId.startsWith("flare-")
           ? this.flares.find((candidate) => candidate.id === missile.targetId)
           : this.enemies.find((enemy) => enemy.id === missile.targetId && enemy.health > 0);
-      const flare = missile.team === "enemy" && missile.targetId === "player" && !missile.decoyed
+      const flare = missile.team === "enemy" && missile.type === "sidewinder" &&
+        (missile.targetId === "player" || missile.targetId === "friendly-carrier") && !missile.decoyed
         ? this.flares.find((candidate) =>
             Math.hypot(candidate.x - missile.x, candidate.y - missile.y, candidate.z - missile.z) < 2_500
           )
@@ -1327,38 +1385,17 @@ export class CombatSystem {
       const dy = actualTarget.y - missile.y;
       const dz = actualTarget.z - missile.z;
       const distance = Math.hypot(dx, dy, dz);
-      const velocity = { x: actualTarget.vx, y: actualTarget.vy, z: actualTarget.vz };
-      if (!missile.decoyed && !missile.evasionChecked && missile.previousTargetVelocity &&
-          distance <= this.mission.missiles.evasionRangeM) {
-        const previous = missile.previousTargetVelocity;
-        const speed = Math.hypot(previous.x, previous.y, previous.z);
-        if (speed >= 100) {
-          const direction = normalized(previous.x, previous.y, previous.z);
-          const acceleration = {
-            x: (velocity.x - previous.x) / dt,
-            y: (velocity.y - previous.y) / dt,
-            z: (velocity.z - previous.z) / dt,
-          };
-          const along = acceleration.x * direction.x + acceleration.y * direction.y +
-            acceleration.z * direction.z;
-          const turningAcceleration = Math.hypot(
-            acceleration.x - direction.x * along,
-            acceleration.y - direction.y * along,
-            acceleration.z - direction.z * along
-          );
-          if (turningAcceleration >= this.mission.missiles.evasionAccelerationMps2) {
-            missile.evasionChecked = true;
-            missile.guidanceLost = !missile.assisted &&
-              this.random() >= missile.guidanceRetentionChance;
-          }
-        }
-      }
-      missile.previousTargetVelocity = velocity;
-      const leadTime = Math.min(distance / 850, 5);
+      const aim = missile.radar && !missile.radar.supported &&
+        missile.radar.phase !== "active" && !missile.assisted ? missile.radar : actualTarget;
+      const aimDx = aim.x - missile.x;
+      const aimDy = aim.y - missile.y;
+      const aimDz = aim.z - missile.z;
+      const aimDistance = Math.hypot(aimDx, aimDy, aimDz);
+      const leadTime = Math.min(aimDistance / 850, 5);
       const desired = normalized(
-        dx + actualTarget.vx * leadTime,
-        dy + actualTarget.vy * leadTime,
-        dz + actualTarget.vz * leadTime
+        aimDx + aim.vx * leadTime,
+        aimDy + aim.vy * leadTime,
+        aimDz + aim.vz * leadTime
       );
       const speed = Math.min(
         missile.type === "lrasm" ? LRASM_SPEED_MPS : missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
@@ -1367,9 +1404,9 @@ export class CombatSystem {
       );
       const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
       const assistedPlayerMissile = missile.assisted;
-      const targetInSeekerView = assistedPlayerMissile || (!missile.guidanceLost &&
+      const targetInSeekerView = assistedPlayerMissile || !!missile.radar ||
         currentDirection.x * dx + currentDirection.y * dy + currentDirection.z * dz >=
-          distance * MISSILE_SEEKER_HALF_ANGLE_COS);
+          distance * MISSILE_SEEKER_HALF_ANGLE_COS;
       const direction = targetInSeekerView
         ? steerDirection(
             currentDirection,

@@ -5,16 +5,11 @@ export interface MissionConfig {
     rangeM: number;
     halfAngleDeg: number;
     acquisitionTimeSec: number;
-    baselineGuidanceRatio: number;
-    maximumHitChanceLockDurationSec: number;
+    fullTrackQualityTimeSec: number;
   };
   missiles: {
-    playerGuidance: number;
-    enemyGuidance: number;
     maxTurnRateRadSec: number;
     maxLateralAccelerationMps2: number;
-    evasionRangeM: number;
-    evasionAccelerationMps2: number;
   };
   enemyRadar: {
     stealthRangeM: number;
@@ -47,16 +42,11 @@ export const CARRIER_DEFENSE_MISSION: MissionConfig = {
     rangeM: 18_000,
     halfAngleDeg: 30,
     acquisitionTimeSec: 1.1,
-    baselineGuidanceRatio: 70 / 95,
-    maximumHitChanceLockDurationSec: 3.6,
+    fullTrackQualityTimeSec: 3.6,
   },
   missiles: {
-    playerGuidance: 0.95,
-    enemyGuidance: 0.85,
     maxTurnRateRadSec: (45 * Math.PI) / 180,
     maxLateralAccelerationMps2: 40 * 9.81,
-    evasionRangeM: 9_000,
-    evasionAccelerationMps2: 35,
   },
   enemyRadar: {
     stealthRangeM: 8_000,

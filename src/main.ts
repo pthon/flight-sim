@@ -99,8 +99,6 @@ const resetBtn = document.getElementById("reset-btn") as HTMLButtonElement;
 const enemiesBtn = document.getElementById("enemies-btn") as HTMLButtonElement;
 const crazyModeBtn = document.getElementById("crazy-mode-btn") as HTMLButtonElement;
 const missileAssistBtn = document.getElementById("missile-assist-btn") as HTMLButtonElement;
-const playerGuidanceEl = document.getElementById("player-guidance") as HTMLSelectElement;
-const enemyGuidanceEl = document.getElementById("enemy-guidance") as HTMLSelectElement;
 const gunHitRadiusEl = document.getElementById("gun-hit-radius") as HTMLSelectElement;
 const vaporEffectsBtn = document.getElementById("vapor-effects-btn") as HTMLButtonElement;
 const viewBtn = document.getElementById("view-btn") as HTMLButtonElement;
@@ -272,8 +270,6 @@ async function start(): Promise<void> {
     combat.setGunHitRadius(radius);
   }
   combat.setGuaranteedPlayerMissileHits(guaranteedMissileHits);
-  playerGuidanceEl.value = String(mission.missiles.playerGuidance);
-  enemyGuidanceEl.value = String(mission.missiles.enemyGuidance);
   updateAircraftOptions();
   const renderer = new FlightRenderer(renderCanvas, configs);
   const fpsCounter = new FrameRateCounter();
@@ -774,20 +770,6 @@ async function start(): Promise<void> {
     missionMessage = undefined;
   });
 
-  playerGuidanceEl.addEventListener("change", () => {
-    try {
-      combat.setGuidanceChance("player", parseBoundedNumber(playerGuidanceEl.value, "Guidance", 0, 1));
-    } catch (error) {
-      showError(error);
-    }
-  });
-  enemyGuidanceEl.addEventListener("change", () => {
-    try {
-      combat.setGuidanceChance("enemy", parseBoundedNumber(enemyGuidanceEl.value, "Guidance", 0, 1));
-    } catch (error) {
-      showError(error);
-    }
-  });
   gunHitRadiusEl.addEventListener("change", () => {
     try {
       const radius = parseBoundedNumber(gunHitRadiusEl.value, "Gun hit radius", 7, 250);

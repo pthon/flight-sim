@@ -34,6 +34,7 @@ test("stall warning blinks red only while stalled", () => {
   });
   const labels: { text: string; color: string; x: number; y: number; align: string }[] = [];
   const moves: { x: number; y: number }[] = [];
+  const lines: { x: number; y: number }[] = [];
   const arcs: { x: number; y: number; radius: number; color: string }[] = [];
   const fillArcs: { x: number; y: number; radius: number; color: string }[] = [];
   const missileStatusHeaders: { x: number; y: number }[] = [];
@@ -51,7 +52,7 @@ test("stall warning blinks red only while stalled", () => {
       fillArcs.push({ x, y, radius, color: this.fillStyle });
     },
     moveTo(x: number, y: number) { moves.push({ x, y }); },
-    lineTo() {},
+    lineTo(x: number, y: number) { lines.push({ x, y }); },
     closePath() {},
     fill() {},
     fillRect(x: number, y: number, width: number, height: number) {
@@ -107,7 +108,7 @@ test("stall warning blinks red only while stalled", () => {
       gunCapacity: 181,
       lockedTargetId: "enemy-1",
       lockProgress: 1,
-      lockGuidanceChance: 0.8,
+      lockTrackQuality: 0.8,
       enemyTrackingPlayer: false,
       ammo: 3,
       flares: 4,
@@ -119,14 +120,19 @@ test("stall warning blinks red only while stalled", () => {
       nearMissCount: 0,
       nearestThreatDistM: 1000,
       incomingBearingRad: 0,
+      incomingMissileType: "infrared",
       missionComplete: false,
     };
     hud.draw(snapshot, false, 2000, combatFrame);
-    expect(labels.some((label) => label.text.includes("MISSILE INCOMING"))).toBe(true);
+    expect(labels.some((label) => label.text === "MISSILE INCOMING IR 1000m")).toBe(true);
     expect(labels.some((label) => label.text === "RADAR 15 KM")).toBe(true);
     expect(labels.some((label) => label.text === "ENEMY TRACKING")).toBe(false);
     expect(labels.some((label) => label.text.includes("LOCK 100%"))).toBe(true);
-    expect(labels.some((label) => label.text === "LOCKED | GUIDANCE 80% | PRESS F")).toBe(true);
+    expect(labels.some((label) => label.text === "LOCKED | TRACK 80% | PRESS F")).toBe(true);
+    expect(lines.some((point) =>
+      Math.abs(point.x - (716 + 60 * Math.sin(55 * Math.PI / 180))) < 1e-6 &&
+      Math.abs(point.y - (84 - 60 * Math.cos(55 * Math.PI / 180))) < 1e-6
+    )).toBe(true);
     expect(labels.some((label) => label.text === "HIT CONFIRMED")).toBe(true);
     expect(labels.find((label) => label.text === "HIT CONFIRMED")?.y).toBe(320);
     expect(fills.some((rect) =>
@@ -202,20 +208,28 @@ test("stall warning blinks red only while stalled", () => {
         ...combatFrame.missiles,
         {
           id: "missile-2", team: "player", targetId: "enemy-1",
-          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -700, guidanceRetentionChance: 0.6,
+          x: 0, y: 0, z: -1000, vx: 0, vy: 0, vz: -700, guidancePhase: "supported",
         },
         {
           id: "missile-3", team: "player", targetId: "enemy-1", type: "sidewinder",
-          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700, guidanceRetentionChance: 0.8,
+          x: 0, y: 0, z: -2000, vx: 0, vy: 0, vz: -700, guidancePhase: "infrared",
         },
       ],
     };
     hud.draw(snapshot, false, 2025, missilesInFlightFrame);
     expect(labels.some((label) => label.text === "MISSILE STATUS")).toBe(true);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 20 });
-    expect(labels.find((label) => label.text.startsWith("LOCKED | GUIDANCE 80%"))?.y).toBe(75);
-    expect(labels.some((label) => label.text === "M2 MIDCOURSE 4.0KM TGO~5.7S GUIDANCE 60%")).toBe(true);
-    expect(labels.some((label) => label.text === "M3 ACT 3.0KM TGO~4.3S GUIDANCE 80%")).toBe(true);
+    expect(labels.find((label) => label.text.startsWith("LOCKED | TRACK 80%"))?.y).toBe(75);
+    expect(labels.some((label) => label.text === "M2 LINK 4.0KM TGO~5.7S")).toBe(true);
+    expect(labels.some((label) => label.text === "M3 IR 3.0KM TGO~4.3S")).toBe(true);
+    for (const [phase, label] of [["coast", "COAST"], ["search", "PITBULL SEARCH"], ["active", "PITBULL"]] as const) {
+      labels.length = 0;
+      hud.draw(snapshot, false, 2025, {
+        ...missilesInFlightFrame,
+        missiles: [{ ...missilesInFlightFrame.missiles[1], guidancePhase: phase }],
+      });
+      expect(labels.some((entry) => entry.text.startsWith(`M2 ${label} `))).toBe(true);
+    }
 
     labels.length = 0;
     const carrier = {
@@ -240,7 +254,7 @@ test("stall warning blinks red only while stalled", () => {
     labels.length = 0;
     hud.draw(snapshot, false, 2026, missilesInFlightFrame);
     expect(missileStatusHeaders.at(-1)).toEqual({ x: 400, y: 64 });
-    expect(labels.find((label) => label.text.startsWith("LOCKED | GUIDANCE 80%"))?.y).toBe(119);
+    expect(labels.find((label) => label.text.startsWith("LOCKED | TRACK 80%"))?.y).toBe(119);
     coarsePointer = true;
 
     labels.length = 0;

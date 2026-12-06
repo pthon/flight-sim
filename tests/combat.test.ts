@@ -33,12 +33,6 @@ function takeoffAndSpawnFirstWave(combat: CombatSystem, snapshot: Float64Array):
   step(combat, snapshot, 0, 730);
 }
 
-function realisticCombat(random: () => number): CombatSystem {
-  const combat = new CombatSystem(random);
-  combat.setGuaranteedPlayerMissileHits(false);
-  return combat;
-}
-
 test("both LRASMs drop from their own mounts for half a second before ignition", () => {
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
@@ -82,7 +76,7 @@ test("both LRASMs drop from their own mounts for half a second before ignition",
   expect(third.deploying).toBe(false);
 });
 
-test("air-to-air impacts do not roll and expose their launch-time guidance", () => {
+test("air-to-air impacts do not roll", () => {
   for (const type of ["amraam", "sidewinder"] as const) {
     for (const assist of [false, true]) {
       let rolls = 0;
@@ -106,11 +100,11 @@ test("air-to-air impacts do not roll and expose their launch-time guidance", () 
       expect(missile.type).toBe(type === "sidewinder" ? "sidewinder" : undefined);
       const buffer = createCombatFrameBuffer();
       expect(combat.getFrame(snapshot, buffer).missiles[0].hitChance).toBeUndefined();
-      expect(combat.getFrame(snapshot, buffer).missiles[0].guidanceRetentionChance).toBeCloseTo(assist ? 1 : 0.95);
-      combat.setGuidanceChance("player", 0.8);
+      expect(combat.getFrame(snapshot, buffer).missiles[0].guidancePhase).toBe(
+        type === "sidewinder" ? "infrared" : "supported"
+      );
       combat.setGuaranteedPlayerMissileHits(!assist);
       combat["lockProgress"] = 0;
-      expect(combat.getFrame(snapshot, buffer).missiles[0].guidanceRetentionChance).toBeCloseTo(assist ? 1 : 0.95);
       for (let i = 0; i < 2000 && combat["missiles"].length; i++) {
         combat["updateMissiles"](0.01, snapshot);
       }
@@ -121,13 +115,13 @@ test("air-to-air impacts do not roll and expose their launch-time guidance", () 
   }
 });
 
-test("multiple air-to-air missiles retain their own launch-time guidance in reusable frames", () => {
+test("longer prelaunch tracking improves each radar missile's velocity estimate", () => {
   const combat = new CombatSystem(() => 0.9);
   const snapshot = playerSnapshot();
   snapshot[1] = 100;
-  combat.reset(snapshot, true, { missileCount: 1, sidewinderCount: 1, flareCount: 0 });
+  combat.reset(snapshot, true, { missileCount: 2, flareCount: 0 });
   combat["enemies"].push({
-    id: "target", x: 0, y: 100, z: -5000, vx: 0, vy: 0, vz: 0,
+    id: "target", x: 0, y: 100, z: -9000, vx: 0, vy: 0, vz: 200,
     heading: 0, state: "PATROL", health: 1, fireCooldown: 100, trackingTimeSec: 0,
   });
   combat["lockTargetId"] = "target";
@@ -136,16 +130,183 @@ test("multiple air-to-air missiles retain their own launch-time guidance in reus
   combat["firePlayerMissile"](snapshot);
   combat["lockTrackingTimeSec"] = 3.6;
   combat["firePlayerMissile"](snapshot);
-  const buffer = createCombatFrameBuffer();
-  const chances = combat.getFrame(snapshot, buffer).missiles.map((missile) => missile.guidanceRetentionChance!);
-  expect(chances[0]).toBeLessThan(chances[1]);
-  expect(chances[1]).toBeCloseTo(0.95);
+  const [first, second] = combat["missiles"];
+  expect(first.radar!.vz).toBeCloseTo(170);
+  expect(second.radar!.vz).toBeCloseTo(200);
   combat["lockProgress"] = 0;
   for (let i = 0; i < 5; i++) combat["updateMissiles"](0.1, snapshot);
-  expect(combat.getFrame(snapshot, buffer).missiles.map((missile) => missile.guidanceRetentionChance)).toEqual(chances);
+  expect(first.radar!.z).toBeCloseTo(-9000 + 85);
+  expect(second.radar!.z).toBeCloseTo(-9000 + 100);
+  expect(combat.getFrame(snapshot).missiles.map((missile) => missile.guidancePhase)).toEqual(["coast", "coast"]);
 });
 
-test("reused missile telemetry clears guidance and impact chances when weapon types change", () => {
+test("radar lock maintains within 55 degrees and breaks beyond the gimbal", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  const target = {
+    id: "target", x: 0, y: 100, z: -12_000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  };
+  combat["enemies"].push(target);
+  combat["lockTargetId"] = target.id;
+  combat["lockProgress"] = 1;
+  target.x = Math.sin(50 * Math.PI / 180) * 12_000;
+  target.z = -Math.cos(50 * Math.PI / 180) * 12_000;
+  combat["updateLock"](0.1, snapshot);
+  expect(combat.getFrame(snapshot).lockProgress).toBe(1);
+  target.x = Math.sin(56 * Math.PI / 180) * 12_000;
+  target.z = -Math.cos(56 * Math.PI / 180) * 12_000;
+  combat["updateLock"](0.1, snapshot);
+  expect(combat.getFrame(snapshot).lockProgress).toBeLessThan(1);
+});
+
+test("radar missiles coast on the last track and resume live datalink after reacquisition", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  const target = {
+    id: "target", x: 0, y: 100, z: -12_000, vx: 100, vy: 0, vz: 0,
+    heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  };
+  combat["enemies"].push(target);
+  combat["lockTargetId"] = target.id;
+  combat["lockProgress"] = 1;
+  combat["lockTrackingTimeSec"] = 3.6;
+  combat["firePlayerMissile"](snapshot);
+  const missile = combat["missiles"][0];
+  combat["updateMissiles"](0.1, snapshot);
+  expect(missile.radar!.phase).toBe("supported");
+  target.x = 100;
+  combat["updateMissiles"](0.1, snapshot);
+  expect(missile.radar!.x).toBe(100);
+  snapshot[6] = Math.cos(70 * Math.PI / 360);
+  snapshot[8] = Math.sin(70 * Math.PI / 360);
+  combat["updateLock"](0.1, snapshot);
+  target.x = 3000;
+  target.vx = 500;
+  combat["updateMissiles"](0.1, snapshot);
+  expect(missile.radar!.phase).toBe("coast");
+  expect(missile.radar!.x).toBeCloseTo(110);
+  snapshot[6] = 1;
+  snapshot[8] = 0;
+  combat["updateLock"](0.2, snapshot);
+  combat["updateMissiles"](0.1, snapshot);
+  expect(missile.radar!.phase).toBe("supported");
+  expect(missile.radar!.x).toBe(3000);
+});
+
+test("each radar missile receives updates only for its own currently locked target", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot, true, { missileCount: 2, flareCount: 0 });
+  combat["enemies"].push(...[-1000, 1000].map((x, index) => ({
+    id: `target-${index}`, x, y: 100, z: -12_000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  })));
+  combat["lockTargetId"] = "target-0";
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  combat["lockTargetId"] = "target-1";
+  combat["firePlayerMissile"](snapshot);
+  combat["updateMissiles"](0.01, snapshot);
+  expect(combat.getFrame(snapshot).missiles.map((missile) => missile.guidancePhase)).toEqual(["coast", "supported"]);
+  combat["lockTargetId"] = "target-0";
+  combat["updateMissiles"](0.01, snapshot);
+  expect(combat.getFrame(snapshot).missiles.map((missile) => missile.guidancePhase)).toEqual(["supported", "coast"]);
+});
+
+test("an unsupported seeker starts searching based on estimated rather than hidden target range", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  const target = {
+    id: "target", x: 0, y: 100, z: -12_000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  };
+  combat["enemies"].push(target);
+  combat["lockTargetId"] = target.id;
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  const missile = combat["missiles"][0];
+  combat["lockProgress"] = 0;
+  target.z = -7000;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("coast");
+  expect(missile.radar!.terminal).toBe(false);
+  missile.z = -4100;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+});
+
+test("radar missiles acquire at 8 km and remain autonomous after the launcher turns away", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  const target = {
+    id: "target", x: 0, y: 100, z: -8100, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+  };
+  combat["enemies"].push(target);
+  combat["lockTargetId"] = target.id;
+  combat["lockProgress"] = 1;
+  combat["firePlayerMissile"](snapshot);
+  const missile = combat["missiles"][0];
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("supported");
+  target.z = missile.z - 7999;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+  combat["lockProgress"] = 0;
+  target.x = 100;
+  target.vx = 100;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+  expect(missile.radar!.x).toBe(100);
+  target.x = 3000;
+  target.z = missile.z - 5000;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+  expect(missile.radar!.x).toBe(3000);
+  target.x = 12_000;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("search");
+  expect(missile.radar!.x).toBeCloseTo(3001);
+});
+
+test("unsupported missiles can intercept a straight target but miss a target that leaves the search cone", () => {
+  for (const turning of [false, true]) {
+    const combat = new CombatSystem(() => 0.99);
+    const snapshot = playerSnapshot();
+    snapshot[1] = 100;
+    combat.reset(snapshot);
+    const target = {
+      id: "target", x: 0, y: 100, z: -12_000, vx: 0, vy: 0, vz: 0,
+      heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+    };
+    combat["enemies"].push(target);
+    combat["lockTargetId"] = target.id;
+    combat["lockProgress"] = 1;
+    combat["lockTrackingTimeSec"] = 3.6;
+    combat["firePlayerMissile"](snapshot);
+    const missile = combat["missiles"][0];
+    combat["lockProgress"] = 0;
+    for (let i = 0; i < 2000 && combat["missiles"].length; i++) {
+      target.vx = turning ? 450 : 0;
+      target.x += target.vx * 0.01;
+      combat["updateMissiles"](0.01, snapshot);
+    }
+    expect(target.health).toBe(turning ? 1 : 0);
+    expect(missile.radar!.active).toBe(!turning);
+  }
+});
+
+test("reused missile telemetry clears phases and impact chances when weapon types change", () => {
   const combat = new CombatSystem(() => 0);
   const snapshot = playerSnapshot();
   snapshot[1] = 100;
@@ -161,20 +322,20 @@ test("reused missile telemetry clears guidance and impact chances when weapon ty
   combat["firePlayerMissile"](snapshot);
   const buffer = createCombatFrameBuffer();
   const out = combat.getFrame(snapshot, buffer).missiles[0];
-  expect(out.guidanceRetentionChance).toBeDefined();
+  expect(out.guidancePhase).toBe("supported");
   expect(out.hitChance).toBeUndefined();
   combat["missiles"].length = 0;
   combat["lockTargetId"] = "enemy-carrier";
   combat["fireLrasm"](snapshot);
   expect(combat.getFrame(snapshot, buffer).missiles[0]).toBe(out);
   expect(out.hitChance).toBe(0.5);
-  expect(out.guidanceRetentionChance).toBeUndefined();
+  expect(out.guidancePhase).toBeUndefined();
   combat["missiles"].length = 0;
   combat["lockTargetId"] = "target";
   combat["firePlayerMissile"](snapshot);
   combat.getFrame(snapshot, buffer);
   expect(out.hitChance).toBeUndefined();
-  expect(out.guidanceRetentionChance).toBeDefined();
+  expect(out.guidancePhase).toBe("supported");
 });
 
 test("flare diversion does not damage the original target", () => {
@@ -229,6 +390,46 @@ test("enemy missile impacts do not roll after losing track of player or carrier"
     expect(target === "player" ? frame.playerHealth : frame.carrierBattle?.friendly.health).toBe(target === "player" ? 2 : 1);
     expect(rolls).toBe(0);
   }
+});
+
+test("enemy radar missiles depend on their own live launcher until autonomous acquisition", () => {
+  const combat = new CombatSystem(() => 0);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  combat.reset(snapshot);
+  const launcher = {
+    id: "launcher", x: 0, y: 100, z: 11_000, vx: 0, vy: 0, vz: 0,
+    heading: 0, state: "ENGAGE" as const, health: 1, fireCooldown: 0, trackingTimeSec: 5,
+  };
+  combat["enemies"].push(launcher, { ...launcher, id: "other", fireCooldown: 100 });
+  combat["fireEnemyMissiles"](snapshot);
+  const missile = combat["missiles"][0];
+  missile.type = undefined;
+  missile.radar = combat["createRadarTrack"]({
+    x: snapshot[0], y: snapshot[1], z: snapshot[2],
+    vx: snapshot[3], vy: snapshot[4], vz: snapshot[5],
+  }, launcher.trackingTimeSec, launcher.id);
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("supported");
+  launcher.health = 0;
+  snapshot[0] = 2000;
+  snapshot[3] = 100;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("coast");
+  expect(missile.radar!.x).toBe(0);
+  launcher.health = 1;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("supported");
+  expect(missile.radar!.x).toBe(2000);
+  missile.x = snapshot[0];
+  missile.z = snapshot[2] + 7990;
+  launcher.health = 0;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+  snapshot[0] += 10;
+  combat["updateMissiles"](0.01, snapshot);
+  expect(missile.radar!.phase).toBe("active");
+  expect(missile.radar!.x).toBe(snapshot[0]);
 });
 
 test("LRASM acquisition is limited to 10 km and two fully tracked missiles destroy the carrier", () => {
@@ -1094,19 +1295,17 @@ test("missile fire is edge-triggered and a guided missile can destroy its locked
   expect(hitConfirmed).toBe(true);
 });
 
-test("sustained target tracking raises guidance retention to the selected maximum", () => {
+test("sustained target tracking improves track quality until lock is interrupted", () => {
   const combat = new CombatSystem();
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
   takeoffAndSpawnFirstWave(combat, snapshot);
   while (combat.getFrame(snapshot).lockProgress < 1) step(combat, snapshot);
 
-  expect(combat.getFrame(snapshot).lockGuidanceChance).toBeCloseTo(0.7);
+  expect(combat.getFrame(snapshot).lockTrackQuality).toBeCloseTo(0);
   step(combat, snapshot, 0, 300);
   expect(combat.getFrame(snapshot).lockProgress).toBe(1);
-  expect(combat.getFrame(snapshot).lockGuidanceChance).toBeCloseTo(0.95);
-  combat.setGuidanceChance("player", 0.8);
-  expect(combat.getFrame(snapshot).lockGuidanceChance).toBeCloseTo(0.8);
+  expect(combat.getFrame(snapshot).lockTrackQuality).toBeCloseTo(1);
   snapshot[6] = 0;
   snapshot[8] = 1;
   step(combat, snapshot, 0, 120);
@@ -1114,7 +1313,7 @@ test("sustained target tracking raises guidance retention to the selected maximu
   snapshot[6] = 1;
   snapshot[8] = 0;
   while (combat.getFrame(snapshot).lockProgress < 1) step(combat, snapshot);
-  expect(combat.getFrame(snapshot).lockGuidanceChance).toBeCloseTo(0.8 * 70 / 95);
+  expect(combat.getFrame(snapshot).lockTrackQuality).toBeCloseTo(0);
 });
 
 test("the optional missile assist is captured at launch", () => {
@@ -1131,74 +1330,12 @@ test("the optional missile assist is captured at launch", () => {
     const missile = combat["missiles"][0];
     if (!missile) throw new Error("Expected the locked missile to launch");
     missile.age = 100;
-    missile.guidanceLost = true;
     step(combat, snapshot);
     expect(combat.getFrame(snapshot).score).toBe(expectedScore);
   }
 });
 
-test("both sides use the selected launch-time retention against a qualifying turn", () => {
-  for (const team of ["player", "enemy"] as const) {
-    let roll = 0;
-    const combat = new CombatSystem(() => roll);
-    const snapshot = playerSnapshot();
-    combat.reset(snapshot);
-    takeoffAndSpawnFirstWave(combat, snapshot);
-    const enemy = combat["enemies"][0];
-    if (!enemy) throw new Error("Expected an enemy");
-    enemy.x = 0;
-    enemy.y = snapshot[1];
-    enemy.z = snapshot[2] - 4_000;
-    enemy.heading = Math.PI;
-    enemy.state = "ENGAGE";
-    enemy.fireCooldown = 0;
-    enemy.trackingTimeSec = 3.6;
-    enemy.vx = 0;
-    enemy.vy = 0;
-    enemy.vz = 300;
-    snapshot[3] = 0;
-    snapshot[4] = 0;
-    snapshot[5] = -250;
-    if (team === "player") {
-      combat["lockTargetId"] = enemy.id;
-      combat["lockProgress"] = 1;
-      combat["lockTrackingTimeSec"] = 3.6;
-    }
-
-    for (const chance of [1, 0.95, 0.9, 0.85, 0.8]) {
-      combat.setGuidanceChance(team, chance);
-      combat["missiles"].length = 0;
-      if (team === "player") {
-        combat["ammo"] = 1;
-        combat["firePlayerMissile"](snapshot);
-      } else {
-        enemy.fireCooldown = 0;
-        combat["fireEnemyMissiles"](snapshot);
-      }
-      const launched = combat["missiles"][0];
-      if (!launched) throw new Error(`Expected ${team} missile`);
-      expect(launched.guidanceRetentionChance).toBeCloseTo(chance);
-      combat.setGuidanceChance(team, 0.8);
-
-      let retained = 0;
-      for (let i = 0; i < 100; i++) {
-        roll = i / 100;
-        const missile = {
-          ...launched,
-          previousTargetVelocity: { x: 250, y: 0, z: 0 },
-        };
-        combat["missiles"].length = 0;
-        combat["missiles"].push(missile);
-        combat["updateMissiles"](1 / 120, snapshot);
-        expect(missile.evasionChecked).toBe(true);
-        if (!missile.guidanceLost) retained++;
-      }
-      expect(retained).toBe(Math.round(chance * 100));
-    }
-  }
-});
-
-test("straight flight does not roll for evasion and normal missiles obey the turn limit", () => {
+test("radar missiles obey the physical turn limit", () => {
   const combat = new CombatSystem(() => 0.99);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
@@ -1214,7 +1351,6 @@ test("straight flight does not roll for evasion and normal missiles obey the tur
   enemy.vx = 0;
   enemy.vy = 0;
   enemy.vz = 300;
-  missile.previousTargetVelocity = { x: 0, y: 0, z: 300 };
   missile.vx = 0;
   missile.vy = 0;
   missile.vz = -700;
@@ -1222,21 +1358,17 @@ test("straight flight does not roll for evasion and normal missiles obey the tur
   const turn = Math.atan2(missile.vx, -missile.vz);
   expect(turn).toBeGreaterThan(0);
   expect(turn).toBeLessThanOrEqual(40 * 9.81 / Math.hypot(missile.vx, missile.vy, missile.vz) * 0.05 + 1e-10);
-  expect(missile.evasionChecked).toBe(false);
-  expect(missile.guidanceLost).toBe(false);
 });
 
-test("100% guidance does not force an expired missile to hit", () => {
+test("a non-assisted expired missile does not automatically hit", () => {
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
   combat.reset(snapshot);
-  combat.setGuidanceChance("player", 1);
   takeoffAndSpawnFirstWave(combat, snapshot);
   step(combat, snapshot, 0, 432);
   step(combat, snapshot, BTN_MISSILE_FIRE);
   const missile = combat["missiles"][0];
   if (!missile) throw new Error("Expected missile");
-  expect(missile.guidanceRetentionChance).toBeCloseTo(1);
   missile.age = 100;
   step(combat, snapshot);
   expect(combat.getFrame(snapshot).score).toBe(0);
@@ -1260,104 +1392,6 @@ test("enemy targeting quality accumulates and resets when tracking is interrupte
   snapshot[0] += 30_000;
   step(combat, snapshot);
   expect(enemy.trackingTimeSec).toBe(0);
-});
-
-test("timed evasive turns can defeat missiles against either side", () => {
-  for (const team of ["player", "enemy"] as const) {
-    for (const evade of [false, true]) {
-      let roll = 0.5;
-      const combat = new CombatSystem(() => roll);
-      const snapshot = playerSnapshot();
-      combat.reset(snapshot);
-      takeoffAndSpawnFirstWave(combat, snapshot);
-      const enemy = combat["enemies"][0];
-      if (!enemy) throw new Error("Expected an enemy");
-      enemy.x = 0;
-      enemy.y = snapshot[1];
-      enemy.z = snapshot[2] - 4_000;
-      enemy.heading = Math.PI;
-      enemy.state = "ENGAGE";
-      enemy.fireCooldown = 0;
-      enemy.trackingTimeSec = 3.6;
-      enemy.vx = 0;
-      enemy.vy = 0;
-      enemy.vz = 300;
-      snapshot[3] = 0;
-      snapshot[4] = 0;
-      snapshot[5] = -250;
-      if (team === "player") {
-        combat["lockTargetId"] = enemy.id;
-        combat["lockProgress"] = 1;
-        combat["lockTrackingTimeSec"] = 3.6;
-        combat["firePlayerMissile"](snapshot);
-      } else {
-        combat["fireEnemyMissiles"](snapshot);
-      }
-      const missile = combat["missiles"][0];
-      if (!missile) throw new Error("Expected missile");
-      roll = 0.999;
-      let turning = false;
-      let turnAngle = 0;
-      for (let i = 0; i < 1_800 && combat["missiles"].length; i++) {
-        const target = team === "player" ? enemy : {
-          x: snapshot[0], y: snapshot[1], z: snapshot[2],
-        };
-        if (evade && Math.hypot(
-          target.x - missile.x, target.y - missile.y, target.z - missile.z
-        ) < 2_500) turning = true;
-        if (turning) turnAngle = Math.min(Math.PI / 2, turnAngle + 0.7 / 120);
-        if (team === "player") {
-          enemy.vx = Math.sin(turnAngle) * 300;
-          enemy.vz = Math.cos(turnAngle) * 300;
-          enemy.x += enemy.vx / 120;
-          enemy.z += enemy.vz / 120;
-        } else {
-          snapshot[3] = Math.sin(turnAngle) * 250;
-          snapshot[5] = -Math.cos(turnAngle) * 250;
-          snapshot[0] += snapshot[3] / 120;
-          snapshot[2] += snapshot[5] / 120;
-        }
-        combat["updateMissiles"](1 / 120, snapshot);
-      }
-      expect(missile.guidanceLost).toBe(evade);
-      const hit = team === "player" ? enemy.health === 0 : combat.getFrame(snapshot).playerHealth < 3;
-      expect(hit).toBe(!evade);
-    }
-  }
-});
-
-test("a well-positioned locked shot hits in the balanced gameplay range", () => {
-  let hits = 0;
-  const scenarios = 21;
-  for (let seed = 0; seed < scenarios; seed++) {
-    const combat = realisticCombat(() => seed / (scenarios - 1));
-    const snapshot = playerSnapshot();
-    combat.reset(snapshot);
-    takeoffAndSpawnFirstWave(combat, snapshot);
-    step(combat, snapshot, 0, 132);
-    step(combat, snapshot, BTN_MISSILE_FIRE);
-    step(combat, snapshot, 0, 1_740);
-    if (combat.getFrame(snapshot).score > 0) hits++;
-  }
-  expect(hits).toBeGreaterThanOrEqual(12);
-  expect(hits).toBeLessThanOrEqual(15);
-});
-
-test("sustained lock tracking improves the hit rate for otherwise identical shots", () => {
-  let hits = 0;
-  const scenarios = 21;
-  for (let seed = 0; seed < scenarios; seed++) {
-    const combat = realisticCombat(() => seed / (scenarios - 1));
-    const snapshot = playerSnapshot();
-    combat.reset(snapshot);
-    takeoffAndSpawnFirstWave(combat, snapshot);
-    step(combat, snapshot, 0, 132);
-    step(combat, snapshot, 0, 300);
-    step(combat, snapshot, BTN_MISSILE_FIRE);
-    step(combat, snapshot, 0, 1_740);
-    if (combat.getFrame(snapshot).score > 0) hits++;
-  }
-  expect(hits).toBeGreaterThan(15);
 });
 
 test("multiple player missiles can remain airborne at once", () => {
@@ -1620,24 +1654,41 @@ test("flight and encounter resets cancel pending flare sequences", () => {
   }
 });
 
-test("a flare diverts an approaching enemy missile", () => {
-  const combat = new CombatSystem();
-  const snapshot = playerSnapshot();
-  combat.reset(snapshot);
-  takeoffAndSpawnFirstWave(combat, snapshot);
-  step(combat, snapshot, 0, 1_250);
-  step(combat, snapshot, BTN_FLARE_DROP);
-  expect(combat.getFrame(snapshot).flares).toBe(5);
-  expect(combat.getFrame(snapshot).flareEffects).toHaveLength(1);
-
-  let diverted = false;
-  for (let i = 0; i < 1_500 && !diverted; i++) {
-    step(combat, snapshot);
-    diverted = combat.getFrame(snapshot).missiles.some(
-      (missile) => missile.team === "enemy" && missile.targetId.startsWith("flare-")
-    );
+test("all enemy missiles are infrared and flares divert each within range", () => {
+  for (const target of ["player", "carrier"] as const) {
+    const combat = new CombatSystem(() => 0);
+    const snapshot = playerSnapshot();
+    snapshot[0] = target === "carrier" ? 30_000 : 0;
+    snapshot[1] = 100;
+    combat.reset(snapshot);
+    if (target === "carrier") combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+    const launcher = {
+      id: "launcher", x: 0, y: 100, z: target === "carrier" ? -3000 : 3000,
+      vx: 0, vy: 0, vz: 0, heading: target === "carrier" ? Math.PI : 0,
+      state: "ENGAGE" as const, health: 1, fireCooldown: 0, trackingTimeSec: 5,
+    };
+    combat["enemies"].push(launcher);
+    for (let i = 0; i < 3; i++) {
+      combat["fireEnemyMissiles"](snapshot);
+      launcher.fireCooldown = 0;
+    }
+    const missiles = [...combat["missiles"]];
+    expect(missiles).toHaveLength(3);
+    expect(missiles.every((missile) => missile.type === "sidewinder" && !missile.radar)).toBe(true);
+    if (target === "player") expect(combat.getFrame(snapshot).incomingMissileType).toBe("infrared");
+    const first = missiles[0];
+    combat["flares"].push({
+      id: "flare-1", x: first.x, y: first.y, z: first.z + (target === "carrier" ? -2600 : 2600),
+      vx: 0, vy: 0, vz: 0, age: 0,
+    });
+    combat["updateMissiles"](0.01, snapshot);
+    expect(missiles.every((missile) => !missile.decoyed)).toBe(true);
+    combat["flares"][0].z = first.z + (target === "carrier" ? -10 : 10);
+    combat["updateMissiles"](0.01, snapshot);
+    expect(missiles.every((missile) => missile.decoyed && missile.targetId === "flare-1")).toBe(true);
+    expect(combat.getFrame(snapshot).playerHealth).toBe(3);
+    if (target === "carrier") expect(combat.getFrame(snapshot).carrierBattle?.friendly.health).toBe(2);
   }
-  expect(diverted).toBe(true);
 });
 
 test("unarmed aircraft cannot lock or fire and flares consume one countermeasure", () => {
