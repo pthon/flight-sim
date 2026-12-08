@@ -455,6 +455,126 @@ test("carrier landing practice begins in recovery without threats and resets cle
   expect(combat.carrierRecoveryPending).toBe(false);
 });
 
+test("challenge attackers approach the friendly carrier even while waves await resupply", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1001;
+  snapshot[10] = 100;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["awaitingWaveResupply"] = true;
+  step(combat, snapshot, 0, 1500);
+  const frame = combat.getFrame(snapshot);
+  const attackers = frame.enemies.filter((enemy) => enemy.role === "attacker");
+  expect(attackers).toHaveLength(2);
+  expect(frame.carrierBattle?.attackerEtaSec).toBeGreaterThan(0);
+  expect(frame.carrierBattle?.attackerBearingDeg).toBeDefined();
+  const initialDistance = Math.hypot(attackers[0].x, attackers[0].z);
+  step(combat, snapshot, 0, 120);
+  const next = combat.getFrame(snapshot).enemies.find((enemy) => enemy.id === attackers[0].id)!;
+  expect(Math.hypot(next.x, next.z)).toBeLessThan(initialDistance);
+  combat["destroyEnemy"](combat["enemies"].find((enemy) => enemy.id === next.id)!);
+  expect(combat.getFrame(snapshot).carrierBattle?.attackersDestroyed).toBe(1);
+});
+
+test("challenge interceptors approach from the flank and can fire radar missiles", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  snapshot[2] = -20_000;
+  combat.reset(snapshot, true, {
+    missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c", enemyRadarProfile: "beast",
+  });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["spawnWave"](2, snapshot, () => 0);
+  const interceptor = combat["enemies"][0];
+  expect(interceptor.role).toBe("interceptor");
+  expect(Math.abs(interceptor.x)).toBeGreaterThan(9000);
+  expect(interceptor.radarArmed).toBe(true);
+  combat["enemies"].splice(1);
+  Object.assign(interceptor, { x: 0, y: 1000, z: -15_000, heading: 0, fireCooldown: 0, trackingTimeSec: 2 });
+  step(combat, snapshot);
+  const missile = combat["missiles"].find((item) => item.targetId === "player")!;
+  expect(missile.radar?.sourceEnemyId).toBe(interceptor.id);
+  combat["flares"].push({ id: "flare-test", x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0 });
+  step(combat, snapshot);
+  expect(missile.targetId).toBe("player");
+});
+
+test("unopposed challenge attackers can defeat the friendly carrier", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1001;
+  snapshot[10] = 100;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["awaitingWaveResupply"] = true;
+  step(combat, snapshot, 0, 12_000);
+  expect(combat.getFrame(snapshot).carrierBattle?.failed).toBe(true);
+});
+
+test("challenge carrier radar warns, acquires, and loses support outside tracking range", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[2] = -26_000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 }, false, true);
+  expect(combat.getFrame(snapshot).carrierBattle?.defenseRangeM).toBe(9_000);
+  step(combat, snapshot, 0, 479);
+  expect(combat.getFrame(snapshot).missiles).toHaveLength(0);
+  step(combat, snapshot, 0, 2);
+  const missile = combat["missiles"].find((item) => item.radar?.sourceEnemyId === "enemy-carrier")!;
+  expect(missile).toBeDefined();
+  expect(combat.getFrame(snapshot).incomingMissileType).toBe("radar");
+  combat["flares"].push({ id: "flare-test", x: missile.x, y: missile.y, z: missile.z, vx: 0, vy: 0, vz: 0, age: 0 });
+  snapshot[2] = -24_000;
+  step(combat, snapshot);
+  expect(missile.targetId).toBe("player");
+  expect(missile.radar?.supported).toBe(false);
+  expect(missile.radar?.active).toBe(false);
+});
+
+test("the original carrier battle does not enable challenge defenses", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[2] = -26_000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+  step(combat, snapshot, 0, 720);
+  const frame = combat.getFrame(snapshot);
+  expect(frame.carrierBattle?.defenseRangeM).toBeUndefined();
+  expect(frame.missiles).toHaveLength(0);
+  expect(frame.enemies).toHaveLength(0);
+});
+
+test("carrier recovery checkpoint restores the strike result and stores without completing the mission", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["carrierBattle"]!.enemy.health = 0;
+  combat["ammo"] = 3;
+  combat["lrasmAmmo"] = 0;
+  combat["score"] = 4;
+  combat["playerMissilesFired"] = 5;
+  const checkpoint = combat.captureCarrierRecovery();
+  combat["ammo"] = 0;
+  combat["playerHealth"] = 0;
+  combat["score"] = 9;
+  combat.restoreCarrierRecovery(checkpoint);
+  const frame = combat.getFrame(snapshot);
+  expect(frame.ammo).toBe(3);
+  expect(frame.playerHealth).toBe(3);
+  expect(frame.score).toBe(4);
+  expect(frame.carrierBattle?.playerMissilesFired).toBe(5);
+  expect(frame.carrierBattle?.enemy.health).toBe(0);
+  expect(frame.missionComplete).toBe(false);
+  combat.completeCarrierRecovery();
+  expect(combat.getFrame(snapshot).missionComplete).toBe(true);
+});
+
 test("LRASM acquisition is limited to 10 km and two fully tracked missiles destroy the carrier", () => {
   const combat = new CombatSystem(() => 1 - Number.EPSILON);
   const snapshot = playerSnapshot();

@@ -113,6 +113,7 @@ test("carrier victory requires an arrested landing after the enemy sinks", () =>
   step();
   expect(session.crashed).toBe(false);
   expect(session.carrierLandingStatus).toBe("arresting");
+  expect(session.carrierTouchdown?.descent).toBeGreaterThan(0);
   expect(combat.getFrame(sim.snapshot).missionComplete).toBe(false);
   for (let i = 0; i < 600 && !combat.getFrame(sim.snapshot).missionComplete; i++) step();
   expect(session.crashed).toBe(false);

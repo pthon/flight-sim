@@ -6,6 +6,7 @@ import { AudioManager } from "./audio/AudioManager";
 import { CrashDetector } from "./crash";
 import { CombatAudio } from "./combatAudio";
 import { CombatSystem, createCombatFrameBuffer, getExternalStoresDragAreaM2, getStoresMassKg } from "./combat";
+import type { CarrierRecoveryCheckpoint } from "./combat";
 import { ExplosionAudio } from "./explosionAudio";
 import { FighterHud } from "./hud";
 import { FrameRateCounter } from "./frameRate";
@@ -52,7 +53,7 @@ type LanState =
   | { kind: "connected"; link: LanFlightLink };
 
 type FlightState = { kind: "flying" } | { kind: "paused"; since: number } |
-  { kind: "crashed" } | { kind: "completed" };
+  { kind: "crashed" } | { kind: "completed" } | { kind: "failed" };
 
 const DEFAULT_AIRCRAFT_PRESET: AircraftPresetId = "f35c";
 
@@ -127,6 +128,8 @@ const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
 const crashOverlayTitle = crashOverlay.querySelector("strong") as HTMLElement;
 const landingFailureBanner = document.getElementById("landing-failure") as HTMLSpanElement;
+const sortieDebrief = document.getElementById("sortie-debrief") as HTMLDivElement;
+const retryRecoveryBtn = document.getElementById("retry-recovery") as HTMLButtonElement;
 let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
@@ -300,6 +303,9 @@ async function start(): Promise<void> {
   };
   let carrierBattle = true;
   let carrierLanding = false;
+  let carrierChallenge = false;
+  let recoveryCheckpoint: { combat: CarrierRecoveryCheckpoint; fuelKg: number } | undefined;
+  let recoveryRetries = 0;
   let loadoutMode: LoadoutMode = "anti-ship";
   const currentPreset = () => selection.aircraft;
   const currentStartMode = () => selection.startMode;
@@ -416,7 +422,7 @@ async function start(): Promise<void> {
   let audioEnabled = true;
   let radioEnabled = true;
   let flightState: FlightState = { kind: "flying" };
-  const isFlightEnded = () => flightState.kind === "crashed" || flightState.kind === "completed";
+  const isFlightEnded = () => flightState.kind === "crashed" || flightState.kind === "completed" || flightState.kind === "failed";
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
   let landingFailureTimer: ReturnType<typeof setTimeout> | undefined;
@@ -612,6 +618,8 @@ async function start(): Promise<void> {
   }
 
   function resetFlight(): void {
+    recoveryCheckpoint = undefined;
+    recoveryRetries = 0;
     cancelTouchGun();
     pendingInput.clear();
     explosionAudio.stop();
@@ -640,7 +648,7 @@ async function start(): Promise<void> {
       loadout.missileCount > 0 || loadout.flareCount > 0,
       loadout
     );
-    combat.setCarrierBattle(carrierBattle || carrierLanding, renderer.carrierPosition, carrierLanding);
+    combat.setCarrierBattle(carrierBattle || carrierLanding, renderer.carrierPosition, carrierLanding, carrierChallenge);
     stick.resetTargetCycles();
     combat.setEnemiesEnabled(enemiesEnabled, sim.snapshot);
     previousCombatAudioFrame = combat.getFrame(sim.snapshot);
@@ -657,6 +665,8 @@ async function start(): Promise<void> {
     clearTimeout(landingFailureTimer);
     landingFailureBanner.hidden = true;
     landingFailureBanner.textContent = "";
+    sortieDebrief.hidden = true;
+    retryRecoveryBtn.hidden = true;
     crashRestartBtn.tabIndex = -1;
     hudCanvas.style.visibility = "";
     if (isTouchDevice) {
@@ -666,7 +676,7 @@ async function start(): Promise<void> {
     if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
   }
 
-  function showFlightEnd(kind: "crashed" | "completed"): void {
+  function showFlightEnd(kind: "crashed" | "completed" | "failed"): void {
     if (isFlightEnded()) return;
     flightState = { kind };
     cancelTouchGun();
@@ -675,7 +685,22 @@ async function start(): Promise<void> {
       renderer.startCrash(sim.snapshot, configs[currentPreset()].targetMaxDimensionMeters);
       explosionAudio.play();
     }
-    crashOverlayTitle.textContent = kind === "crashed" ? "WASTED" : "MISSION COMPLETE";
+    crashOverlayTitle.textContent = kind === "crashed" ? "WASTED" : kind === "failed" ? "MISSION FAILED" : "MISSION COMPLETE";
+    if (carrierBattle) {
+      const result = combat.getFrame(sim.snapshot);
+      const battle = result.carrierBattle;
+      const touchdown = flight.carrierTouchdown;
+      const landing = kind === "completed" && touchdown
+        ? `${touchdown.descent <= 2.5 && Math.abs(touchdown.pitch) <= 10 && Math.abs(touchdown.bank) <= 7.5 ? "EXCELLENT" : "SAFE"} | ${touchdown.descent.toFixed(2)} M/S | PITCH ${touchdown.pitch.toFixed(1)}° | BANK ${touchdown.bank.toFixed(1)}°`
+        : kind === "crashed" && recoveryCheckpoint ? "FAILED" : "NOT COMPLETED";
+      sortieDebrief.textContent = [
+        `STRIKE: ${battle?.enemy.health === 0 ? "COMPLETE" : "INCOMPLETE"} | FRIENDLY CARRIER: ${battle?.friendly.health ?? 0}/2`,
+        `FIGHTERS DESTROYED: ${result.score} | ATTACKERS STOPPED: ${battle?.attackersDestroyed ?? 0} | MISSILES FIRED: ${battle?.playerMissilesFired ?? 0}`,
+        `RECOVERY: ${landing}${recoveryRetries ? ` | RETRIES: ${recoveryRetries}` : ""}`,
+      ].join("\n");
+      sortieDebrief.hidden = false;
+    }
+    retryRecoveryBtn.hidden = kind !== "crashed" || !recoveryCheckpoint;
     if (kind === "crashed" && flight.carrierLandingFailure) {
       landingFailureBanner.textContent = `LANDING FAILED: ${flight.carrierLandingFailure}`;
       landingFailureBanner.hidden = false;
@@ -1003,12 +1028,15 @@ async function start(): Promise<void> {
 
   missionSelectEl.addEventListener("change", () => {
     const selected = missionSelectEl.value;
-    if (selected !== "carrier-defense" && selected !== "carrier-vs-carrier" && selected !== "carrier-landing") {
-      missionSelectEl.value = carrierBattle ? "carrier-vs-carrier" : carrierLanding ? "carrier-landing" : "carrier-defense";
+    if (selected !== "carrier-defense" && selected !== "carrier-vs-carrier" &&
+        selected !== "carrier-vs-carrier-challenge" && selected !== "carrier-landing") {
+      missionSelectEl.value = carrierChallenge ? "carrier-vs-carrier-challenge" :
+        carrierBattle ? "carrier-vs-carrier" : carrierLanding ? "carrier-landing" : "carrier-defense";
       showError(new RangeError(`Unknown mission: ${selected}`));
       return;
     }
-    carrierBattle = selected === "carrier-vs-carrier";
+    carrierChallenge = selected === "carrier-vs-carrier-challenge";
+    carrierBattle = selected === "carrier-vs-carrier" || carrierChallenge;
     carrierLanding = selected === "carrier-landing";
     if (!carrierBattle && !carrierLanding) {
       updateAircraftOptions();
@@ -1097,6 +1125,46 @@ async function start(): Promise<void> {
   });
 
   resetBtn.addEventListener("click", resetFlight);
+  retryRecoveryBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!recoveryCheckpoint || !isFlightEnded()) return;
+    const pose = renderer.getCarrierPose();
+    const deck = renderer.carrierPosition;
+    if (!pose || !deck) {
+      showError(new Error("Carrier recovery requires a loaded carrier"));
+      return;
+    }
+    cancelTouchGun();
+    pendingInput.clear();
+    explosionAudio.stop();
+    combat.restoreCarrierRecovery(recoveryCheckpoint.combat);
+    sim.setRemainingFuelKg(recoveryCheckpoint.fuelKg);
+    sim.startCarrierApproach(pose, deck);
+    sim.setPayloadMassKg(combat.getPayloadMassKg(configs[currentPreset()]));
+    sim.setPayloadDragAreaM2(combat.getPayloadDragAreaM2());
+    aircraftAudio.resetEngine(sim.snapshot[14]);
+    stick.resetTargetCycles();
+    flight.reset();
+    recoveryRetries++;
+    previousCombatAudioFrame = combat.getFrame(sim.snapshot);
+    flightState = { kind: "flying" };
+    setFlightUnloadGuard(true);
+    renderer.resetCrash();
+    crashOverlay.classList.remove("active", "completed");
+    crashOverlay.setAttribute("aria-hidden", "true");
+    clearTimeout(landingFailureTimer);
+    landingFailureBanner.hidden = true;
+    sortieDebrief.hidden = true;
+    retryRecoveryBtn.hidden = true;
+    crashRestartBtn.tabIndex = -1;
+    hudCanvas.style.visibility = "";
+    if (isTouchDevice) {
+      touchThrottleEl.value = String(Math.round(sim.snapshot[14] * 100));
+      syncTouchThrottle(sim.snapshot[14]);
+    }
+    showMissionMessage({ text: "recovery checkpoint restored", type: "update" }, 5_000);
+    if (audioEnabled) void aircraftAudio.setEnabled(true).catch(showError);
+  });
   crashOverlay.addEventListener("click", (event) => {
     if (event.target instanceof HTMLAnchorElement) return;
     if (isFlightEnded()) resetFlight();
@@ -1174,6 +1242,9 @@ async function start(): Promise<void> {
         const combatButtons = stick.consumeTargetCycle(pendingInput.consume(ctrl));
         const aircraft = configs[currentPreset()];
         flight.step(fixedDt, ctrl, ctrl.buttons, combatButtons, ctrl.throttle, aircraft);
+        if (carrierBattle && !flight.crashed && !recoveryCheckpoint && combat.carrierRecoveryPending) {
+          recoveryCheckpoint = { combat: combat.captureCarrierRecovery(), fuelKg: sim.remainingFuelKg };
+        }
         if (flight.carrierLandingFailure && !flight.crashed) {
           showMissionMessage({ text: `LANDING FAILED: ${flight.carrierLandingFailure}`, type: "update" }, 5_000);
         }
@@ -1215,6 +1286,7 @@ async function start(): Promise<void> {
     }
     if (!previousCombatAudioFrame.carrierBattle?.failed && combatFrame.carrierBattle?.failed) {
       showMissionMessage({ text: "mission failed: carrier lost", type: "complete" });
+      if (carrierChallenge && !isFlightEnded()) showFlightEnd("failed");
     }
     if (!isFlightEnded()) {
       combatAudio.updateEnemyFlybys(combatFrame.enemies, sim.snapshot);

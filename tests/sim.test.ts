@@ -110,6 +110,19 @@ test("carrier approach starts behind and aligned with the moving deck", () => {
   expect(sim.stalled).toBe(false);
 });
 
+test("recovery approach preserves the restored fuel amount", () => {
+  const config = getAircraftConfig("f35c", new URL("http://localhost/"));
+  const sim = new FlightSim(config.physics);
+  sim.setRemainingFuelKg(500);
+  sim.startCarrierApproach(
+    { x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: -15, angularVelocity: 0 },
+    { x: 0, y: 20, z: 0 }
+  );
+  expect(sim.remainingFuelKg).toBe(500);
+  expect(() => sim.setRemainingFuelKg(-1)).toThrow(RangeError);
+  expect(() => sim.setRemainingFuelKg(sim.fuelCapacityKg + 1)).toThrow(RangeError);
+});
+
 test("carrier catapult holds the aircraft until throttle exceeds 90 percent", async () => {
   const config = getAircraftConfig("f22", new URL("http://localhost/"));
   const sim = new FlightSim(config.physics, "ground");

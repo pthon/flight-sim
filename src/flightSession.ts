@@ -1,6 +1,6 @@
 import type { AircraftConfig } from "./aircraftConfig";
 import { CombatSystem } from "./combat";
-import { CrashDetector, type CollisionWorld } from "./crash";
+import { CrashDetector, landingAttitude, type CollisionWorld } from "./crash";
 import type { NormalizedFlightControls } from "./flightControls";
 import type { CarrierMotion, CarrierPose, MapStartPosition } from "./world";
 import { ResupplyPassDetector } from "./resupply";
@@ -45,6 +45,7 @@ export class FlightSession {
   crashed = false;
   carrierLandingStatus: "arresting" | "missed" | undefined;
   carrierLandingFailure: string | undefined;
+  carrierTouchdown: { descent: number; pitch: number; bank: number } | undefined;
   private readonly groundHeightAt: (x: number, z: number) => number;
   private readonly startPosition: MapStartPosition = { x: 0, z: 0, groundHeight: 0 };
 
@@ -68,6 +69,7 @@ export class FlightSession {
     this.resupplied = false;
     this.carrierLandingStatus = undefined;
     this.carrierLandingFailure = undefined;
+    this.carrierTouchdown = undefined;
   }
 
   step(
@@ -106,6 +108,12 @@ export class FlightSession {
       this.previous, sim.snapshot, world, aircraft.targetMaxDimensionMeters * 0.35,
       sim.verticalSpeedBeforeContact
     );
+    if (contact !== "none" && world.isOnCarrierDeck(sim.snapshot[0], sim.snapshot[2])) {
+      this.carrierTouchdown = {
+        descent: Math.max(0, -sim.verticalSpeedBeforeContact),
+        ...landingAttitude(sim.snapshot),
+      };
+    }
     if (contact === "landed") {
       sim.settleOnGround(world.groundHeight(sim.snapshot[0], sim.snapshot[2]));
     } else if (contact === "crash" || combat.isPlayerDestroyed) {

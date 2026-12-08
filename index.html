@@ -88,6 +88,15 @@
         text-align: center;
       }
 
+      #sortie-debrief {
+        max-width: min(90vw, 700px);
+        color: #a7f3d0;
+        font: 14px ui-monospace, monospace;
+        line-height: 1.5;
+        text-align: center;
+        white-space: pre-line;
+      }
+
       .repository-link {
         color: #6ee7b7;
         text-decoration: underline;
@@ -661,9 +670,11 @@
       <div id="crash-overlay" role="status" aria-live="polite" aria-hidden="true">
         <strong>WASTED</strong>
         <span id="landing-failure" hidden></span>
+        <div id="sortie-debrief" hidden></div>
         <span>Source under <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">https://github.com/pthon/flight-sim</a>, leave a star if you liked it.</span>
         <span>Click or tap anywhere to fly again</span>
         <button type="button" tabindex="-1">Play again <span id="crash-restart-hint">[Enter]</span></button>
+        <button id="retry-recovery" type="button" hidden>Retry recovery</button>
       </div>
       <div id="bar">
         <div class="menu-group">
@@ -675,6 +686,7 @@
             <label for="mission-select">Mission:
               <select id="mission-select">
                 <option value="carrier-vs-carrier" selected>Carrier vs Carrier</option>
+                <option value="carrier-vs-carrier-challenge">Carrier vs Carrier: Challenge</option>
                 <option value="carrier-landing">Carrier Landing</option>
                 <option value="carrier-defense">Wave Defense</option>
               </select>

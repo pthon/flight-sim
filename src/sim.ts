@@ -488,6 +488,13 @@ export class FlightSim {
     this.fuelKg = this.spec.fuelCapacityKg;
   }
 
+  public setRemainingFuelKg(fuelKg: number): void {
+    if (!Number.isFinite(fuelKg) || fuelKg < 0 || fuelKg > this.spec.fuelCapacityKg) {
+      throw new RangeError("Fuel must be between zero and fuel capacity");
+    }
+    this.fuelKg = fuelKg;
+  }
+
   public setUnlimitedFuel(enabled: boolean): void {
     this.unlimitedFuel = enabled;
     if (enabled) this.refuel();

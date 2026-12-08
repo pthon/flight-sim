@@ -206,6 +206,7 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text === "RETURN 1.0KM | BRG 090° | HDG 000° | DECK 000°")).toBe(true);
     expect(labels.some((label) => label.text === "LAND ON AFT DECK | ALIGN WITH SHIP | REL 117 KT (49-175)")).toBe(true);
     expect(labels.some((label) => label.text === "DESC 3.20/5 M/S | PITCH 0.0/±20° | BANK 0.0/±15°")).toBe(true);
+    expect(labels.some((label) => label.text.includes("DECK HEIGHT -22M") && label.text.includes("4° PATH"))).toBe(true);
     const attitude = new THREE.Quaternion().setFromEuler(new THREE.Euler(
       10 * Math.PI / 180, 0, -7 * Math.PI / 180, "YXZ"
     ));
@@ -298,6 +299,19 @@ test("stall warning blinks red only while stalled", () => {
     expect(labels.some((label) => label.text.includes("M2 MIDCOURSE") && label.text.endsWith("HIT 62%"))).toBe(true);
     expect(labels.some((label) => label.text.includes("M3 ACT") && label.text.endsWith("HIT 99%"))).toBe(true);
     expect(labels.some((label) => label.text === "ENEMY CARRIER LOCKED | MAINTAIN LOCK")).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2025, {
+      ...combatFrame,
+      incomingMissileType: "radar",
+      carrierBattle: {
+        enemy: carrier, friendly: { x: 0, y: 0, z: 0, health: 2 }, lrasmAmmo: 2, failed: false,
+        challenge: true, defenseRangeM: 8500, defenseLockProgress: 0.5,
+        attackerBearingDeg: 35, attackerEtaSec: 42.2,
+      },
+    });
+    expect(labels.some((label) => label.text === "SHIP RADAR 8.5KM | SAM ZONE 9KM | LOCK 50%")).toBe(true);
+    expect(labels.some((label) => label.text === "CARRIER ATTACKERS BRG 035° | ETA ~43S")).toBe(true);
+    expect(labels.some((label) => label.text.startsWith("RADAR: MANEUVER"))).toBe(true);
 
     coarsePointer = false;
     labels.length = 0;
