@@ -622,14 +622,17 @@ export class CombatSystem {
   ): void {
     const h = Math.min(Math.max(dt, 0), 0.05);
     if (h <= 0) return;
+    this.hitConfirmedRemainingSec = Math.max(0, this.hitConfirmedRemainingSec - h);
     if (this.carrierBattle &&
         (this.carrierBattle.enemy.health <= 0 || this.carrierBattle.friendly.health <= 0)) {
       this.enemies.length = 0;
       this.missiles.length = 0;
+      this.lockTargetId = null;
+      this.lockProgress = 0;
+      this.lockTrackingTimeSec = 0;
       this.updateEnemyExplosions(h);
       return;
     }
-    this.hitConfirmedRemainingSec = Math.max(0, this.hitConfirmedRemainingSec - h);
     this.updateFlareSequence(h, snapshot);
 
     const cycle = (buttons & BTN_LOCK_CYCLE) !== 0;
@@ -649,6 +652,14 @@ export class CombatSystem {
     this.updateFlares(h);
     this.updateEnemyExplosions(h);
     this.updateMissiles(h, snapshot);
+    if (this.lockTargetId === "enemy-carrier" && this.carrierBattle &&
+        (this.carrierBattle.enemy.health <= 0 || this.carrierBattle.friendly.health <= 0 ||
+         (this.lrasmAmmo === 0 && !this.missiles.some((missile) =>
+           missile.team === "player" && missile.type === "lrasm" && missile.targetId === "enemy-carrier")))) {
+      this.lockTargetId = null;
+      this.lockProgress = 0;
+      this.lockTrackingTimeSec = 0;
+    }
     this.removeDestroyedEnemies();
     if (!this.crazyMode && this.hasLowConsumable(fuelFraction, !this.carrierBattle)) {
       this.awaitingWaveResupply = true;

@@ -542,6 +542,13 @@ test("LRASM lock bonus is per missile, pauses on lock loss, and resumes after re
   expect(combat.getFrame(snapshot).lockedTargetId).toBe("enemy-carrier");
   step(combat, snapshot, 0, 150);
   expect(combat.getFrame(snapshot).lockProgress).toBe(1);
+  const first = combat["missiles"][0];
+  first.x = 0;
+  first.y = 100;
+  first.z = -34_910;
+  step(combat, snapshot);
+  expect(combat.getFrame(snapshot).missiles).toHaveLength(1);
+  expect(combat.getFrame(snapshot).lockedTargetId).toBe("enemy-carrier");
 });
 
 test("LRASM impacts use the earned chance and can miss or hit without continued lock", () => {
@@ -589,10 +596,43 @@ test("carrier impacts identify ordinary and fatal explosions in reusable combat 
   const buffer = createCombatFrameBuffer();
   const explosions = combat.getFrame(snapshot, buffer).enemyExplosions;
   expect(explosions.map((explosion) => explosion.kind)).toEqual(["carrier-hit", "carrier-fatal"]);
+  expect(buffer.lockedTargetId).toBeNull();
+  expect(buffer.hitConfirmedRemainingSec).toBeGreaterThan(0);
+  step(combat, snapshot, 0, 240);
+  expect(combat.getFrame(snapshot).hitConfirmedRemainingSec).toBeGreaterThan(0);
+  step(combat, snapshot, 0, 360);
+  expect(combat.getFrame(snapshot).hitConfirmedRemainingSec).toBe(0);
   combat["enemyExplosions"].splice(0, 2, {
     id: "ordinary", x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0,
   });
   expect(combat.getFrame(snapshot, buffer).enemyExplosions[0].kind).toBeUndefined();
+});
+
+test("carrier lock is cleared when the final LRASM hits or misses", () => {
+  for (const [random, expectedHealth] of [[0, 1], [0.99, 2]] as const) {
+    const combat = new CombatSystem(() => random);
+    const snapshot = playerSnapshot();
+    snapshot[1] = 100;
+    snapshot[2] = -30_000;
+    combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 1, externalMountAircraft: "f35c" });
+    combat.setEnemiesEnabled(false, snapshot);
+    combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 });
+    step(combat, snapshot, 0, 150);
+    step(combat, snapshot, BTN_MISSILE_FIRE);
+    step(combat, snapshot, 0, 60);
+    expect(combat.getFrame(snapshot).lockedTargetId).toBe("enemy-carrier");
+    const missile = combat["missiles"][0];
+    missile.x = 0;
+    missile.y = 100;
+    missile.z = -34_910;
+    missile.lrasmTracking = { initialDistanceM: 5000, previousDistanceM: 90, trackedDistanceM: 0 };
+    step(combat, snapshot);
+    const frame = combat.getFrame(snapshot);
+    expect(frame.carrierBattle?.enemy.health).toBe(expectedHealth);
+    expect(frame.missiles).toHaveLength(0);
+    expect(frame.lockedTargetId).toBeNull();
+    expect(frame.lockProgress).toBe(0);
+  }
 });
 
 test("enemy fighters can attack the friendly carrier and its loss fails the mission", () => {

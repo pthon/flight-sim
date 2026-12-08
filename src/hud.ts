@@ -554,7 +554,7 @@ export class FighterHud {
 
     if (combat.hitConfirmedRemainingSec > 0) {
       const pulse = (Math.sin(now / 70) + 1) / 2;
-      const bannerWidth = 224 + pulse * 24;
+      const bannerWidth = 236;
       const bannerY = height - 109;
       ctx.fillStyle = "rgba(35, 28, 4, 0.9)";
       ctx.strokeStyle = pulse > 0.5 ? "#fde047" : "#fbbf24";

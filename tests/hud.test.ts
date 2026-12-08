@@ -145,6 +145,11 @@ test("stall warning blinks red only while stalled", () => {
       label.y === 380 && label.align === "center"
     )).toBe(true);
     expect(labels.filter((label) => label.x === 86).map((label) => label.y)).toEqual([110, 130, 150]);
+    const firstHitBanner = rectangles.find((rect) => rect.y === 291 && rect.height === 46);
+    expect(firstHitBanner).toBeDefined();
+    rectangles.length = 0;
+    hud.draw(snapshot, false, 2100, combatFrame);
+    expect(rectangles.find((rect) => rect.y === 291 && rect.height === 46)).toEqual(firstHitBanner);
     labels.length = 0;
     hud.draw(snapshot, false, 2000, { ...combatFrame, gunAmmo: 0 });
     expect(labels.some((label) => label.text.includes("GUN 0  MSL 3"))).toBe(true);
