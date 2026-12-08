@@ -126,6 +126,7 @@ const pauseIndicator = document.getElementById("pause-indicator") as HTMLDivElem
 const crashOverlay = document.getElementById("crash-overlay") as HTMLDivElement;
 const crashRestartBtn = crashOverlay.querySelector("button") as HTMLButtonElement;
 const crashOverlayTitle = crashOverlay.querySelector("strong") as HTMLElement;
+const landingFailureBanner = document.getElementById("landing-failure") as HTMLSpanElement;
 let timerate = DEFAULT_TIMERATE;
 
 if (!window.matchMedia("(pointer: coarse)").matches) {
@@ -418,6 +419,7 @@ async function start(): Promise<void> {
   const isFlightEnded = () => flightState.kind === "crashed" || flightState.kind === "completed";
   let missionMessage: MissionHudMessage | undefined;
   let missionMessageExpiresAt = 0;
+  let landingFailureTimer: ReturnType<typeof setTimeout> | undefined;
 
   function showMissionMessage(message: MissionHudMessage, durationMs = 0): void {
     if (missionMessage?.type === "complete" && message.type === "update") return;
@@ -652,6 +654,9 @@ async function start(): Promise<void> {
     crashOverlay.classList.remove("active");
     crashOverlay.classList.remove("completed");
     crashOverlay.setAttribute("aria-hidden", "true");
+    clearTimeout(landingFailureTimer);
+    landingFailureBanner.hidden = true;
+    landingFailureBanner.textContent = "";
     crashRestartBtn.tabIndex = -1;
     hudCanvas.style.visibility = "";
     if (isTouchDevice) {
@@ -671,6 +676,12 @@ async function start(): Promise<void> {
       explosionAudio.play();
     }
     crashOverlayTitle.textContent = kind === "crashed" ? "WASTED" : "MISSION COMPLETE";
+    if (kind === "crashed" && flight.carrierLandingFailure) {
+      landingFailureBanner.textContent = `LANDING FAILED: ${flight.carrierLandingFailure}`;
+      landingFailureBanner.hidden = false;
+      clearTimeout(landingFailureTimer);
+      landingFailureTimer = setTimeout(() => { landingFailureBanner.hidden = true; }, 5_000);
+    }
     crashOverlay.classList.toggle("completed", kind === "completed");
     crashOverlay.classList.add("active");
     crashOverlay.setAttribute("aria-hidden", "false");
@@ -1163,6 +1174,9 @@ async function start(): Promise<void> {
         const combatButtons = stick.consumeTargetCycle(pendingInput.consume(ctrl));
         const aircraft = configs[currentPreset()];
         flight.step(fixedDt, ctrl, ctrl.buttons, combatButtons, ctrl.throttle, aircraft);
+        if (flight.carrierLandingFailure && !flight.crashed) {
+          showMissionMessage({ text: `LANDING FAILED: ${flight.carrierLandingFailure}`, type: "update" }, 5_000);
+        }
         aircraftAudio.updateThrottle(flight.previousThrottle, sim.snapshot[14]);
         if (flight.resupplied) {
           showMissionMessage({

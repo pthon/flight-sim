@@ -1,5 +1,6 @@
 import { RADAR_GIMBAL_HALF_ANGLE_DEG } from "./combat";
 import type { CombatFrame } from "./combat";
+import { landingAttitude, MAX_LANDING_BANK_DEG, MAX_LANDING_DESCENT_MPS, MAX_LANDING_PITCH_DEG } from "./crash";
 import { CARRIER_CATAPULT_THROTTLE, THROTTLE_MIL_DETENT } from "./sim";
 import type { CarrierPose } from "./world";
 
@@ -386,16 +387,17 @@ export class FighterHud {
         const homeDz = carrierPosition.z - snap[2];
         const bearing = (Math.round(Math.atan2(homeDx, -homeDz) * 180 / Math.PI) + 360) % 360;
         const heading = (Math.round(-carrierPose.heading * 180 / Math.PI) % 360 + 360) % 360;
-        const deckVx = carrierPose.velocityX + carrierPose.angularVelocity * (carrierPosition.z - carrierPose.z);
-        const deckVz = carrierPose.velocityZ - carrierPose.angularVelocity * (carrierPosition.x - carrierPose.x);
+        const deckVx = carrierPose.velocityX + carrierPose.angularVelocity * (snap[2] - carrierPose.z);
+        const deckVz = carrierPose.velocityZ - carrierPose.angularVelocity * (snap[0] - carrierPose.x);
         const relativeKt = Math.hypot(snap[3] - deckVx, snap[5] - deckVz) * 1.94384;
+        const { pitch, bank } = landingAttitude(snap);
         const forwardX = -2 * (snap[7] * snap[9] + snap[6] * snap[8]);
         const forwardZ = -(1 - 2 * (snap[7] ** 2 + snap[8] ** 2));
         const ownHeading = (Math.round(Math.atan2(forwardX, -forwardZ) * 180 / Math.PI) + 360) % 360;
         ctx.fillStyle = "#60a5fa";
         ctx.fillText(`RETURN ${(Math.hypot(homeDx, homeDz) / 1000).toFixed(1)}KM | BRG ${String(bearing).padStart(3, "0")}° | HDG ${String(ownHeading).padStart(3, "0")}° | DECK ${String(heading).padStart(3, "0")}°`, width / 2, height - 90);
         ctx.fillText(`LAND ON AFT DECK | ALIGN WITH SHIP | REL ${relativeKt.toFixed(0)} KT (49-175)`, width / 2, height - 76);
-        ctx.fillText("DESCENT ≤ 5 M/S | PITCH ≤ 20° | BANK ≤ 15°", width / 2, height - 62);
+        ctx.fillText(`DESC ${Math.max(0, -snap[4]).toFixed(2)}/${MAX_LANDING_DESCENT_MPS} M/S | PITCH ${pitch.toFixed(1)}/±${MAX_LANDING_PITCH_DEG}° | BANK ${bank.toFixed(1)}/±${MAX_LANDING_BANK_DEG}°`, width / 2, height - 62);
       } else if (!combat.carrierBattle.landingPractice) {
         ctx.fillText(
           `ENEMY CARRIER ${(Math.hypot(dx, dy, dz) / 1000).toFixed(1)}KM | LRASM ${combat.carrierBattle.lrasmAmmo}`,

@@ -78,6 +78,16 @@
         font-size: 14px;
       }
 
+      #crash-overlay #landing-failure {
+        max-width: min(90vw, 700px);
+        padding: 10px 16px;
+        color: #fecaca;
+        background: rgba(69, 10, 10, 0.94);
+        border: 1px solid #f87171;
+        font: bold 14px ui-monospace, monospace;
+        text-align: center;
+      }
+
       .repository-link {
         color: #6ee7b7;
         text-decoration: underline;
@@ -650,6 +660,7 @@
       </div>
       <div id="crash-overlay" role="status" aria-live="polite" aria-hidden="true">
         <strong>WASTED</strong>
+        <span id="landing-failure" hidden></span>
         <span>Source under <a class="repository-link" href="https://github.com/pthon/flight-sim" target="_blank" rel="noopener noreferrer">https://github.com/pthon/flight-sim</a>, leave a star if you liked it.</span>
         <span>Click or tap anywhere to fly again</span>
         <button type="button" tabindex="-1">Play again <span id="crash-restart-hint">[Enter]</span></button>

@@ -29,10 +29,32 @@ test("ground start and gentle landing are safe; hard touchdowns crash", () => {
   expect(detector.check(ground, ground, world, 5, 0)).toBe("none");
   detector.reset(snapshot(0, 100));
   expect(detector.check(snapshot(0, 100), ground, world, 5, -5.01)).toBe("crash");
+  expect(detector.reason).toBe("DESCENT 5.01 M/S (MAX 5)");
   detector.reset(ground);
   expect(detector.check(ground, ground, world, 5, 0)).toBe("none");
   detector.reset(snapshot(0, 100));
   expect(detector.check(snapshot(0, 100), ground, world, 5, -3)).toBe("landed");
+});
+
+test("carrier deck edge impacts from below crash instead of becoming landings", () => {
+  const detector = new CrashDetector();
+  const world: CollisionWorld = {
+    groundHeight: (x) => x >= 0 && x <= 100 ? 20 : 0,
+    isOnCarrierDeck: (x) => x >= 0 && x <= 100,
+    hitsBuilding: () => false,
+    isWater: (x) => x < 0 || x > 100,
+  };
+  const check = (start: Float64Array, end: Float64Array, speed: number) => {
+    detector.reset(start);
+    return detector.check(start, end, world, 5, speed);
+  };
+  expect(check(snapshot(-1, 19), snapshot(1, 19), -1)).toBe("crash");
+  expect(detector.reason).toBe("STRUCK CARRIER BELOW DECK");
+  expect(check(snapshot(1, 19), snapshot(2, 22), -1)).toBe("crash");
+  expect(detector.reason).toBe("STRUCK CARRIER BELOW DECK");
+  expect(check(snapshot(-1, 23), snapshot(1, 21), -1)).toBe("landed");
+  expect(check(snapshot(-1, 22), snapshot(1, 22), -1)).toBe("landed");
+  expect(check(snapshot(1, 24), snapshot(1, 22), -3)).toBe("landed");
 });
 
 test("water and excessive pitch or bank cause crashes; rising terrain can be landed on", () => {
@@ -55,6 +77,7 @@ test("water and excessive pitch or bank cause crashes; rising terrain can be lan
     touchdown.set([q.w, q.x, q.y, q.z], 6);
     detector.reset(snapshot(0, 5));
     expect(detector.check(snapshot(0, 5), touchdown, world, 5, -2)).toBe("crash");
+    expect(detector.reason).toContain(axis === "x" ? "PITCH 21.00°" : "BANK 16.00°");
   }
 });
 

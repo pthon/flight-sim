@@ -81,16 +81,32 @@ test("carrier victory requires an arrested landing after the enemy sinks", () =>
   expect(combat.getFrame(sim.snapshot).missionComplete).toBe(false);
 
   // Forward-deck, wrong-way, and out-of-range-speed touchdowns miss the wire.
-  for (const [z, vz] of [[-50, -75], [80, 45], [80, -35], [80, -110]]) {
+  for (const [z, vz, reason] of [
+    [-50, -75, "TOUCHDOWN OUTSIDE AFT LANDING AREA"],
+    [80, 45, "TRACK"],
+    [80, -35, "RELATIVE SPEED"],
+    [80, -110, "RELATIVE SPEED"],
+  ] as const) {
     placeForLanding(z, vz);
     step();
     expect(session.crashed).toBe(false);
     expect(session.carrierLandingStatus).toBe("missed");
+    expect(session.carrierLandingFailure).toContain(reason);
     expect(combat.getFrame(sim.snapshot).missionComplete).toBe(false);
   }
   placeForLanding(100, -75, -10);
   step();
   expect(session.crashed).toBe(true);
+  expect(session.carrierLandingFailure).toContain("DESCENT");
+  expect(combat.getFrame(sim.snapshot).missionComplete).toBe(false);
+
+  placeForLanding(151, -75, -1);
+  sim["s0"][1] = 19;
+  sim["writeSnapshot"]();
+  session.reset();
+  for (let i = 0; i < 10 && !session.crashed; i++) step();
+  expect(session.crashed).toBe(true);
+  expect(session.carrierLandingFailure).toBe("STRUCK CARRIER BELOW DECK");
   expect(combat.getFrame(sim.snapshot).missionComplete).toBe(false);
 
   placeForLanding(100, -75);

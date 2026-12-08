@@ -14,7 +14,7 @@ export interface FlightWorld extends CollisionWorld {
   getCarrierPosition?(): { x: number; y: number; z: number } | undefined;
 }
 
-function canCatchCarrierWire(snapshot: Float64Array, pose: CarrierPose): boolean {
+function carrierWireFailure(snapshot: Float64Array, pose: CarrierPose): string | undefined {
   const dx = snapshot[0] - pose.x;
   const dz = snapshot[2] - pose.z;
   const vx = snapshot[3] - (pose.velocityX + pose.angularVelocity * dz);
@@ -26,8 +26,16 @@ function canCatchCarrierWire(snapshot: Float64Array, pose: CarrierPose): boolean
   const aircraftForwardX = -2 * (snapshot[7] * snapshot[9] + snapshot[6] * snapshot[8]);
   const aircraftForwardZ = -(1 - 2 * (snapshot[7] ** 2 + snapshot[8] ** 2));
   const alignment = aircraftForwardX * forwardX + aircraftForwardZ * forwardZ;
-  return speed >= 25 && speed <= 90 && forwardSpeed >= speed * Math.cos(Math.PI / 6) &&
-    alignment >= Math.cos(Math.PI / 6);
+  if (speed < 25 || speed > 90) return `RELATIVE SPEED ${speed.toFixed(2)} M/S (25-90 M/S)`;
+  if (forwardSpeed < speed * Math.cos(Math.PI / 6)) {
+    const angle = Math.acos(Math.max(-1, Math.min(1, forwardSpeed / speed))) * 180 / Math.PI;
+    return `TRACK ${angle.toFixed(1)}° FROM DECK (MAX 30°)`;
+  }
+  if (alignment < Math.cos(Math.PI / 6)) {
+    const angle = Math.acos(Math.max(-1, Math.min(1, alignment))) * 180 / Math.PI;
+    return `ALIGNMENT ${angle.toFixed(1)}° FROM DECK (MAX 30°)`;
+  }
+  return undefined;
 }
 
 export class FlightSession {
@@ -36,6 +44,7 @@ export class FlightSession {
   resupplied = false;
   crashed = false;
   carrierLandingStatus: "arresting" | "missed" | undefined;
+  carrierLandingFailure: string | undefined;
   private readonly groundHeightAt: (x: number, z: number) => number;
   private readonly startPosition: MapStartPosition = { x: 0, z: 0, groundHeight: 0 };
 
@@ -58,6 +67,7 @@ export class FlightSession {
     this.crashed = false;
     this.resupplied = false;
     this.carrierLandingStatus = undefined;
+    this.carrierLandingFailure = undefined;
   }
 
   step(
@@ -68,9 +78,11 @@ export class FlightSession {
     const combat = this.combat;
     const world = this.world;
     this.resupplied = false;
+    this.carrierLandingFailure = undefined;
     this.previous.set(sim.snapshot);
     const groundHeight = world.groundHeight(this.previous[0], this.previous[2]);
     const onCarrier = world.isOnCarrierDeck(this.previous[0], this.previous[2]) &&
+      this.previous[1] >= groundHeight + 2 - 0.001 &&
       this.previous[1] <= groundHeight + 2.05;
     const carrierMotion = world.advanceCarrier(dt);
     const carrierPosition = world.getCarrierPosition?.();
@@ -98,18 +110,24 @@ export class FlightSession {
       sim.settleOnGround(world.groundHeight(sim.snapshot[0], sim.snapshot[2]));
     } else if (contact === "crash" || combat.isPlayerDestroyed) {
       this.crashed = true;
+      if (combat.carrierRecoveryPending) {
+        this.carrierLandingFailure = contact === "crash" ? this.crashDetector.reason : "AIRCRAFT DESTROYED";
+      }
     }
     if (this.carrierLandingStatus === "missed" && sim.snapshot[1] > groundHeight + 5) {
       this.carrierLandingStatus = undefined;
     }
     if (!this.crashed && contact === "landed" && combat.carrierRecoveryPending &&
         carrierMotion && world.isOnCarrierDeck(sim.snapshot[0], sim.snapshot[2])) {
-      this.carrierLandingStatus = world.isOnCarrierLandingArea?.(sim.snapshot[0], sim.snapshot[2]) &&
-        canCatchCarrierWire(sim.snapshot, carrierMotion.current) ? "arresting" : "missed";
+      this.carrierLandingFailure = !world.isOnCarrierLandingArea?.(sim.snapshot[0], sim.snapshot[2])
+        ? "TOUCHDOWN OUTSIDE AFT LANDING AREA"
+        : carrierWireFailure(sim.snapshot, carrierMotion.current);
+      this.carrierLandingStatus = this.carrierLandingFailure ? "missed" : "arresting";
     }
     if (this.carrierLandingStatus === "arresting" && !this.crashed) {
       if (!carrierMotion || !world.isOnCarrierDeck(sim.snapshot[0], sim.snapshot[2])) {
         this.carrierLandingStatus = "missed";
+        this.carrierLandingFailure = "LEFT DECK BEFORE STOPPING";
       } else if (sim.arrestOnCarrier(world.groundHeight(sim.snapshot[0], sim.snapshot[2]), carrierMotion.current, dt)) {
         this.carrierLandingStatus = undefined;
         combat.completeCarrierRecovery();

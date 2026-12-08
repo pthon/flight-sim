@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { CombatFrame } from "../src/combat";
 import { FighterHud } from "../src/hud";
 import { FrameRateCounter } from "../src/frameRate";
+import * as THREE from "three";
 
 test("FPS counter averages rendered frames over elapsed time and resets its sample", () => {
   const counter = new FrameRateCounter();
@@ -185,6 +186,7 @@ test("stall warning blinks red only while stalled", () => {
 
     snapshot[6] = 1;
     snapshot[5] = -75;
+    snapshot[4] = -3.2;
     labels.length = 0;
     const carrierBattle = {
       enemy: { id: "enemy-carrier", x: 0, y: 0, z: -35_000, vx: 0, vy: 0, vz: 0,
@@ -198,6 +200,16 @@ test("stall warning blinks red only while stalled", () => {
       undefined, false, null, null, carrierBattle.friendly, pose);
     expect(labels.some((label) => label.text === "RETURN 1.0KM | BRG 090° | HDG 000° | DECK 000°")).toBe(true);
     expect(labels.some((label) => label.text === "LAND ON AFT DECK | ALIGN WITH SHIP | REL 117 KT (49-175)")).toBe(true);
+    expect(labels.some((label) => label.text === "DESC 3.20/5 M/S | PITCH 0.0/±20° | BANK 0.0/±15°")).toBe(true);
+    const attitude = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      10 * Math.PI / 180, 0, -7 * Math.PI / 180, "YXZ"
+    ));
+    snapshot.set([attitude.w, attitude.x, attitude.y, attitude.z], 6);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2000, { ...combatFrame, carrierBattle }, undefined, false,
+      undefined, false, null, null, carrierBattle.friendly, pose);
+    expect(labels.some((label) => label.text === "DESC 3.20/5 M/S | PITCH 10.0/±20° | BANK -7.0/±15°")).toBe(true);
+    snapshot.set([1, 0, 0, 0], 6);
     labels.length = 0;
     hud.draw(snapshot, false, 2000, { ...combatFrame, carrierBattle }, undefined, false,
       undefined, false, null, null, carrierBattle.friendly, pose, "missed");
@@ -212,6 +224,7 @@ test("stall warning blinks red only while stalled", () => {
     }, undefined, false, undefined, false, null, null, carrierBattle.friendly, pose);
     expect(labels.some((label) => label.text.startsWith("ENEMY CARRIER"))).toBe(false);
     snapshot[5] = 0;
+    snapshot[4] = 0;
     snapshot[6] = 0;
 
     moves.length = 0;
