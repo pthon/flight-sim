@@ -67,3 +67,20 @@ test("free view circles continuously through both poles and a full turn", () => 
     expect(start.rotation.angleTo(fullTurn.rotation)).toBeLessThan(1e-7);
   }
 });
+
+test("free-view yaw turns the view in the mouse direction", () => {
+  const orientation = new THREE.Quaternion();
+  for (const side of [1, -1]) {
+    const target = new THREE.Vector3(0, 1, -25 * side);
+    const initial = orbitPose(side, orientation, target, 0, 0);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(initial.rotation);
+    const leftView = new THREE.Vector3(0, 0, -1).applyQuaternion(
+      orbitPose(side, orientation, target, 0.4, 0).rotation
+    );
+    const rightView = new THREE.Vector3(0, 0, -1).applyQuaternion(
+      orbitPose(side, orientation, target, -0.4, 0).rotation
+    );
+    expect(leftView.dot(right)).toBeLessThan(0);
+    expect(rightView.dot(right)).toBeGreaterThan(0);
+  }
+});

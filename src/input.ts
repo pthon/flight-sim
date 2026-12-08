@@ -262,7 +262,7 @@ export class KeyboardStick {
         return;
       }
       if (this.freeViewActive) {
-        this.freeViewYaw += e.movementX * 0.004;
+        this.freeViewYaw -= e.movementX * 0.004;
         this.freeViewPitch -= e.movementY * 0.004;
       } else if (this.mouseControlEnabled) {
         this.mouseDeltaX += e.movementX;
