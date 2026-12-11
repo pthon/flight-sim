@@ -23,10 +23,10 @@ export const f35c = {
     abThrustN: 191000,
     maxMach: 1.6,
     maxAoADeg: 50,
-    rollRateDps: 180,
+    rollRateDps: 270,
     hasFbw: true,
-    stallAoADeg: 24,
-    clMax: 1.6,
+    stallAoADeg: 32,
+    clMax: 2.4,
     aspectRatio: 2.7,
   },
 } satisfies AircraftSpecification;

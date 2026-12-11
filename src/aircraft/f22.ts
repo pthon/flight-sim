@@ -15,7 +15,7 @@ export const f22 = {
   physics: {
     emptyMassKg: 19700,
     fuelCapacityKg: 8200,
-    fuelFlowKgPerHour: { idle: 1000, military: 20000, afterburner: 100000 },
+    fuelFlowKgPerHour: { idle: 1000, military: 20000, afterburner: 75000 },
     ixx: 47000,
     iyy: 179700,
     izz: 207350,
@@ -23,8 +23,11 @@ export const f22 = {
     dryThrustN: 232000,
     abThrustN: 312000,
     maxMach: 2.25,
-    maxAoADeg: 35,
+    maxAoADeg: 60,
     rollRateDps: 220,
     hasFbw: true,
+    aspectRatio: 2.36,
+    clMax: 2.4,
+    stallAoADeg: 35,
   },
 } satisfies AircraftSpecification;

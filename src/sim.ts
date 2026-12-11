@@ -152,7 +152,7 @@ export class FlightSim {
   public get currentStallSpeedMps(): number {
     return Math.sqrt(
       (2 * this.currentMassKg * GRAVITY) /
-        (this.atmosphere[0] * this.spec.wingAreaM2 * this.clMax)
+      (this.atmosphere[0] * this.spec.wingAreaM2 * this.clMax)
     );
   }
 
@@ -366,7 +366,7 @@ export class FlightSim {
         ? Math.max(0.1, 1 - (this.aoaDeg - softLimit) / 8)
         : 1;
       const pitchRate =
-        this.spec.abThrustN > 0 && this.throttleEff > THROTTLE_MIL_DETENT ? 0.55 : 0.35;
+        this.spec.abThrustN > 0 && this.throttleEff > THROTTLE_MIL_DETENT ? 1.25 : 0.85;
       const targetQ = pIn * pitchRate * aoaGuard;
       const targetP = rIn * ((this.spec.rollRateDps * Math.PI) / 180);
       pitchCtrl = Math.min(Math.max((targetQ - this.s0[10]) * 0.9, -1), 1);
@@ -430,7 +430,7 @@ export class FlightSim {
     const bodyUpForce = qArea * (
       cl * Math.cos(alpha) -
       (cd + this.airbrakeDragCoefficient + this.payloadDragAreaM2 / this.spec.wingAreaM2) *
-        this.vBody[1] / Math.max(speed, 1)
+      this.vBody[1] / Math.max(speed, 1)
     );
     this.gLoad = bodyUpForce / (this.currentMassKg * GRAVITY);
     if (this.s0[1] <= groundHeight + 2 && this.s0[4] <= 0) {
@@ -628,7 +628,7 @@ export class FlightSim {
       : dryThrust + Math.max(0, this.spec.abThrustN - this.spec.dryThrustN) * afterburnerFraction;
     const catapultThrustMag =
       this.carrierCatapultLaunched &&
-      this.carrierCatapultElapsedSec < CARRIER_CATAPULT_DURATION_SEC
+        this.carrierCatapultElapsedSec < CARRIER_CATAPULT_DURATION_SEC
         ? CARRIER_CATAPULT_ACCELERATION_MPS2 * this.currentMassKg
         : 0;
 
@@ -656,7 +656,7 @@ export class FlightSim {
     const ixx = this.spec.ixx * inertiaScale;
     const iyy = this.spec.iyy * inertiaScale;
     const izz = this.spec.izz * inertiaScale;
-    const authority = Math.abs(alpha) > this.stallAoA ? 0.65 : 1;
+    const authority = Math.abs(alpha) > this.stallAoA ? 0.81 : 1;
     const pitchMoment =
       qDyn * this.spec.wingAreaM2 * (-0.35 * alpha * authority + 0.55 * pitchCtrl * authority) -
       pitchRate * iyy * 1.4 * authority;
