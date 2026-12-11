@@ -1,4 +1,4 @@
-import { getAircraftConfig } from "../src/aircraftConfig";
+import { f35cExternalMissileMount, getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import { CombatSystem, createCombatFrameBuffer, GUN_PROJECTILE_MASS_KG, getExternalStoresDragAreaM2, getStoresMassKg } from "../src/combat";
 import {
@@ -45,11 +45,13 @@ test("both LRASMs drop from their own mounts for half a second before ignition",
   combat["lockProgress"] = 1;
   combat["fireLrasm"](snapshot);
   combat["fireLrasm"](snapshot);
-  expect(combat["missiles"].map((missile) => missile.x)).toEqual([2.8, -2.8]);
+  expect(combat["missiles"].map((missile) => missile.x)).toEqual([
+    f35cExternalMissileMount(1).x, f35cExternalMissileMount(0).x,
+  ]);
   combat["updateMissiles"](0.49, snapshot);
   for (const missile of combat["missiles"]) {
     expect(missile.deploying).toBe(true);
-    expect(missile.y).toBeCloseTo(100 - 1.1 - 3 * 0.98);
+    expect(missile.y).toBeCloseTo(100 + f35cExternalMissileMount(0).y - 3 * 0.98);
     expect(missile.hitChance).toBe(0.5);
     expect(missile.lrasmTracking).toBeUndefined();
   }
@@ -57,8 +59,8 @@ test("both LRASMs drop from their own mounts for half a second before ignition",
   combat["updateMissiles"](0.01, snapshot);
   for (const missile of combat["missiles"]) {
     expect(missile.deploying).toBe(false);
-    expect(missile.y).toBeCloseTo(95.9);
-    expect(missile.z).toBe(snapshot[2]);
+    expect(missile.y).toBeCloseTo(100 + f35cExternalMissileMount(0).y - 3);
+    expect(missile.z).toBeCloseTo(snapshot[2] + f35cExternalMissileMount(0).z);
     expect(missile.lrasmTracking).toBeUndefined();
   }
   const first = combat["missiles"][0];
@@ -1261,8 +1263,8 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   let missile = combat["missiles"].at(-1)!;
   expect(missile.type).toBe("sidewinder");
   expect(missile.deploying).toBe(false);
-  expect(missile.x).toBeCloseTo(5.8);
-  expect(missile.z).toBeCloseTo(snapshot[2] + 2.6);
+  expect(missile.x).toBeCloseTo(f35cExternalMissileMount(1, true).x);
+  expect(missile.z).toBeCloseTo(snapshot[2] + f35cExternalMissileMount(1, true).z);
   let frame = combat.getFrame(snapshot);
   expect(frame.ammo).toBe(11);
   expect(frame.externalSidewinderAmmo).toBe(1);
@@ -1275,13 +1277,17 @@ test("F-35C loadouts track internal and external missiles, weight, drag and resu
   })).toBeCloseTo(fullMass - 85.3);
   expect(getExternalStoresDragAreaM2(6, 5)).toBeLessThan(getExternalStoresDragAreaM2(6, 6));
   combat["firePlayerMissile"](snapshot);
-  expect(combat["missiles"].at(-1)!.x).toBeCloseTo(-5.8);
-  expect(combat["missiles"].at(-1)!.z).toBeCloseTo(snapshot[2] + 2.6);
+  expect(combat["missiles"].at(-1)!.x).toBeCloseTo(f35cExternalMissileMount(0, true).x);
+  expect(combat["missiles"].at(-1)!.z).toBeCloseTo(snapshot[2] + f35cExternalMissileMount(0, true).z);
   enemy.z = snapshot[2] - 10000;
   for (let i = 0; i < 4; i++) {
     combat["firePlayerMissile"](snapshot);
     missile = combat["missiles"].at(-1)!;
     expect(missile.deploying).toBe(false);
+    const mount = f35cExternalMissileMount(3 - i);
+    expect(missile.x).toBeCloseTo(snapshot[0] + mount.x);
+    expect(missile.y).toBeCloseTo(snapshot[1] + mount.y);
+    expect(missile.z).toBeCloseTo(snapshot[2] + mount.z);
   }
   frame = combat.getFrame(snapshot);
   expect(frame.ammo).toBe(6);

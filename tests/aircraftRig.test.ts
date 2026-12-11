@@ -1,4 +1,4 @@
-import { getAircraftConfig } from "../src/aircraftConfig";
+import { f35cExternalMissileMount, getAircraftConfig } from "../src/aircraftConfig";
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { AircraftRig } from "../src/aircraftRig";
@@ -133,12 +133,15 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
   expect(lrasms.children.filter((mount) => mount.visible)).toHaveLength(1);
   rig.setMissilesRemaining(8, 0, 2, 0);
   expect(lrasms.visible).toBe(false);
-  expect(amraams.children.map((mount) => mount.position.toArray())).toEqual([
-    [-2.8, -1.1, 0], [2.8, -1.1, 0], [-4.3, -1.1, 1.8], [4.3, -1.1, 1.8],
-  ]);
-  expect(sidewinders.children.map((mount) => mount.position.toArray())).toEqual([
-    [-5.8, -1.1, 2.6], [5.8, -1.1, 2.6],
-  ]);
+  for (const [i, mount] of amraams.children.entries()) {
+    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i)));
+  }
+  for (const [i, mount] of sidewinders.children.entries()) {
+    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i, true)));
+  }
+  for (const [i, mount] of lrasms.children.entries()) {
+    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i)));
+  }
   rig["activePreset"] = "f35c";
   rig["missileRack"] = rack;
   rig.setMissilesRemaining(12, 4, 2);
@@ -149,6 +152,60 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
   expect(amraams.visible).toBe(true);
   rig.setMissilesRemaining(6, 0, 0);
   expect(amraams.visible).toBe(false);
+});
+
+test("F-35C external stores sit beneath the six pylons of the normalized aircraft model", async () => {
+  const config = getAircraftConfig("f35c", new URL("../public/", import.meta.url));
+  const bytes = await Bun.file(new URL(config.modelUrl)).arrayBuffer();
+  const jsonLength = new DataView(bytes).getUint32(12, true);
+  const gltf: {
+    nodes: { name?: string; matrix?: number[]; children?: number[]; mesh?: number }[];
+    meshes: { primitives: { attributes: { POSITION: number } }[] }[];
+    accessors: { min: number[]; max: number[] }[];
+    scenes: { nodes: number[] }[];
+    scene: number;
+  } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLength)));
+  const bounds = new THREE.Box3();
+  const pylons = new Map<string, THREE.Box3>();
+  const visit = (index: number, parent: THREE.Matrix4, pylon?: string): void => {
+    const node = gltf.nodes[index];
+    const matrix = parent.clone().multiply(node.matrix
+      ? new THREE.Matrix4().fromArray(node.matrix)
+      : new THREE.Matrix4());
+    const name = node.name?.startsWith("Point") ? node.name : pylon;
+    if (node.mesh !== undefined) {
+      for (const primitive of gltf.meshes[node.mesh].primitives) {
+        const accessor = gltf.accessors[primitive.attributes.POSITION];
+        const box = new THREE.Box3(
+          new THREE.Vector3().fromArray(accessor.min),
+          new THREE.Vector3().fromArray(accessor.max)
+        ).applyMatrix4(matrix);
+        bounds.union(box);
+        if (name) pylons.set(name, box);
+      }
+    }
+    for (const child of node.children ?? []) visit(child, matrix, name);
+  };
+  for (const node of gltf.scenes[gltf.scene].nodes) {
+    visit(node, new THREE.Matrix4().makeRotationY(config.yawOffsetRad));
+  }
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const scale = config.targetMaxDimensionMeters / Math.max(size.x, size.y, size.z);
+  const names = ["Point1_39", "Point4_42", "Point5_43", "Point6_44", "Point2_40", "Point3_41"];
+  for (const [i, name] of names.entries()) {
+    const box = pylons.get(name);
+    expect(box).toBeDefined();
+    const pylonCenter = box!.getCenter(new THREE.Vector3()).sub(center).multiplyScalar(scale);
+    const pylonBottom = (box!.min.y - center.y) * scale;
+    const mount = f35cExternalMissileMount(i < 4 ? i : i - 4, i >= 4);
+    expect(Math.abs(mount.x - pylonCenter.x)).toBeLessThan(0.02);
+    expect(Math.abs(mount.z - pylonCenter.z)).toBeLessThan(0.02);
+    expect(pylonBottom - mount.y).toBeGreaterThan(0.1);
+    expect(pylonBottom - mount.y).toBeLessThan(0.25);
+  }
+  expect(() => f35cExternalMissileMount(4)).toThrow(RangeError);
+  expect(() => f35cExternalMissileMount(2, true)).toThrow(RangeError);
 });
 
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {

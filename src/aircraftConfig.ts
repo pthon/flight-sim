@@ -18,10 +18,22 @@ export function f22ExternalMissileMount(index: number): { x: number; y: number; 
   return { x: side * (2.8 + row * 1.5), y: -1, z: row * 1.8 };
 }
 
+// Missile centers under the six pylons of the normalized F-35 model, in rack order.
+const F35C_EXTERNAL_MOUNTS = [
+  { x: -3.78, y: -1.3, z: 1.68 },
+  { x: 3.52, y: -1.3, z: 1.68 },
+  { x: -5.30, y: -1.27, z: 2.62 },
+  { x: 4.99, y: -1.27, z: 2.62 },
+  { x: -6.18, y: -1.22, z: 2.88 },
+  { x: 6.17, y: -1.24, z: 2.97 },
+] as const;
+
 export function f35cExternalMissileMount(index: number, sidewinder = false): { x: number; y: number; z: number } {
-  const side = index % 2 === 0 ? -1 : 1;
-  const row = sidewinder ? 2 : Math.floor(index / 2);
-  return { x: side * (2.8 + row * 1.5), y: -1.1, z: sidewinder ? 2.6 : row * 1.8 };
+  const count = sidewinder ? F35C_EXTERNAL_SIDEWINDERS : F35C_EXTERNAL_MISSILES;
+  if (!Number.isInteger(index) || index < 0 || index >= count) {
+    throw new RangeError(`Invalid F-35C external ${sidewinder ? "Sidewinder" : "missile"} mount index: ${index}`);
+  }
+  return { ...F35C_EXTERNAL_MOUNTS[index + (sidewinder ? F35C_EXTERNAL_MISSILES : 0)] };
 }
 
 export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;
@@ -245,9 +257,9 @@ export function getAircraftConfig(id: AircraftPresetId, baseUrl: URL): AircraftC
     modelUrl: new URL(value.modelFile, modelsUrl).href,
     missiles: value.missiles
       ? {
-          ...value.missiles,
-          modelUrl: new URL(value.missiles.modelFile, modelsUrl).href,
-        }
+        ...value.missiles,
+        modelUrl: new URL(value.missiles.modelFile, modelsUrl).href,
+      }
       : undefined,
     sidewinders: value.sidewinders
       ? { ...value.sidewinders, modelUrl: new URL(value.sidewinders.modelFile, baseUrl).href }
