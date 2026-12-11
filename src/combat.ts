@@ -1052,7 +1052,7 @@ export class CombatSystem {
       ? this.externalMountAircraft === "f35c"
         ? f35cExternalMissileMount(
             (useSidewinder ? this.externalSidewinderAmmo : this.externalMissileAmmo) - 1,
-            useSidewinder
+            useSidewinder ? "sidewinder" : "amraam"
           )
         : f22ExternalMissileMount(this.externalMissileAmmo - 1)
       : null;
@@ -1097,7 +1097,7 @@ export class CombatSystem {
     if (!target || target.health <= 0 || this.lrasmAmmo <= 0 || this.lockProgress < 1 ||
         !this.getLockCandidates(snapshot).some((candidate) => candidate.id === target.id)) return;
     const forward = playerForward(snapshot);
-    const mount = f35cExternalMissileMount((this.lrasmAmmo - 1) % 2);
+    const mount = f35cExternalMissileMount((this.lrasmAmmo - 1) % 2, "lrasm");
     const side = Math.sign(mount.x);
     const offset = rotateByQuaternion(mount.x, mount.y, mount.z, snapshot);
     this.missiles.push({
@@ -1532,7 +1532,7 @@ export class CombatSystem {
         const progress = missile.type === "lrasm" && missile.age >= deploymentDuration - 1e-9
           ? 1 : missile.age / deploymentDuration;
         const side = missile.deploymentSide ?? 0;
-        const mount = missile.type === "lrasm" ? f35cExternalMissileMount(side < 0 ? 0 : 1) : null;
+        const mount = missile.type === "lrasm" ? f35cExternalMissileMount(side < 0 ? 0 : 1, "lrasm") : null;
         const offset = mount
           ? rotateByQuaternion(mount.x, mount.y - 3 * progress, mount.z, snapshot)
           : rotateByQuaternion(

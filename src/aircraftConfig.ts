@@ -28,12 +28,17 @@ const F35C_EXTERNAL_MOUNTS = [
   { x: 6.17, y: -1.24, z: 2.97 },
 ] as const;
 
-export function f35cExternalMissileMount(index: number, sidewinder = false): { x: number; y: number; z: number } {
+export function f35cExternalMissileMount(
+  index: number,
+  weapon: "amraam" | "sidewinder" | "lrasm" = "amraam"
+): { x: number; y: number; z: number } {
+  const sidewinder = weapon === "sidewinder";
   const count = sidewinder ? F35C_EXTERNAL_SIDEWINDERS : F35C_EXTERNAL_MISSILES;
   if (!Number.isInteger(index) || index < 0 || index >= count) {
     throw new RangeError(`Invalid F-35C external ${sidewinder ? "Sidewinder" : "missile"} mount index: ${index}`);
   }
-  return { ...F35C_EXTERNAL_MOUNTS[index + (sidewinder ? F35C_EXTERNAL_MISSILES : 0)] };
+  const mount = F35C_EXTERNAL_MOUNTS[index + (sidewinder ? F35C_EXTERNAL_MISSILES : 0)];
+  return { ...mount, y: mount.y + (sidewinder ? 0.20 : weapon === "lrasm" ? 0 : 0.1) };
 }
 
 export const AIRCRAFT_ROLE_IDS = ["fighter", "bomber", "reconnaissance"] as const;

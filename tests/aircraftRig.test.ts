@@ -137,10 +137,13 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
     expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i)));
   }
   for (const [i, mount] of sidewinders.children.entries()) {
-    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i, true)));
+    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i, "sidewinder")));
+    expect(mount.position.y).toBeCloseTo(i === 0 ? -1.02 : -1.04);
   }
   for (const [i, mount] of lrasms.children.entries()) {
-    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i)));
+    expect(mount.position.toArray()).toEqual(Object.values(f35cExternalMissileMount(i, "lrasm")));
+    expect(mount.position.y).toBe(-1.3);
+    expect(amraams.children[i].position.y - mount.position.y).toBeCloseTo(0.1);
   }
   rig["activePreset"] = "f35c";
   rig["missileRack"] = rack;
@@ -154,7 +157,7 @@ test("F-35C hides internal missiles and tracks both kinds of external stores", a
   expect(amraams.visible).toBe(false);
 });
 
-test("F-35C external stores sit beneath the six pylons of the normalized aircraft model", async () => {
+test("F-35C external stores align with the six pylons of the normalized aircraft model", async () => {
   const config = getAircraftConfig("f35c", new URL("../public/", import.meta.url));
   const bytes = await Bun.file(new URL(config.modelUrl)).arrayBuffer();
   const jsonLength = new DataView(bytes).getUint32(12, true);
@@ -198,14 +201,19 @@ test("F-35C external stores sit beneath the six pylons of the normalized aircraf
     expect(box).toBeDefined();
     const pylonCenter = box!.getCenter(new THREE.Vector3()).sub(center).multiplyScalar(scale);
     const pylonBottom = (box!.min.y - center.y) * scale;
-    const mount = f35cExternalMissileMount(i < 4 ? i : i - 4, i >= 4);
+    const mount = f35cExternalMissileMount(i < 4 ? i : i - 4, i >= 4 ? "sidewinder" : "amraam");
     expect(Math.abs(mount.x - pylonCenter.x)).toBeLessThan(0.02);
     expect(Math.abs(mount.z - pylonCenter.z)).toBeLessThan(0.02);
-    expect(pylonBottom - mount.y).toBeGreaterThan(0.1);
-    expect(pylonBottom - mount.y).toBeLessThan(0.25);
+    if (i < 4) {
+      expect(pylonBottom - mount.y).toBeGreaterThan(0.05);
+      expect(pylonBottom - mount.y).toBeLessThan(0.15);
+    } else {
+      expect(pylonBottom - mount.y).toBeGreaterThan(-0.02);
+      expect(pylonBottom - mount.y).toBeLessThan(0);
+    }
   }
   expect(() => f35cExternalMissileMount(4)).toThrow(RangeError);
-  expect(() => f35cExternalMissileMount(2, true)).toThrow(RangeError);
+  expect(() => f35cExternalMissileMount(2, "sidewinder")).toThrow(RangeError);
 });
 
 test("F-22 exhaust cones retain their afterburner-only appearance", async () => {

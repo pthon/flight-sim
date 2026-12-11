@@ -410,7 +410,7 @@ export class AircraftRig {
           const mount = new THREE.Group();
           const position = config.id === "f22"
             ? { x: i === 0 ? -1.5 : 1.5, y: -0.5, z: 0 }
-            : f35cExternalMissileMount(i, true);
+            : f35cExternalMissileMount(i, "sidewinder");
           mount.position.set(position.x, position.y, position.z);
           mount.add(sidewinder.clone(true));
           if (config.id === "f22") rack.add(mount);
@@ -426,7 +426,7 @@ export class AircraftRig {
         const lrasm = await this.cloneLrasmModel(config);
         for (let i = 0; i < 2; i++) {
           const mount = new THREE.Group();
-          const position = f35cExternalMissileMount(i);
+          const position = f35cExternalMissileMount(i, "lrasm");
           mount.position.set(position.x, position.y, position.z);
           mount.add(lrasm.clone(true));
           lrasmRack.add(mount);
