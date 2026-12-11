@@ -1,4 +1,4 @@
-import { RADAR_GIMBAL_HALF_ANGLE_DEG } from "./combat";
+import { CARRIER_DEFENSE_LAUNCH_M, LRASM_LAUNCH_RANGE_M, RADAR_GIMBAL_HALF_ANGLE_DEG } from "./combat";
 import type { CombatFrame } from "./combat";
 import { landingAttitude, MAX_LANDING_BANK_DEG, MAX_LANDING_DESCENT_MPS, MAX_LANDING_PITCH_DEG } from "./crash";
 import { CARRIER_CATAPULT_THROTTLE, THROTTLE_MIL_DETENT } from "./sim";
@@ -409,17 +409,33 @@ export class FighterHud {
         ctx.fillText(`LAND ON AFT DECK | ALIGN WITH SHIP | REL ${relativeKt.toFixed(0)} KT (49-175)`, width / 2, height - 76);
         ctx.fillText(`DESC ${Math.max(0, -snap[4]).toFixed(2)}/${MAX_LANDING_DESCENT_MPS} M/S | PITCH ${pitch.toFixed(1)}/±${MAX_LANDING_PITCH_DEG}° | BANK ${bank.toFixed(1)}/±${MAX_LANDING_BANK_DEG}°`, width / 2, height - 62);
       } else if (!combat.carrierBattle.landingPractice) {
-        if (combat.carrierBattle.challenge && combat.carrierBattle.defenseRangeM !== undefined) {
+        if (combat.carrierBattle.challenge) {
+          const range = combat.carrierBattle.defenseRangeM ?? Math.hypot(dx, dy, dz);
+          const launch = range > LRASM_LAUNCH_RANGE_M
+            ? `LRASM ${((range - LRASM_LAUNCH_RANGE_M) / 1000).toFixed(1)}KM TO RANGE`
+            : "LRASM IN RANGE";
+          const sam = range > CARRIER_DEFENSE_LAUNCH_M
+            ? `SAM ${((range - CARRIER_DEFENSE_LAUNCH_M) / 1000).toFixed(1)}KM AWAY`
+            : `SAM INSIDE ${((CARRIER_DEFENSE_LAUNCH_M - range) / 1000).toFixed(1)}KM`;
           ctx.fillStyle = "#fbbf24";
-          ctx.fillText(
-            `SHIP RADAR ${(combat.carrierBattle.defenseRangeM / 1000).toFixed(1)}KM | SAM ZONE 9KM | LOCK ${Math.round((combat.carrierBattle.defenseLockProgress ?? 0) * 100)}%`,
-            width / 2, height - 118
-          );
+          ctx.fillText(`${launch} | ${sam}`, width / 2, height - 132);
+          if (combat.carrierBattle.defenseRangeM !== undefined) {
+            ctx.fillText(
+              `SHIP RADAR ${(range / 1000).toFixed(1)}KM | SAM ZONE 9KM | LOCK ${Math.round((combat.carrierBattle.defenseLockProgress ?? 0) * 100)}%`,
+              width / 2, height - 118
+            );
+          }
         }
         if (combat.carrierBattle.attackerEtaSec !== undefined) {
           ctx.fillStyle = "#fb5b55";
           ctx.fillText(
             `CARRIER ATTACKERS BRG ${String(combat.carrierBattle.attackerBearingDeg).padStart(3, "0")}° | ETA ~${Math.ceil(combat.carrierBattle.attackerEtaSec)}S`,
+            width / 2, height - 104
+          );
+        } else if (combat.carrierBattle.nextAttackerLaunchSec !== undefined) {
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillText(
+            `CARRIER ATTACKERS LAUNCH IN ${Math.ceil(combat.carrierBattle.nextAttackerLaunchSec)}S`,
             width / 2, height - 104
           );
         }
@@ -485,9 +501,19 @@ export class FighterHud {
       const type = combat.incomingMissileType === "infrared" ? "IR " :
         combat.incomingMissileType === "radar" ? "RADAR " : "";
       ctx.fillText(`MISSILE INCOMING ${type}${combat.nearestThreatDistM.toFixed(0)}m`, width / 2, 37);
-      if (combat.incomingMissileType === "radar" && combat.carrierBattle?.challenge) {
-        ctx.fillText("RADAR: MANEUVER | SHIP TRACK BREAKS BEYOND 10KM", width / 2, height - 132);
-      }
+      ctx.textAlign = "start";
+    }
+
+    const samThreat = combat.carrierBattle?.carrierSam;
+    if (samThreat) {
+      const phase = samThreat.phase === "supported" ? "SHIP-SUPPORTED" :
+        samThreat.phase === "active" ? "ACTIVE HOMING" :
+        samThreat.phase === "search" ? "SEEKER SEARCH" : "COASTING";
+      const text = `SAM ${phase} | ${(samThreat.distanceM / 1000).toFixed(1)}KM | MAX LIFE ${Math.ceil(samThreat.remainingSec)}S`;
+      ctx.fillStyle = "#ff735e";
+      ctx.font = `bold ${Math.min(11, (width - 24) / (text.length * 0.62))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textAlign = "center";
+      ctx.fillText(text, width / 2, height - 148);
       ctx.textAlign = "start";
     }
 

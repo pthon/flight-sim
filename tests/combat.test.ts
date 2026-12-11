@@ -479,6 +479,32 @@ test("challenge attackers approach the friendly carrier even while waves await r
   expect(combat.getFrame(snapshot).carrierBattle?.attackersDestroyed).toBe(1);
 });
 
+test("challenge warns before each attack group, including when the prior group lasts past its timer", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1001;
+  snapshot[10] = 100;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["awaitingWaveResupply"] = true;
+  expect(combat.getFrame(snapshot).carrierBattle?.nextAttackerLaunchSec).toBe(12);
+  step(combat, snapshot, 0, 1441);
+  expect(combat.getFrame(snapshot).carrierBattle?.nextAttackerLaunchSec).toBeUndefined();
+  combat["challengeAttackTimer"] = -5;
+  for (const enemy of combat["enemies"]) {
+    if (enemy.role === "attacker") combat["destroyEnemy"](enemy);
+  }
+  step(combat, snapshot);
+  const warning = combat.getFrame(snapshot).carrierBattle?.nextAttackerLaunchSec;
+  expect(warning).toBeGreaterThan(14.9);
+  step(combat, snapshot, 0, 1680);
+  expect(combat.getFrame(snapshot).enemies.filter((enemy) => enemy.role === "attacker")).toHaveLength(0);
+  step(combat, snapshot, 0, 120);
+  expect(combat.getFrame(snapshot).enemies.filter((enemy) => enemy.role === "attacker")).toHaveLength(2);
+  combat.setEnemiesEnabled(false, snapshot);
+  expect(combat.getFrame(snapshot).carrierBattle?.nextAttackerLaunchSec).toBeUndefined();
+});
+
 test("challenge interceptors approach from the flank and can fire radar missiles", () => {
   const combat = new CombatSystem(() => 0.5);
   const snapshot = playerSnapshot();
@@ -535,6 +561,81 @@ test("challenge carrier radar warns, acquires, and loses support outside trackin
   expect(missile.targetId).toBe("player");
   expect(missile.radar?.supported).toBe(false);
   expect(missile.radar?.active).toBe(false);
+});
+
+test("carrier SAM has a 5 km seeker, 20 g turn limit and accurate threat telemetry", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 100;
+  snapshot[2] = -26_000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 100, z: 0 }, false, true);
+  step(combat, snapshot, 0, 481);
+  const missile = combat["missiles"].find((item) => item.radar?.sourceEnemyId === "enemy-carrier")!;
+  Object.assign(missile, { x: 0, y: 100, z: -35_000, vx: 740, vy: 0, vz: 0, age: 2 });
+  snapshot[2] = -29_000;
+  combat["updateMissiles"](0.05, snapshot);
+  const turn = Math.atan2(missile.vz, missile.vx);
+  expect(turn).toBeCloseTo((20 * 9.81 / 749) * 0.05, 6);
+  expect(missile.radar?.active).toBe(false);
+  const supported = combat.getFrame(snapshot).carrierBattle?.carrierSam;
+  expect(supported?.phase).toBe("supported");
+  expect(supported?.remainingSec).toBeCloseTo(13.95);
+  expect(supported?.distanceM).toBeCloseTo(Math.hypot(missile.x, snapshot[2] - missile.z));
+
+  Object.assign(missile, { x: 0, y: 100, z: snapshot[2] - 5001, vx: 0, vy: 0, vz: 740 });
+  combat["updateRadarTrack"](missile, snapshot, 0.01);
+  expect(missile.radar?.active).toBe(false);
+  missile.z = snapshot[2] - 4999;
+  combat["updateRadarTrack"](missile, snapshot, 0.01);
+  expect(combat.getFrame(snapshot).carrierBattle?.carrierSam?.phase).toBe("active");
+  combat["missiles"].splice(combat["missiles"].indexOf(missile), 1);
+  expect(combat.getFrame(snapshot).carrierBattle?.carrierSam).toBeUndefined();
+});
+
+test("challenge interceptor evasion changes heading and speed progressively", () => {
+  const combat = new CombatSystem(() => 0.5);
+  const snapshot = playerSnapshot();
+  snapshot[1] = 1000;
+  combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+  combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, true);
+  combat["spawnWave"](1, snapshot, () => 0);
+  const enemy = combat["enemies"][0];
+  Object.assign(enemy, { x: 0, y: 1000, z: -10000, heading: 0, vx: 0, vz: -300 });
+  combat["missiles"].push({
+    id: "test", team: "player", targetId: enemy.id, x: 0, y: 1000, z: -9500,
+    vx: 0, vy: 0, vz: -700, age: 0, distanceTravelled: 0,
+    decoyed: false, nearMissWarned: false, assisted: false,
+  });
+  combat["updateEnemies"](0.05, snapshot, () => 0);
+  expect(enemy.state).toBe("EVADE");
+  expect(Math.abs(enemy.heading)).toBeCloseTo(0.45 * 0.05, 6);
+  expect(Math.hypot(enemy.vx, enemy.vz)).toBeCloseTo(301.5, 6);
+});
+
+test("the adjusted challenge interceptor can be intercepted in a previously missed geometry", () => {
+  for (const [challenge, expectedHealth] of [[false, 1], [true, 0]] as const) {
+    const combat = new CombatSystem(() => 0.5);
+    const snapshot = playerSnapshot();
+    snapshot[1] = 1000;
+    combat.reset(snapshot, true, { missileCount: 6, flareCount: 6, lrasmCount: 2, externalMountAircraft: "f35c" });
+    combat.setCarrierBattle(true, { x: 0, y: 20, z: 0 }, false, challenge);
+    const enemy = {
+      id: "interceptor", x: 1500, y: 1000, z: -14000, vx: 0, vy: 0, vz: -300,
+      heading: 0, state: "PATROL" as const, health: 1, fireCooldown: 100, trackingTimeSec: 0,
+      role: "interceptor" as const,
+    };
+    combat["enemies"].push(enemy);
+    combat["lockTargetId"] = enemy.id;
+    combat["lockProgress"] = 1;
+    combat["lockTrackingTimeSec"] = 3.6;
+    combat["firePlayerMissile"](snapshot);
+    for (let i = 0; i < 1900 && combat["missiles"].length; i++) {
+      combat["updateEnemies"](0.01, snapshot, () => 0);
+      combat["updateMissiles"](0.01, snapshot);
+    }
+    expect(enemy.health).toBe(expectedHealth);
+  }
 });
 
 test("the original carrier battle does not enable challenge defenses", () => {
@@ -1550,6 +1651,82 @@ test("radar missiles obey the physical turn limit", () => {
   const turn = Math.atan2(missile.vx, -missile.vz);
   expect(turn).toBeGreaterThan(0);
   expect(turn).toBeLessThanOrEqual(40 * 9.81 / Math.hypot(missile.vx, missile.vy, missile.vz) * 0.05 + 1e-10);
+});
+
+test("missiles accelerate until six seconds, including across a timestep boundary", () => {
+  function run(steps: number[]): number {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    snapshot[1] = 100;
+    snapshot[2] = -20_000;
+    combat.reset(snapshot);
+    combat["missiles"].push({
+      id: "missile", team: "enemy", targetId: "player", x: 0, y: 100, z: 0,
+      vx: 0, vy: 0, vz: -600, age: 5.9, distanceTravelled: 0,
+      decoyed: false, nearMissWarned: false, assisted: false,
+    });
+    const missile = combat["missiles"][0];
+    for (const dt of steps) combat["updateMissiles"](dt, snapshot);
+    return Math.hypot(missile.vx, missile.vy, missile.vz);
+  }
+  const atBurnout = run([0.1]);
+  const afterBurnout = run([0.2]);
+  expect(atBurnout).toBeGreaterThan(600);
+  expect(afterBurnout).toBeLessThan(atBurnout);
+  expect(afterBurnout).toBeCloseTo(run([0.1, 0.1]), 8);
+});
+
+test("all missile types lose more speed when turning and in denser air", () => {
+  function run(type: "sidewinder" | "lrasm" | undefined, altitude: number, turning: boolean): number {
+    const combat = new CombatSystem();
+    const snapshot = playerSnapshot();
+    snapshot[0] = turning ? 10_000 : 0;
+    snapshot[1] = altitude;
+    snapshot[2] = -20_000;
+    combat.reset(snapshot);
+    const initialSpeed = type === "lrasm" ? 300 : 800;
+    combat["missiles"].push({
+      id: "missile", team: "enemy", targetId: "player", type, x: 0, y: altitude, z: 0,
+      vx: 0, vy: 0, vz: -initialSpeed, age: 6, distanceTravelled: 0,
+      decoyed: false, nearMissWarned: false, assisted: false,
+    });
+    const missile = combat["missiles"][0];
+    for (let i = 0; i < 80; i++) combat["updateMissiles"](0.05, snapshot);
+    return Math.hypot(missile.vx, missile.vy, missile.vz);
+  }
+  for (const type of [undefined, "sidewinder", "lrasm"] as const) {
+    const initialSpeed = type === "lrasm" ? 300 : 800;
+    const straightLow = run(type, 0, false);
+    const turningLow = run(type, 0, true);
+    const turningHigh = run(type, 20_000, true);
+    expect(straightLow).toBeLessThan(initialSpeed * 0.995);
+    expect(turningLow).toBeLessThan(straightLow - 2);
+    expect(turningHigh).toBeGreaterThan(turningLow + 2);
+  }
+});
+
+test("a low-altitude lateral maneuver can leave a coasting missile short", () => {
+  function playerHealth(altitude: number, lateralSpeed: number): number {
+    const combat = new CombatSystem(() => 0.5);
+    const snapshot = playerSnapshot();
+    snapshot[1] = altitude;
+    snapshot[2] = -8_250;
+    snapshot[3] = lateralSpeed;
+    combat.reset(snapshot);
+    combat["missiles"].push({
+      id: "missile", team: "enemy", targetId: "player", x: 0, y: altitude, z: 0,
+      vx: 0, vy: 0, vz: -900, age: 6, distanceTravelled: 0,
+      decoyed: false, nearMissWarned: false, assisted: false,
+    });
+    for (let i = 0; i < 1000 && combat["missiles"].length; i++) {
+      snapshot[0] += lateralSpeed * 0.01;
+      combat["updateMissiles"](0.01, snapshot);
+    }
+    return combat["playerHealth"];
+  }
+  expect(playerHealth(0, 0)).toBe(2);
+  expect(playerHealth(0, 300)).toBe(3);
+  expect(playerHealth(20_000, 300)).toBe(2);
 });
 
 test("a non-assisted expired missile does not automatically hit", () => {

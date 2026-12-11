@@ -17,6 +17,9 @@ const RADAR_SEARCH_COS = Math.cos((12 * Math.PI) / 180);
 const MISSILE_HIT_RADIUS_M = 24;
 const MISSILE_TTL_SEC = 16;
 const MISSILE_MAX_RANGE_M = 20_000;
+const MISSILE_POWERED_SEC = 6;
+const MISSILE_COAST_DRAG_PER_SEC = 0.002;
+const MISSILE_TURN_DRAG_PER_RAD = 0.04;
 const SIDEWINDER_MAX_RANGE_M = 18_000;
 const SIDEWINDER_SELECTION_RANGE_M = 8_000;
 const SIDEWINDER_MAX_SPEED_MPS = 850;
@@ -40,11 +43,16 @@ const FLARE_DROP_SPEED_MPS = 25;
 const ENEMY_SPAWN_HALF_ANGLE_RAD = (20 * Math.PI) / 180;
 const ENEMY_EVADE_RANGE_M = 9_000;
 const ENEMY_EVADE_TURN_RATE_RAD_SEC = 0.9;
+const CHALLENGE_INTERCEPTOR_EVADE_TURN_RATE_RAD_SEC = 0.45;
+const CHALLENGE_INTERCEPTOR_ACCELERATION_MPS2 = 30;
 const ENEMY_EXPLOSION_TTL_SEC = 5;
 const CARRIER_DEFENSE_WARNING_M = 12_000;
-const CARRIER_DEFENSE_LAUNCH_M = 9_000;
+export const CARRIER_DEFENSE_LAUNCH_M = 9_000;
 const CARRIER_DEFENSE_TRACK_M = 10_000;
 const CARRIER_DEFENSE_ACQUIRE_SEC = 4;
+const CARRIER_SAM_SEEKER_RANGE_M = 5_000;
+const CARRIER_SAM_MAX_ACCELERATION_MPS2 = 20 * 9.81;
+const ATTACKER_WARNING_SEC = 15;
 const CRAZY_ENEMY_SPEED_MPS = 150;
 const GUN_ROUNDS_PER_SECOND = 3300 / 60;
 export const GUN_MUZZLE_SPEED_MPS = 970;
@@ -157,6 +165,12 @@ export interface CarrierBattleFrame {
   defenseLockProgress?: number;
   attackerBearingDeg?: number;
   attackerEtaSec?: number;
+  nextAttackerLaunchSec?: number;
+  carrierSam?: {
+    distanceM: number;
+    remainingSec: number;
+    phase: "supported" | "active" | "search" | "coast";
+  };
   attackersDestroyed?: number;
   playerMissilesFired?: number;
 }
@@ -402,6 +416,7 @@ export class CombatSystem {
   private carrierBattle: CarrierBattleFrame | undefined;
   private carrierRecoveryComplete = false;
   private challengeAttackTimer = 12;
+  private challengeAttackGroupActive = false;
   private carrierDefenseLockSec = 0;
   private carrierDefenseCooldownSec = 0;
   private attackersDestroyed = 0;
@@ -529,6 +544,7 @@ export class CombatSystem {
   ): void {
     this.carrierRecoveryComplete = false;
     this.challengeAttackTimer = 12;
+    this.challengeAttackGroupActive = false;
     this.carrierDefenseLockSec = 0;
     this.carrierDefenseCooldownSec = 0;
     this.attackersDestroyed = 0;
@@ -634,6 +650,8 @@ export class CombatSystem {
     this.previousCycle = false;
     this.previousFire = false;
     this.previousFlare = false;
+    this.challengeAttackTimer = 12;
+    this.challengeAttackGroupActive = false;
     this.hasTakenOff = snapshot[1] > 1_000 || snapshot[10] > 80;
     this.wave = 0;
     this.waveSpawnTimer = this.enemiesEnabled && this.hasTakenOff
@@ -757,6 +775,7 @@ export class CombatSystem {
     let nearestThreatDistM: number | null = null;
     let incomingBearingRad: number | null = null;
     let incomingMissileType: "radar" | "infrared" | undefined;
+    let carrierSam: CarrierBattleFrame["carrierSam"];
     const forward = playerForward(snapshot);
     const right = rotateByQuaternion(1, 0, 0, snapshot);
     for (const missile of this.missiles) {
@@ -765,6 +784,15 @@ export class CombatSystem {
       const dy = missile.y - snapshot[1];
       const dz = missile.z - snapshot[2];
       const distance = Math.hypot(dx, dy, dz);
+      if (missile.radar?.sourceEnemyId === "enemy-carrier" &&
+          (!carrierSam || distance < carrierSam.distanceM)) {
+        carrierSam = {
+          distanceM: distance,
+          remainingSec: Math.max(0, MISSILE_TTL_SEC - missile.age),
+          phase: missile.radar.phase === "active" ? "active" :
+            missile.radar.supported ? "supported" : missile.radar.phase,
+        };
+      }
       if (nearestThreatDistM === null || distance < nearestThreatDistM) {
         nearestThreatDistM = distance;
         incomingMissileType = missile.type === "sidewinder" ? "infrared" : "radar";
@@ -875,6 +903,11 @@ export class CombatSystem {
         attackerBearingDeg: attacker ? (Math.round(Math.atan2(attacker.x - snapshot[0], snapshot[2] - attacker.z) * 180 / Math.PI) + 360) % 360 : undefined,
         attackerEtaSec: attacker ? Math.max(0, (Math.hypot(attacker.x - this.carrierBattle.friendly.x,
           attacker.z - this.carrierBattle.friendly.z) - 6_000) / 300) : undefined,
+        nextAttackerLaunchSec: this.carrierBattle.challenge && this.enemiesEnabled && this.hasTakenOff &&
+          this.carrierBattle.enemy.health > 0 && this.carrierBattle.friendly.health > 0 &&
+          !attacker && this.challengeAttackTimer <= ATTACKER_WARNING_SEC
+          ? Math.max(0, this.challengeAttackTimer) : undefined,
+        carrierSam,
         attackersDestroyed: this.attackersDestroyed,
         playerMissilesFired: this.playerMissilesFired,
       };
@@ -1014,9 +1047,10 @@ export class CombatSystem {
       distance * MISSILE_SEEKER_HALF_ANGLE_COS;
     const inSearch = radar.phase === "active" ||
       prediction.x * dx + prediction.y * dy + prediction.z * dz >= distance * RADAR_SEARCH_COS;
+    const seekerRange = radar.sourceEnemyId === "enemy-carrier" ? CARRIER_SAM_SEEKER_RANGE_M : RADAR_SEEKER_RANGE_M;
     if (!missile.deploying && Math.hypot(radar.x - missile.x, radar.y - missile.y, radar.z - missile.z)
-        <= RADAR_SEEKER_RANGE_M) radar.terminal = true;
-    const acquired = radar.terminal && distance <= RADAR_SEEKER_RANGE_M && inView && inSearch;
+        <= seekerRange) radar.terminal = true;
+    const acquired = radar.terminal && distance <= seekerRange && inView && inSearch;
     if (acquired) {
       radar.active = true;
       radar.phase = "active";
@@ -1273,10 +1307,19 @@ export class CombatSystem {
           : carrier && !detected
           ? headingOf(carrier.x - enemy.x, carrier.z - enemy.z)
           : headingOf(dx, dz) + (enemy.state === "EVADE" ? Math.PI / 2 : 0);
-        const maxTurn = (enemy.state === "EVADE" ? ENEMY_EVADE_TURN_RATE_RAD_SEC : 0.24) * dt;
+        const evadeTurnRate = enemy.role === "interceptor" && this.carrierBattle?.challenge
+          ? CHALLENGE_INTERCEPTOR_EVADE_TURN_RATE_RAD_SEC : ENEMY_EVADE_TURN_RATE_RAD_SEC;
+        const maxTurn = (enemy.state === "EVADE" ? evadeTurnRate : 0.24) * dt;
         enemy.heading += Math.max(-maxTurn, Math.min(maxTurn, angleDifference(enemy.heading, desiredHeading)));
       }
-      const speed = this.crazyMode ? CRAZY_ENEMY_SPEED_MPS : enemy.state === "EVADE" ? 390 : 300;
+      const challengeInterceptor = enemy.role === "interceptor" && this.carrierBattle?.challenge;
+      const targetSpeed = this.crazyMode ? CRAZY_ENEMY_SPEED_MPS :
+        enemy.state === "EVADE" ? challengeInterceptor ? 340 : 390 : 300;
+      const currentSpeed = Math.hypot(enemy.vx, enemy.vz);
+      const speed = challengeInterceptor
+        ? currentSpeed + Math.max(-CHALLENGE_INTERCEPTOR_ACCELERATION_MPS2 * dt,
+          Math.min(CHALLENGE_INTERCEPTOR_ACCELERATION_MPS2 * dt, targetSpeed - currentSpeed))
+        : targetSpeed;
       const oldY = enemy.y;
       enemy.vx = -Math.sin(enemy.heading) * speed;
       enemy.vz = -Math.cos(enemy.heading) * speed;
@@ -1393,8 +1436,13 @@ export class CombatSystem {
     if (!battle?.challenge || battle.landingPractice || !this.enemiesEnabled ||
         battle.enemy.health <= 0 || battle.friendly.health <= 0) return;
     if (this.hasTakenOff) {
+      const attackersPresent = this.enemies.some((enemy) => enemy.role === "attacker" && enemy.health > 0);
+      if (this.challengeAttackGroupActive && !attackersPresent) {
+        this.challengeAttackTimer = Math.max(this.challengeAttackTimer, ATTACKER_WARNING_SEC);
+        this.challengeAttackGroupActive = false;
+      }
       this.challengeAttackTimer -= dt;
-      if (this.challengeAttackTimer <= 0 && !this.enemies.some((enemy) => enemy.role === "attacker")) {
+      if (this.challengeAttackTimer <= 0 && !attackersPresent) {
         const direction = normalized(battle.enemy.x - battle.friendly.x, 0, battle.enemy.z - battle.friendly.z);
         for (const side of [-1, 1]) {
           const x = battle.friendly.x + direction.x * 24_000 - direction.z * side * 2_000;
@@ -1408,6 +1456,7 @@ export class CombatSystem {
           });
         }
         this.challengeAttackTimer = 90;
+        this.challengeAttackGroupActive = true;
       }
     }
 
@@ -1585,16 +1634,18 @@ export class CombatSystem {
       const aimDy = aim.y - missile.y;
       const aimDz = aim.z - missile.z;
       const aimDistance = Math.hypot(aimDx, aimDy, aimDz);
+      const poweredDt = Math.min(dt, Math.max(0, MISSILE_POWERED_SEC - missile.age));
+      const coastDt = dt - poweredDt;
+      const speed = Math.min(
+        missile.type === "lrasm" ? LRASM_SPEED_MPS : missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
+        Math.hypot(missile.vx, missile.vy, missile.vz) +
+          (missile.type === "sidewinder" ? SIDEWINDER_ACCELERATION_MPS2 : 180) * poweredDt
+      );
       const leadTime = Math.min(aimDistance / 850, 5);
       const desired = normalized(
         aimDx + aim.vx * leadTime,
         aimDy + aim.vy * leadTime,
         aimDz + aim.vz * leadTime
-      );
-      const speed = Math.min(
-        missile.type === "lrasm" ? LRASM_SPEED_MPS : missile.type === "sidewinder" ? SIDEWINDER_MAX_SPEED_MPS : 900,
-        Math.hypot(missile.vx, missile.vy, missile.vz) +
-          (missile.type === "sidewinder" ? SIDEWINDER_ACCELERATION_MPS2 : 180) * dt
       );
       const currentDirection = normalized(missile.vx, missile.vy, missile.vz);
       const assistedPlayerMissile = missile.assisted;
@@ -1609,18 +1660,28 @@ export class CombatSystem {
               ? Math.PI
               : Math.min(
                 this.mission.missiles.maxTurnRateRadSec,
-                this.mission.missiles.maxLateralAccelerationMps2 / speed
+                (missile.radar?.sourceEnemyId === "enemy-carrier"
+                  ? CARRIER_SAM_MAX_ACCELERATION_MPS2 : this.mission.missiles.maxLateralAccelerationMps2) / speed
               )) * dt
           )
         : currentDirection;
-      missile.vx = direction.x * speed;
-      missile.vy = direction.y * speed;
-      missile.vz = direction.z * speed;
-      missile.x += missile.vx * dt;
-      missile.y += missile.vy * dt;
-      missile.z += missile.vz * dt;
+      const turnAngle = Math.acos(Math.max(-1, Math.min(1,
+        currentDirection.x * direction.x + currentDirection.y * direction.y + currentDirection.z * direction.z
+      )));
+      const densityRatio = Math.exp(-Math.max(0, missile.y) / 8500);
+      const coastSpeed = speed * Math.exp(-densityRatio * (
+        MISSILE_COAST_DRAG_PER_SEC * coastDt +
+        MISSILE_TURN_DRAG_PER_RAD * turnAngle * (coastDt > 0 ? coastDt / dt : 0)
+      ));
+      missile.vx = direction.x * coastSpeed;
+      missile.vy = direction.y * coastSpeed;
+      missile.vz = direction.z * coastSpeed;
+      const travel = (speed + coastSpeed) * 0.5 * dt;
+      missile.x += direction.x * travel;
+      missile.y += direction.y * travel;
+      missile.z += direction.z * travel;
       missile.age += dt;
-      missile.distanceTravelled += speed * dt;
+      missile.distanceTravelled += travel;
 
       const hitDistance = Math.hypot(
         actualTarget.x - missile.x,

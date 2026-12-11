@@ -307,11 +307,25 @@ test("stall warning blinks red only while stalled", () => {
         enemy: carrier, friendly: { x: 0, y: 0, z: 0, health: 2 }, lrasmAmmo: 2, failed: false,
         challenge: true, defenseRangeM: 8500, defenseLockProgress: 0.5,
         attackerBearingDeg: 35, attackerEtaSec: 42.2,
+        carrierSam: { phase: "supported", distanceM: 6200, remainingSec: 11.2 },
       },
     });
     expect(labels.some((label) => label.text === "SHIP RADAR 8.5KM | SAM ZONE 9KM | LOCK 50%")).toBe(true);
+    expect(labels.some((label) => label.text === "LRASM IN RANGE | SAM INSIDE 0.5KM")).toBe(true);
     expect(labels.some((label) => label.text === "CARRIER ATTACKERS BRG 035° | ETA ~43S")).toBe(true);
-    expect(labels.some((label) => label.text.startsWith("RADAR: MANEUVER"))).toBe(true);
+    expect(labels.some((label) => label.text === "SAM SHIP-SUPPORTED | 6.2KM | MAX LIFE 12S")).toBe(true);
+    labels.length = 0;
+    hud.draw(snapshot, false, 2025, {
+      ...combatFrame, incomingMissileType: "infrared",
+      carrierBattle: {
+        enemy: carrier, friendly: { x: 0, y: 0, z: 0, health: 2 }, lrasmAmmo: 2, failed: false,
+        challenge: true, defenseRangeM: 10500, nextAttackerLaunchSec: 7.1,
+        carrierSam: { phase: "active", distanceM: 4200, remainingSec: 6.1 },
+      },
+    });
+    expect(labels.some((label) => label.text === "LRASM 0.5KM TO RANGE | SAM 1.5KM AWAY")).toBe(true);
+    expect(labels.some((label) => label.text === "CARRIER ATTACKERS LAUNCH IN 8S")).toBe(true);
+    expect(labels.some((label) => label.text === "SAM ACTIVE HOMING | 4.2KM | MAX LIFE 7S")).toBe(true);
 
     coarsePointer = false;
     labels.length = 0;
